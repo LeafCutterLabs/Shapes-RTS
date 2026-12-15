@@ -15,11 +15,11 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   await p.goto('http://127.0.0.1:8788/')
   await p.waitForSelector('#ageBadge')
 
-  // Start Solo vs 1 Defender AI on Olive Bay Classic so our TC stays safe while testing all Ages & Meteor Strike
+  // Start Solo vs 1 Defender AI on Six Shores so we have room to boom through all 3 Ages, train a Colossus & Meteor Red's TC
   await p.click('#soloBtn')
   await p.waitForSelector('#soloModal:not([hidden])')
   await p.click('#soloCountBar button[data-n="1"]')
-  await p.selectOption('#soloMap', 'olive_bay')
+  await p.selectOption('#soloMap', 'six_shores')
   await p.selectOption('#soloEnemies select[data-ai-index="0"]', 'turtle')
   await p.click('#startSoloBtn')
   await p.waitForTimeout(120)
@@ -34,52 +34,50 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   assert.equal(await p.innerText('#ageBadge'), 'I')
   console.log('1. SFX mute toggle & Age I badge verified!')
 
-  // 2. Gather Wood + Stone and build a Watch Tower (t=15, 2x2, 40w + 40s)
-  await p.click('#all')
-  const tree = await p.evaluate(() => window.__oliveBay.objects.find(o => (o.type === 7 || o.type === 8) && o.x >= 20 && o.x <= 30 && o.y >= 25 && o.y <= 40))
-  await p.mouse.click(tree.sx, tree.sy - 6, { button: 'right' })
+  const sendAllToObj = async (fn) => {
+   await p.click('#all')
+   const o = await p.evaluate(s => window.__oliveBay.objects.find(eval(s)), fn.toString())
+   assert.ok(o, 'Target resource must exist')
+   await p.evaluate(({ x, y }) => window.__oliveBay.focusCell(x, y), o)
+   await p.waitForTimeout(60)
+   const fresh = await p.evaluate(id => window.__oliveBay.objects.find(x => x.id === id), o.id)
+   await p.mouse.click(fresh.sx, fresh.sy - 6, { button: 'right' })
+  }
+
+  // 2. Gather Wood + Stone and build a Watch Tower (t=15, 2x2, 40w + 40s) near Blue's Six Shores base!
+  await sendAllToObj(o => (o.type === 7 || o.type === 8) && o.x >= 5 && o.x <= 26 && o.y >= 36 && o.y <= 56)
   await p.waitForFunction(() => window.__oliveBay.stats.Wood >= 50, null, { timeout: 25000 })
 
-  await p.click('#all')
-  const stone = await p.evaluate(() => window.__oliveBay.objects.find(o => o.type === 9 && o.x === 45))
-  await p.mouse.click(stone.sx, stone.sy - 6, { button: 'right' })
+  await sendAllToObj(o => o.type === 9 && o.x === 8)
   await p.waitForFunction(() => window.__oliveBay.stats.Stone >= 40, null, { timeout: 25000 })
 
   await p.click('#all')
   await p.click('#build')
   await p.waitForSelector('#plan15')
   await p.click('#plan15')
-  const twPt = await p.evaluate(() => window.__oliveBay.cellToScreen(41, 37))
+  await p.evaluate(() => window.__oliveBay.focusCell(20, 45))
+  await p.waitForTimeout(60)
+  const twPt = await p.evaluate(() => window.__oliveBay.cellToScreen(20, 45))
   await p.mouse.click(twPt.x, twPt.y)
   await p.waitForFunction(() => window.__oliveBay.objects.some(o => o.type === 15 && o.team === 0 && !o.site), null, { timeout: 25000 })
   const twAge1 = await p.evaluate(() => window.__oliveBay.objects.find(o => o.type === 15 && o.team === 0))
   assert.equal(twAge1.maxHp, 340, 'Age I Watch Tower should have 340 maxHp')
   console.log('2. Watch Tower (2x2, 340 HP) built and verified!')
 
-  // 3. Gather Food + Gold to advance Age I -> Age II (Classical Age: 300f + 200g)
-  await p.click('#all')
-  const farm = await p.evaluate(() => window.__oliveBay.objects.find(o => o.type === 6 && o.team === 0))
-  await p.mouse.click(farm.sx, farm.sy - 6, { button: 'right' })
-  await p.waitForFunction(() => window.__oliveBay.stats.Food >= 960, null, { timeout: 45000 })
+  // 3. Real build order: gather 300f + home Gold (450g) -> Classical Age II -> Healing Spring!
+  await sendAllToObj(o => o.type === 6 && o.team === 0)
+  await p.waitForFunction(() => window.__oliveBay.stats.Food >= 300, null, { timeout: 25000 })
 
-  await p.click('#all')
-  const gold1 = await p.evaluate(() => window.__oliveBay.objects.find(o => o.type === 10 && o.x === 49))
-  await p.mouse.click(gold1.sx, gold1.sy - 6, { button: 'right' })
-  await p.waitForFunction(() => window.__oliveBay.stats.Gold >= 440, null, { timeout: 35000 })
-
-  // Mine 2nd gold deposit so we have enough for Age II (200g) + Age III (350g) + Colossus (140g) = 690g!
-  await p.click('#all')
-  const gold2 = await p.evaluate(() => window.__oliveBay.objects.find(o => o.type === 10 && o.x === 14))
-  await p.evaluate(({ x, y }) => window.__oliveBay.focusCell(x, y), gold2)
-  await p.waitForTimeout(80)
-  const g2Fresh = await p.evaluate(id => window.__oliveBay.objects.find(o => o.id === id), gold2.id)
-  await p.mouse.click(g2Fresh.sx, g2Fresh.sy - 6, { button: 'right' })
-  await p.waitForFunction(() => window.__oliveBay.stats.Gold >= 700, null, { timeout: 35000 })
+  await sendAllToObj(o => o.type === 10 && o.x === 21)
+  await p.waitForFunction(() => window.__oliveBay.stats.Gold >= 420 || !window.__oliveBay.objects.some(o => o.type === 10 && o.x === 21), null, { timeout: 25000 })
 
   // Click Age badge to jump to TC and advance to Classical Age II!
   await p.click('#ageBadge')
   await p.waitForSelector('#ageUpBtn')
   await p.click('#ageUpBtn')
+
+  // While Age II researches, gather Food for Heroic Age III + Colossus (640f)
+  await sendAllToObj(o => o.type === 6 && o.team === 0)
   await p.waitForFunction(() => window.__oliveBay.age === 2, null, { timeout: 25000 })
   assert.equal(await p.innerText('#ageBadge'), 'II')
   await p.waitForSelector('#gpHeal:not([hidden])')
@@ -88,11 +86,17 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   console.log('3. Classical Age II reached! Tower HP boosted:', twAge1.maxHp, '->', twAge2.maxHp)
 
   // Cast Healing Spring near our TC!
+  await p.click('#home')
   await p.click('#gpHeal')
-  const healSpot = await p.evaluate(() => window.__oliveBay.cellToScreen(37, 41))
+  const healSpot = await p.evaluate(() => window.__oliveBay.cellToScreen(16, 49))
   await p.mouse.click(healSpot.x, healSpot.y)
   await p.waitForFunction(() => window.__oliveBay.gpCooldown.heal > 0, null, { timeout: 5000 })
   console.log('4. Healing Spring God Power cast!')
+
+  // Finish gathering 640 Food + 490 Gold (from safe southern Gold mine) for Heroic Age III + Colossus!
+  await p.waitForFunction(() => window.__oliveBay.stats.Food >= 640, null, { timeout: 25000 })
+  await sendAllToObj(o => o.type === 10 && o.x === 27)
+  await p.waitForFunction(() => window.__oliveBay.stats.Gold >= 490, null, { timeout: 30000 })
 
   // 4. Advance to Heroic Age III (500f + 350g) -> unlock Colossus & Meteor Strike!
   await p.click('#ageBadge')
@@ -101,6 +105,7 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   await p.waitForFunction(() => window.__oliveBay.age === 3, null, { timeout: 30000 })
   assert.equal(await p.innerText('#ageBadge'), 'III')
   await p.waitForSelector('#gpMeteor:not([hidden])')
+  await p.click('#ageBadge')
   await p.waitForSelector('#train_myth')
 
   // Train Colossus Myth Unit!

@@ -13,44 +13,51 @@ type AiStyle = 'balanced' | 'rusher' | 'turtle' | 'archer' | 'boomer'
 interface AiStyleSpec {
  id: AiStyle; name: string; desc: string
  firstWave: number; waveEvery: number; waveSize: number; maxArmy: number
- mix: UnitKind[]; startArmy: UnitKind[]; startVillagers: number
+ minRaidSize: number; maxTowers: number
+ mix: UnitKind[]; startArmy: UnitKind[]; startVillagers: number; targetVils: number
+ ratios: { Food: number; Wood: number; Stone: number; Gold: number }
  defendRadius: number; targetPref: 'tc' | 'economy' | 'army'
 }
 const AI_STYLE_ORDER: AiStyle[] = ['balanced', 'rusher', 'turtle', 'archer', 'boomer']
 const AI_STYLES: Record<AiStyle, AiStyleSpec> = {
  balanced: {
-  id: 'balanced', name: 'Standard', desc: 'Balanced mixed army & steady waves',
-  firstWave: 105, waveEvery: 68, waveSize: 3, maxArmy: 11,
+  id: 'balanced', name: 'Standard', desc: 'Balanced economy, mixed army & steady attacks',
+  firstWave: 110, waveEvery: 65, waveSize: 5, maxArmy: 14, minRaidSize: 4, maxTowers: 1,
   mix: ['infantry', 'ranged', 'cavalry'],
-  startArmy: ['infantry', 'infantry', 'ranged', 'ranged', 'cavalry'], startVillagers: 0,
+  startArmy: [], startVillagers: 10, targetVils: 12,
+  ratios: { Food: 0.40, Wood: 0.25, Stone: 0.10, Gold: 0.25 },
   defendRadius: 11, targetPref: 'tc'
  },
  rusher: {
-  id: 'rusher', name: 'Rusher', desc: 'Fast early Cavalry raids on your economy',
-  firstWave: 42, waveEvery: 44, waveSize: 3, maxArmy: 12,
+  id: 'rusher', name: 'Rusher', desc: 'Fast Food & Gold economy pumping early Cavalry raids',
+  firstWave: 55, waveEvery: 48, waveSize: 4, maxArmy: 14, minRaidSize: 3, maxTowers: 0,
   mix: ['cavalry', 'cavalry', 'infantry', 'cavalry', 'ranged'],
-  startArmy: ['cavalry', 'cavalry', 'cavalry', 'infantry'], startVillagers: 0,
+  startArmy: [], startVillagers: 10, targetVils: 10,
+  ratios: { Food: 0.46, Wood: 0.10, Stone: 0.0, Gold: 0.44 },
   defendRadius: 7, targetPref: 'economy'
  },
  turtle: {
-  id: 'turtle', name: 'Defender', desc: 'Starts walled with heavy archer garrison',
-  firstWave: 125, waveEvery: 92, waveSize: 3, maxArmy: 13,
+  id: 'turtle', name: 'Defender', desc: 'Mines Stone for walls & Watch Towers with archer defense',
+  firstWave: 175, waveEvery: 95, waveSize: 5, maxArmy: 15, minRaidSize: 4, maxTowers: 3,
   mix: ['ranged', 'ranged', 'infantry', 'ranged'],
-  startArmy: ['ranged', 'ranged', 'ranged', 'ranged', 'infantry', 'infantry'], startVillagers: 0,
+  startArmy: [], startVillagers: 10, targetVils: 12,
+  ratios: { Food: 0.28, Wood: 0.30, Stone: 0.22, Gold: 0.20 },
   defendRadius: 16, targetPref: 'tc'
  },
  archer: {
-  id: 'archer', name: 'Marksman', desc: 'Heavy Toxotes volleys hunting your troops',
-  firstWave: 78, waveEvery: 56, waveSize: 4, maxArmy: 13,
+  id: 'archer', name: 'Marksman', desc: 'Heavy Wood & Gold economy training Toxotes squads',
+  firstWave: 85, waveEvery: 58, waveSize: 5, maxArmy: 15, minRaidSize: 4, maxTowers: 1,
   mix: ['ranged', 'ranged', 'ranged', 'infantry'],
-  startArmy: ['ranged', 'ranged', 'ranged', 'infantry', 'infantry'], startVillagers: 0,
+  startArmy: [], startVillagers: 10, targetVils: 12,
+  ratios: { Food: 0.24, Wood: 0.42, Stone: 0.04, Gold: 0.30 },
   defendRadius: 10, targetPref: 'army'
  },
  boomer: {
-  id: 'boomer', name: 'Conqueror', desc: 'Gathers quietly early, then sends huge waves',
-  firstWave: 140, waveEvery: 66, waveSize: 5, maxArmy: 16,
+  id: 'boomer', name: 'Conqueror', desc: 'Booms villagers early, ages up fast & trains Colossi',
+  firstWave: 155, waveEvery: 68, waveSize: 7, maxArmy: 18, minRaidSize: 5, maxTowers: 1,
   mix: ['cavalry', 'infantry', 'ranged', 'cavalry', 'infantry'],
-  startArmy: ['infantry', 'ranged'], startVillagers: 3,
+  startArmy: [], startVillagers: 10, targetVils: 16,
+  ratios: { Food: 0.44, Wood: 0.20, Stone: 0.06, Gold: 0.30 },
   defendRadius: 12, targetPref: 'tc'
  }
 }
@@ -280,11 +287,14 @@ function original(): MapLayout {
  reserve(4, ENEMY_TC_X, ENEMY_TC_Y, 0, 1)
  reserve(14, 51, 15, 0, 1)
  reserve(5, 61, 18, 0, 1)
+ reserve(6, 62, 12, 0, 1)
  for (const wx of [50, 51, 52, 53, 59, 60, 61]) reserve(13, wx, 21, 0, 1)
 
  reserve(10, 49, 34)
  reserve(10, 14, 43)
+ reserve(10, 30, 30)
  reserve(10, 45, 21)
+ reserve(10, 51, 7)
  reserve(9, 45, 26)
  reserve(9, 19, 27)
 
@@ -582,6 +592,8 @@ let matchTime = 0
 const aiTimers: number[] = [0, 160, 160, 160, 160, 160]
 const aiWaves: number[] = [0, 0, 0, 0, 0, 0]
 const aiDefTimers: number[] = [0, 2, 2, 2, 2, 2]
+const aiEconTimers: number[] = [0, 1.0, 1.2, 1.4, 1.6, 1.8]
+const aiTrainCursor: number[] = [0, 0, 0, 0, 0, 0]
 
 function addObj(t: number, x: number, y: number, axis: 0 | 1 = 0, team: Team = 0, site?: { plan: Plan; progress: number }): WorldObj {
  const [w, h] = footprint(t, axis)
@@ -1761,6 +1773,192 @@ function sendUnitToObjOrWall(u: Unit, target: WorldObj) {
  }
 }
 
+function aiFindResource(team: Team, res: 'Food' | 'Wood' | 'Stone' | 'Gold', tc: WorldObj): WorldObj | null {
+ const tcx = tc.x + tc.w / 2, tcy = tc.y + tc.h / 2
+ let best: WorldObj | null = null, bestD = res === 'Gold' ? 36 : 30
+ for (const o of objs.values()) {
+  if (res === 'Food') {
+   if (o.team !== team || o.type !== 6 || o.site) continue
+  } else if (res === 'Wood') {
+   if (!isTreeObj(o)) continue
+  } else if (res === 'Stone') {
+   if (o.type !== 9) continue
+  } else {
+   if (o.type !== 10) continue
+  }
+  const d = Math.hypot(o.x + o.w / 2 - tcx, o.y + o.h / 2 - tcy)
+  if (d < bestD) { bestD = d; best = o }
+ }
+ return best
+}
+
+function aiAssignVillager(v: Unit, spec: AiStyleSpec, tc: WorldObj, counts: Record<'Food' | 'Wood' | 'Stone' | 'Gold', number>) {
+ const total = counts.Food + counts.Wood + counts.Stone + counts.Gold + 1
+ const order: ('Food' | 'Wood' | 'Stone' | 'Gold')[] = ['Food', 'Wood', 'Gold', 'Stone']
+ const ranked = order
+  .map(res => ({ res, target: aiFindResource(v.team, res, tc), deficit: spec.ratios[res] - counts[res] / total }))
+  .filter(x => x.target !== null)
+  .sort((a, b) => b.deficit - a.deficit)
+
+ for (const cand of ranked) {
+  const obj = cand.target!
+  if (cand.res === 'Wood') {
+   const anchor = idx(obj.x, obj.y)
+   const tree = forestEdge(v, anchor) ?? obj
+   if (goObj(v, tree)) {
+    v.goalObj = tree.id; v.goalAnchor = idx(tree.x, tree.y)
+    counts.Wood++
+    return true
+   }
+  } else if (goObj(v, obj)) {
+   v.goalObj = obj.id; v.goalAnchor = -1
+   counts[cand.res]++
+   return true
+  }
+ }
+ return false
+}
+
+function aiFindBuildSpot(tc: WorldObj, fw: number, fh: number, towardCenter: boolean): number {
+ const tcx = tc.x + Math.floor(tc.w / 2), tcy = tc.y + Math.floor(tc.h / 2)
+ let bestCell = -1, bestScore = Infinity
+ for (let r = 4; r <= 14; r++) {
+  for (let dy = -r; dy <= r; dy++) {
+   for (let dx = -r; dx <= r; dx++) {
+    if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue
+    const gx = tcx + dx, gy = tcy + dy
+    const ax = gx - Math.floor(fw / 2), ay = gy - Math.floor(fh / 2)
+    if (!valid(ax, ay) || !valid(ax + fw - 1, ay + fh - 1)) continue
+    if (!footprintOpen(ax, ay, fw, fh)) continue
+    // Keep a 1-cell breathing margin around existing buildings so AI never traps units
+    let crowded = false
+    for (let by = -1; by <= fh && !crowded; by++) {
+     for (let bx = -1; bx <= fw && !crowded; bx++) {
+      if (bx >= 0 && bx < fw && by >= 0 && by < fh) continue
+      const nx = ax + bx, ny = ay + by
+      if (!valid(nx, ny)) continue
+      const oid = occ[idx(nx, ny)]
+      if (oid >= 0 && building(objs.get(oid)!.type)) crowded = true
+     }
+    }
+    if (crowded) continue
+    const score = towardCenter
+     ? Math.hypot(gx - 36, gy - 36) + Math.hypot(dx, dy) * 0.45
+     : Math.hypot(dx, dy)
+    if (score < bestScore) { bestScore = score; bestCell = idx(gx, gy) }
+   }
+  }
+  if (bestCell >= 0 && !towardCenter) break
+ }
+ return bestCell
+}
+
+function aiTryBuild(aiTeam: Team, planType: number, tc: WorldObj, vils: Unit[], towardCenter = false): boolean {
+ const p = plans.find(x => x.type === planType)
+ if (!p || !affordableFor(aiTeam, p)) return false
+ for (const o of objs.values()) if (o.team === aiTeam && o.site && o.type === planType) return false
+ const [fw, fh] = footprint(planType, 0)
+ const spot = aiFindBuildSpot(tc, fw, fh, towardCenter)
+ if (spot < 0) return false
+ // Prefer an idle villager, otherwise borrow one wood/food villager
+ const builder = vils.find(v => villagerTask(v) === 'idle')
+  ?? vils.find(v => !v.cargo && villagerTask(v) === 'Wood')
+  ?? vils.find(v => !v.cargo)
+ if (!builder) return false
+ applyCmd({ t: 'build', team: aiTeam, ids: [builder.id], planType, cell: spot, axis: 0 })
+ return true
+}
+
+function tickAiEconomy(aiTeam: Team, spec: AiStyleSpec, tc: WorldObj) {
+ const vils = units.filter(u => u.hp > 0 && u.team === aiTeam && u.kind === 'villager')
+ const counts = { Food: 0, Wood: 0, Stone: 0, Gold: 0 }
+ const idleVils: Unit[] = []
+ for (const v of vils) {
+  const t = villagerTask(v)
+  if (t === 'Food' || t === 'Wood' || t === 'Stone' || t === 'Gold') counts[t]++
+  else if (t === 'idle') idleVils.push(v)
+ }
+
+ // 1. Put idle villagers to work: finish sites -> repair safe damaged buildings -> gather needed resources
+ const openSite = [...objs.values()].find(o => o.team === aiTeam && o.site)
+ const damagedBld = [...objs.values()].find(o => o.team === aiTeam && building(o.type) && !o.site && o.hp < o.maxHp * 0.72)
+ for (const v of idleVils) {
+  if (openSite && vils.filter(x => x.goalObj === openSite.id).length < 2 && goObj(v, openSite)) {
+   v.goalObj = openSite.id; v.goalAnchor = -1; continue
+  }
+  if (damagedBld && vils.filter(x => x.repairObj === damagedBld.id).length < 1 && goObj(v, damagedBld)) {
+   v.repairObj = damagedBld.id; v.goalObj = -1; continue
+  }
+  aiAssignVillager(v, spec, tc, counts)
+ }
+
+ // 2. Construct needed structures using real Wood & Stone from stocks[aiTeam]
+ const used = popUsed(aiTeam), cap = popCap(aiTeam)
+ const myFarms = [...objs.values()].filter(o => o.team === aiTeam && o.type === 6).length
+ const myBarracks = [...objs.values()].find(o => o.team === aiTeam && o.type === 14)
+ const myTowers = [...objs.values()].filter(o => o.team === aiTeam && o.type === 15).length
+
+ if (used >= cap - 2 && cap < 60) aiTryBuild(aiTeam, 5, tc, vils, false)
+ else if (myFarms < 1 || (myFarms < 3 && counts.Food >= myFarms * 4 && stocks[aiTeam].Wood >= 90)) aiTryBuild(aiTeam, 6, tc, vils, false)
+ else if (!myBarracks) aiTryBuild(aiTeam, 14, tc, vils, false)
+ else if (myTowers < spec.maxTowers && !myBarracks.site) aiTryBuild(aiTeam, 15, tc, vils, true)
+
+ // 3. Research Age II (Classical) & Age III (Heroic) fairly at TC using real Food & Gold!
+ const st = stocks[aiTeam]
+ const curAge = teamAge[aiTeam]
+ if (!tc.ageUp && curAge < 3) {
+  const nextAge = (curAge + 1) as 2 | 3
+  const ageSpec = AGE_SPEC[nextAge]
+  const minVilsForAge = curAge === 1 ? Math.min(8, spec.targetVils) : Math.min(10, spec.targetVils)
+  if (vils.length >= minVilsForAge && st.Food >= ageSpec.food && st.Gold >= ageSpec.gold) {
+   applyCmd({ t: 'ageUp', team: aiTeam, objId: tc.id })
+  }
+ }
+
+ // Decide whether AI is actively saving resources for its next Age-Up
+ const combatUnits = units.filter(u => u.hp > 0 && u.team === aiTeam && u.kind !== 'villager')
+ let savingForAge = false
+ if (!tc.ageUp && curAge < 3) {
+  const nextSpec = AGE_SPEC[(curAge + 1) as 2 | 3]
+  const readyToBoom = spec.id === 'boomer' ? vils.length >= 10 : (vils.length >= spec.targetVils && combatUnits.length >= 4)
+  if (readyToBoom && (st.Food >= nextSpec.food * 0.45 || st.Gold >= nextSpec.gold * 0.45)) savingForAge = true
+ }
+
+ // 4. Train Villagers (or Heroic Age Colossus!) in TC queue using real resources
+ if (tc.queue.length < 2 && popUsed(aiTeam) < popCap(aiTeam)) {
+  if (vils.length < spec.targetVils && st.Food >= UNIT_SPECS.villager.food && !savingForAge) {
+   applyCmd({ t: 'train', team: aiTeam, objId: tc.id, kind: 'villager' })
+  } else if (curAge >= 3) {
+   const myths = combatUnits.filter(u => u.kind === 'myth').length
+   if (myths < 2 && st.Food >= UNIT_SPECS.myth.food && st.Gold >= UNIT_SPECS.myth.gold) {
+    applyCmd({ t: 'train', team: aiTeam, objId: tc.id, kind: 'myth' })
+   }
+  }
+ }
+
+ // 5. Train Army in Barracks queue using real Food/Wood/Gold from stocks[aiTeam] (ZERO free spawns!)
+ if (myBarracks && !myBarracks.site && myBarracks.queue.length < 2 && combatUnits.length < spec.maxArmy && popUsed(aiTeam) < popCap(aiTeam) && !savingForAge) {
+  const len = spec.mix.length
+  for (let step = 0; step < len; step++) {
+   const idxAt = (aiTrainCursor[aiTeam] + step) % len
+   const k = spec.mix[idxAt], sp = UNIT_SPECS[k]
+   if (st.Food >= sp.food && st.Wood >= sp.wood && st.Gold >= sp.gold) {
+    applyCmd({ t: 'train', team: aiTeam, objId: myBarracks.id, kind: k })
+    aiTrainCursor[aiTeam] = (idxAt + 1) % len
+    break
+   }
+  }
+ }
+
+ // 6. Age II+ fair God Power: cast Healing Spring if 3+ friendly soldiers are wounded together
+ if (curAge >= 2 && gpCooldown[aiTeam].heal <= 0) {
+  const hurt = combatUnits.filter(u => u.hp < u.maxHp * 0.68)
+  if (hurt.length >= 3) {
+   applyCmd({ t: 'godPower', team: aiTeam, power: 'heal', wx: hurt[0].x, wy: hurt[0].y })
+  }
+ }
+}
+
 function tickAI(dt: number) {
  if (gameOver || editing) return
  matchTime += dt
@@ -1770,6 +1968,13 @@ function tickAI(dt: number) {
   const aiTeam = seat.team
   const spec = AI_STYLES[seat.aiStyle ?? 'balanced']
   const aiTc = objs.get(tcByTeam[aiTeam])
+
+  // Real gathering, building, training & Age-Up economy loop (every ~1.5s)
+  aiEconTimers[aiTeam] -= dt
+  if (aiEconTimers[aiTeam] <= 0) {
+   aiEconTimers[aiTeam] = 1.5
+   if (aiTc) tickAiEconomy(aiTeam, spec, aiTc)
+  }
 
   // Periodic base defense check: rally idle defenders if enemies approach our TC
   aiDefTimers[aiTeam] -= dt
@@ -1794,61 +1999,52 @@ function tickAI(dt: number) {
    }
   }
 
-  // Wave timer per AI seat
+  // Fair Raid Dispatch: sends ONLY soldiers actually trained & paid for by this AI's economy!
   aiTimers[aiTeam] -= dt
   if (aiTimers[aiTeam] > 0) continue
+
+  const enemyTcs = [...objs.values()].filter(o => o.type === 4 && isEnemy(aiTeam, o.team))
+  if (!enemyTcs.length) { aiTimers[aiTeam] = 20; continue }
+
+  const keepHome = spec.id === 'turtle' ? 5 : 0
+  const idleSoldiers = units.filter(u => u.hp > 0 && u.team === aiTeam && u.kind !== 'villager' && !u.route.length && u.attackUnit < 0 && u.attackObj < 0)
+  const available = idleSoldiers.slice(keepHome)
+  if (available.length < spec.minRaidSize) {
+   // Economy hasn't trained enough troops yet — check back soon instead of spawning free units!
+   aiTimers[aiTeam] = 10
+   continue
+  }
+
   aiTimers[aiTeam] = spec.waveEvery
   aiWaves[aiTeam]++
 
-  const aiBarracks = [...objs.values()].find(o => o.team === aiTeam && o.type === 14 && !o.site)
-  const enemyTcs = [...objs.values()].filter(o => o.type === 4 && isEnemy(aiTeam, o.team))
-  if (!aiBarracks || !enemyTcs.length) continue
-
-  // Pick a rival Town Center (prefer nearest ~65% of the time, random rival ~35% for lively FFA)
-  const bx = objCenterPx(aiBarracks), by = objCenterPy(aiBarracks)
+  const originX = aiTc ? objCenterPx(aiTc) : available[0].x
+  const originY = aiTc ? objCenterPy(aiTc) : available[0].y
   const sortedTcs = enemyTcs.slice().sort((a, b) =>
-   Math.hypot(objCenterPx(a) - bx, objCenterPy(a) - by) - Math.hypot(objCenterPx(b) - bx, objCenterPy(b) - by)
+   Math.hypot(objCenterPx(a) - originX, objCenterPy(a) - originY) - Math.hypot(objCenterPx(b) - originX, objCenterPy(b) - originY)
   )
   const targetTc = (sortedTcs.length > 1 && nextRand() < 0.35)
    ? sortedTcs[Math.floor(nextRand() * sortedTcs.length)]
    : sortedTcs[0]
 
-  const aiCombatCount = units.filter(u => u.team === aiTeam && u.kind !== 'villager').length
-  const toSpawn = Math.min(spec.waveSize, Math.max(0, spec.maxArmy - aiCombatCount))
-  const exits = borderCells(aiBarracks, aiTeam)
-  const raiders: Unit[] = []
-  for (let k = 0; k < toSpawn; k++) {
-   if (!exits.length) break
-   const kind = spec.mix[(aiWaves[aiTeam] * 3 + k + aiTeam) % spec.mix.length]
-   raiders.push(spawnUnit(kind, aiTeam, exits[k % exits.length]))
-  }
-
-  // Recruit idle soldiers into the raid (Defender keeps 3 garrison guards at home!)
-  const keepHome = spec.id === 'turtle' ? 3 : 0
-  const idleSoldiers = units.filter(u => u.team === aiTeam && u.kind !== 'villager' && !u.route.length && u.attackUnit < 0 && u.attackObj < 0 && !raiders.includes(u))
-  const maxTotal = spec.waveSize + 2
-  for (let k = keepHome; k < idleSoldiers.length && raiders.length < maxTotal; k++) {
-   raiders.push(idleSoldiers[k])
-  }
+  const raiders = available.slice(0, spec.waveSize + 3)
 
   // Style-specific target selection!
   let targetUnit: Unit | undefined
   let targetObj: WorldObj = targetTc
   if (spec.targetPref === 'economy') {
-   // Rusher hunts exposed villagers or economy buildings of the target team first
    const econUnit = units
     .filter(u => u.hp > 0 && u.team === targetTc.team && u.kind === 'villager')
-    .sort((a, b) => Math.hypot(a.x - bx, a.y - by) - Math.hypot(b.x - bx, b.y - by))[0]
+    .sort((a, b) => Math.hypot(a.x - originX, a.y - originY) - Math.hypot(b.x - originX, b.y - originY))[0]
    const econBld = [...objs.values()]
     .filter(o => o.team === targetTc.team && (o.type === 6 || o.type === 11 || o.type === 5))
-    .sort((a, b) => Math.hypot(objCenterPx(a) - bx, objCenterPy(a) - by) - Math.hypot(objCenterPx(b) - bx, objCenterPy(b) - by))[0]
+    .sort((a, b) => Math.hypot(objCenterPx(a) - originX, objCenterPy(a) - originY) - Math.hypot(objCenterPx(b) - originX, objCenterPy(b) - originY))[0]
    if (econUnit && nextRand() < 0.6) targetUnit = econUnit
    else if (econBld && nextRand() < 0.5) targetObj = econBld
   } else if (spec.targetPref === 'army') {
-   // Marksman seeks out rival military squads first
    const armyUnit = units
     .filter(u => u.hp > 0 && u.team === targetTc.team && u.kind !== 'villager')
-    .sort((a, b) => Math.hypot(a.x - bx, a.y - by) - Math.hypot(b.x - bx, b.y - by))[0]
+    .sort((a, b) => Math.hypot(a.x - originX, a.y - originY) - Math.hypot(b.x - originX, b.y - originY))[0]
    if (armyUnit) targetUnit = armyUnit
   }
 
@@ -1862,12 +2058,6 @@ function tickAI(dt: number) {
    }
   }
   if (raiders.length && targetTc.team === myTeam) { playSfx('raid'); hint(`${teamLabel(aiTeam)} raiders spotted!`) }
-  // AI late-game Age progression (Conqueror ages up fastest!)
-  if (teamAge[aiTeam] === 1 && ((spec.id === 'boomer' && aiWaves[aiTeam] >= 2) || aiWaves[aiTeam] >= 3)) {
-   advanceTeamAge(aiTeam, 2)
-  } else if (teamAge[aiTeam] === 2 && ((spec.id === 'boomer' && aiWaves[aiTeam] >= 4) || aiWaves[aiTeam] >= 6)) {
-   advanceTeamAge(aiTeam, 3)
-  }
  }
 }
 
@@ -2089,12 +2279,19 @@ function spawnStartingForcesForTeam(t: Team, kind: 'human' | 'ai', isSoloClassic
   for (const [k, gx, gy] of [['infantry', 55, 19], ['infantry', 57, 19], ['ranged', 55, 17], ['ranged', 58, 18], ['cavalry', 53, 20]] as [UnitKind, number, number][]) {
    if (valid(gx, gy) && walkable(idx(gx, gy), 1)) spawnUnit(k, 1, idx(gx, gy), false)
   }
+  // Spawn Red's real gathering villagers on Olive Bay Classic too!
+  const exits = borderCells(tc, 1)
+  const counts = { Food: 0, Wood: 0, Stone: 0, Gold: 0 }
+  for (let j = 0; j < 6 && j < exits.length; j++) {
+   const v = spawnUnit('villager', 1, exits[j])
+   aiAssignVillager(v, AI_STYLES.balanced, tc, counts)
+  }
   return
  }
  // Gather walkable cells around this team's Town Center
  const exits = borderCells(tc, t)
  const ring: number[] = [...exits]
- for (let r = 1; r <= 5 && ring.length < 20; r++) {
+ for (let r = 1; r <= 5 && ring.length < 28; r++) {
   for (let dy = -r; dy <= tc.h + r; dy++) {
    for (let dx = -r; dx <= tc.w + r; dx++) {
     const gx = tc.x + dx, gy = tc.y + dy
@@ -2113,15 +2310,11 @@ function spawnStartingForcesForTeam(t: Team, kind: 'human' | 'ai', isSoloClassic
    if (idxPos >= ring.length) break
    spawnUnit(k, t, ring[idxPos++], false)
   }
-  // Boomer (Conqueror) spawns villagers that actively harvest nearby farms/gold
-  const farm = [...objs.values()].find(o => o.team === t && o.type === 6)
-  const nearGold = [...objs.values()]
-   .filter(o => o.type === 10)
-   .sort((a, b) => Math.hypot(a.x - tc.x, a.y - tc.y) - Math.hypot(b.x - tc.x, b.y - tc.y))[0]
+  // Every AI starts with real villagers gathering Food, Wood, Stone & Gold by its style's ratio!
+  const counts = { Food: 0, Wood: 0, Stone: 0, Gold: 0 }
   for (let j = 0; j < spec.startVillagers && idxPos < ring.length; j++) {
    const v = spawnUnit('villager', t, ring[idxPos++])
-   const res = j % 2 === 0 ? (farm ?? nearGold) : (nearGold ?? farm)
-   if (res && goObj(v, res)) v.goalObj = res.id
+   aiAssignVillager(v, spec, tc, counts)
   }
  }
 }
@@ -2139,6 +2332,8 @@ function resetMatchEffects() {
  for (const cd of gpCooldown) { cd.heal = 0; cd.meteor = 0 }
  healSprings.length = 0; meteors.length = 0; shockwaves.length = 0
  activeGodPower = null
+ aiTrainCursor.fill(0)
+ for (let t = 0; t < 6; t++) aiEconTimers[t] = 0.8 + t * 0.25
 }
 
 function reset() {
@@ -3743,6 +3938,7 @@ file.onchange = async () => {
 // Read-only inspection helper for Playwright verification tests
 ;(window as unknown as Record<string, unknown>).__oliveBay = {
  get stats() { return { ...myStock() } },
+ get allStocks() { return stocks.map(s => ({ ...s })) },
  get age() { return teamAge[myTeam] },
  get gpCooldown() { return { ...gpCooldown[myTeam] } },
  get muted() { return isMuted() },

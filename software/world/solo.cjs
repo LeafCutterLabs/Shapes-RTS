@@ -92,20 +92,18 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   assert.deepEqual(fiveAi.tcs, [0, 1, 2, 3, 4, 5], 'All 6 Town Centers should spawn on Six Shores')
   assert.equal(fiveAi.seats.filter(s => s.kind === 'ai').length, 5, 'Should have 5 AI seats')
   assert.equal(new Set(fiveAi.seats.map(s => s.allyGroup)).size, 6, 'FFA should put all 6 teams in distinct allyGroups')
-  // Style-specific verification:
-  assert.ok(fiveAi.red.units.filter(k => k === 'cavalry').length >= 3, 'Rusher (Red) should start with heavy Cavalry')
+  // Style-specific & fair equal-start verification (every AI starts with 10 villagers & 0 free combat units!):
+  for (const [label, info] of [['Red', fiveAi.red], ['Gold', fiveAi.gold], ['Purple', fiveAi.purple], ['Teal', fiveAi.teal], ['Orange', fiveAi.orange]]) {
+   assert.equal(info.units.filter(k => k === 'villager').length, 10, `${label} AI should start fairly with 10 villagers`)
+   assert.equal(info.units.filter(k => k !== 'villager').length, 0, `${label} AI should start with 0 free soldiers`)
+  }
   assert.ok(fiveAi.gold.walls >= 10, 'Defender (Gold) should start walled')
-  assert.ok(fiveAi.gold.units.filter(k => k === 'ranged').length >= 4, 'Defender (Gold) should start with heavy archer garrison')
-  assert.ok(fiveAi.purple.units.filter(k => k === 'ranged').length >= 3, 'Marksman (Purple) should start with Toxotes squad')
-  assert.ok(fiveAi.teal.units.filter(k => k === 'villager').length === 3, 'Conqueror (Teal) should start with 3 gathering villagers')
   assert.ok(fiveAi.teal.houses >= 3 && fiveAi.teal.farms >= 2, 'Conqueror (Teal) should start with extra house & farm')
   assert.ok(fiveAi.timers[1] < fiveAi.timers[3] && fiveAi.timers[3] < fiveAi.timers[4], 'Rusher wave should come before Marksman and Conqueror')
-  console.log('2. 5-AI distinct styles verified:', {
+  console.log('2. 5-AI equal-start & distinct styles verified:', {
    badge: fiveAi.badge,
-   redCav: fiveAi.red.units.filter(k => k === 'cavalry').length,
    goldWalls: fiveAi.gold.walls,
-   purpleRanged: fiveAi.purple.units.filter(k => k === 'ranged').length,
-   tealVillagers: fiveAi.teal.units.filter(k => k === 'villager').length,
+   tealHouses: fiveAi.teal.houses,
    firstWaveTimers: fiveAi.timers.slice(1)
   })
 
