@@ -323,6 +323,94 @@ export function resourcePrism(a: number, b: number, h: number, color: string): S
  return sp
 }
 
+function drawCylinder(c: CanvasRenderingContext2D, hue: number, ghost: boolean, baseY: number, r: number, h: number) {
+ const ry = r * 0.5
+ const stroke = ghost ? `hsla(${hue} 76% 78% / 0.65)` : `hsl(${hue} 76% 24%)`
+ c.beginPath()
+ c.moveTo(-r, baseY - h); c.lineTo(-r, baseY)
+ c.ellipse(0, baseY, r, ry, 0, Math.PI, 0, true)
+ c.lineTo(r, baseY - h); c.closePath()
+ if (ghost) {
+  c.fillStyle = `hsla(${hue} 70% 62% / 0.14)`
+ } else {
+  const grad = c.createLinearGradient(-r, 0, r, 0)
+  grad.addColorStop(0, `hsl(${hue} 76% 36%)`)
+  grad.addColorStop(0.58, `hsl(${hue} 76% 56%)`)
+  grad.addColorStop(1, `hsl(${hue} 76% 45%)`)
+  c.fillStyle = grad
+ }
+ c.fill()
+ c.lineWidth = ghost ? 1.0 : 1.15; c.strokeStyle = stroke; c.stroke()
+ c.beginPath(); c.ellipse(0, baseY - h, r, ry, 0, 0, Math.PI * 2)
+ c.fillStyle = ghost ? `hsla(${hue} 70% 74% / 0.16)` : `hsl(${hue} 76% 70%)`
+ c.fill(); c.strokeStyle = stroke; c.stroke()
+ if (!ghost) {
+  c.beginPath(); c.ellipse(0, baseY - h, r - 0.8, ry - 0.4, 0, 0.15 * Math.PI, 0.85 * Math.PI)
+  c.strokeStyle = '#ffffff55'; c.lineWidth = 0.9; c.stroke()
+ }
+}
+
+function drawUnitWeapon(c: CanvasRenderingContext2D, kind: UnitKind, hue: number, ghost: boolean) {
+ if (kind === 'villager') return
+ const monoDark = ghost ? `hsla(${hue} 76% 78% / 0.6)` : `hsl(${hue} 76% 24%)`
+ const monoMid = ghost ? `hsla(${hue} 70% 62% / 0.14)` : `hsl(${hue} 74% 56%)`
+ const monoHi = ghost ? `hsla(${hue} 70% 74% / 0.16)` : `hsl(${hue} 78% 76%)`
+ const outline = ghost ? monoDark : '#231c15'
+ const wood = ghost ? monoMid : '#8b5a2b'
+ const metal = ghost ? monoHi : '#d5dde8'
+
+ c.save()
+ c.lineJoin = 'round'; c.lineCap = 'round'
+ if (kind === 'infantry') {
+  // Option A spear (wood shaft + silver diamond tip) + Option C monochrome team-colored shield
+  c.strokeStyle = outline; c.lineWidth = ghost ? 1.1 : 2.8
+  c.beginPath(); c.moveTo(6.5, -2); c.lineTo(12.5, -26); c.stroke()
+  if (!ghost) {
+   c.strokeStyle = wood; c.lineWidth = 1.6
+   c.beginPath(); c.moveTo(6.5, -2); c.lineTo(12.5, -26); c.stroke()
+  }
+  c.fillStyle = metal; c.strokeStyle = outline; c.lineWidth = 0.9
+  c.beginPath(); c.moveTo(13.8, -31.5); c.lineTo(10.5, -25.5); c.lineTo(12.5, -24.2); c.lineTo(14.5, -25.0); c.closePath()
+  c.fill(); c.stroke()
+  // Monochrome team-colored oval shield on front-left
+  c.save(); c.translate(-6.2, -9.5); c.rotate(-0.22)
+  c.beginPath(); c.ellipse(0, 0, 4.4, 5.8, 0, 0, Math.PI * 2)
+  c.fillStyle = monoHi; c.fill(); c.lineWidth = 1.1; c.strokeStyle = monoDark; c.stroke()
+  if (!ghost) {
+   c.beginPath(); c.ellipse(0, 0, 1.5, 2.0, 0, 0, Math.PI * 2)
+   c.fillStyle = monoMid; c.fill()
+  }
+  c.restore()
+ } else if (kind === 'ranged') {
+  // Option A wooden bow + bowstring + Option B nocked arrow line
+  c.save(); c.translate(6.2, -11.5); c.rotate(0.18)
+  c.strokeStyle = ghost ? monoDark : '#f4ecd8'; c.lineWidth = 0.85
+  c.beginPath(); c.moveTo(0, -8); c.lineTo(0, 8); c.stroke()
+  c.strokeStyle = outline; c.lineWidth = ghost ? 1.2 : 3.1
+  c.beginPath(); c.arc(-1.5, 0, 8.2, -Math.PI * 0.44, Math.PI * 0.44); c.stroke()
+  if (!ghost) {
+   c.strokeStyle = wood; c.lineWidth = 1.8
+   c.beginPath(); c.arc(-1.5, 0, 8.2, -Math.PI * 0.44, Math.PI * 0.44); c.stroke()
+  }
+  // Nocked arrow line across the bow (from Option B)
+  c.strokeStyle = outline; c.lineWidth = ghost ? 1.0 : 1.45
+  c.beginPath(); c.moveTo(-1.5, 0); c.lineTo(9.5, 0); c.stroke()
+  c.restore()
+ } else if (kind === 'cavalry') {
+  // Option A forward-angled wooden lance + silver tip
+  c.strokeStyle = outline; c.lineWidth = ghost ? 1.1 : 3.0
+  c.beginPath(); c.moveTo(-5, -13); c.lineTo(16, -21); c.stroke()
+  if (!ghost) {
+   c.strokeStyle = wood; c.lineWidth = 1.7
+   c.beginPath(); c.moveTo(-5, -13); c.lineTo(16, -21); c.stroke()
+  }
+  c.fillStyle = metal; c.strokeStyle = outline; c.lineWidth = 0.9
+  c.beginPath(); c.moveTo(21.5, -23.1); c.lineTo(15, -22.5); c.lineTo(16.2, -19.2); c.closePath()
+  c.fill(); c.stroke()
+ }
+ c.restore()
+}
+
 // Distinct geometric team-colored unit sprites (with matching wireframe shells for fuel-gauge health!).
 const unitCache = new Map<number, Sprite>()
 const UNIT_KIND_INDEX: Record<UnitKind, number> = { villager: 0, infantry: 1, ranged: 2, cavalry: 3 }
@@ -336,51 +424,31 @@ export function unitSprite(kind: UnitKind, hue: number): Sprite {
   // Smooth team-colored cylinder
   const r = 5.4, h = 18, ry = r * 0.5, pad = 4
   sp = makeSprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
-   const stroke = ghost ? `hsla(${hue} 76% 78% / 0.65)` : `hsl(${hue} 76% 24%)`
-   c.beginPath()
-   c.moveTo(-r, -h); c.lineTo(-r, 0)
-   c.ellipse(0, 0, r, ry, 0, Math.PI, 0, true)
-   c.lineTo(r, -h); c.closePath()
-   if (ghost) {
-    c.fillStyle = `hsla(${hue} 70% 62% / 0.14)`
-   } else {
-    const grad = c.createLinearGradient(-r, 0, r, 0)
-    grad.addColorStop(0, `hsl(${hue} 76% 36%)`)
-    grad.addColorStop(0.58, `hsl(${hue} 76% 56%)`)
-    grad.addColorStop(1, `hsl(${hue} 76% 45%)`)
-    c.fillStyle = grad
-   }
-   c.fill()
-   c.lineWidth = ghost ? 1.0 : 1.15; c.strokeStyle = stroke; c.stroke()
-   c.beginPath(); c.ellipse(0, -h, r, ry, 0, 0, Math.PI * 2)
-   c.fillStyle = ghost ? `hsla(${hue} 70% 74% / 0.16)` : `hsl(${hue} 76% 70%)`
-   c.fill(); c.strokeStyle = stroke; c.stroke()
-   if (!ghost) {
-    c.beginPath(); c.ellipse(0, -h, r - 0.8, ry - 0.4, 0, 0.15 * Math.PI, 0.85 * Math.PI)
-    c.strokeStyle = '#ffffff55'; c.lineWidth = 0.9; c.stroke()
-   }
+   drawCylinder(c, hue, ghost, 0, r, h)
   })
  } else if (kind === 'infantry') {
-  // Hoplite: sturdy square pillar + raised crest cap (heavy melee feel)
-  sp = makeSprite(28, 40, 14, 31, (c, ghost) => {
+  // Hoplite: sturdy square pillar + raised crest cap + diagonal spear + monochrome team shield
+  sp = makeSprite(38, 46, 17, 37, (c, ghost) => {
    const { box } = isoHelpers(c, hue, ghost)
    box(-5.2, -5.2, 0, 10.4, 10.4, 19)
    box(-3.6, -3.6, 19, 7.2, 7.2, 3.6)
+   drawUnitWeapon(c, 'infantry', hue, ghost)
   })
  } else if (kind === 'ranged') {
-  // Toxotes: tall tapered pyramid/spire (sharp ranged silhouette)
-  sp = makeSprite(28, 42, 14, 33, (c, ghost) => {
-   const { face } = isoHelpers(c, hue, ghost)
-   const s = 5.6, tip = 25
-   face(41, [-s, s, 0], [s, s, 0], [0, 0, tip])
-   face(57, [s, -s, 0], [s, s, 0], [0, 0, tip])
+  // Toxotes: smooth cylinder body + smaller centered cylinder head + wooden bow & nocked arrow
+  const r = 5.2, h = 18, rHead = 3.5, hHead = 4.4
+  sp = makeSprite(38, 36, 14, 29, (c, ghost) => {
+   drawCylinder(c, hue, ghost, 0, r, h)
+   drawCylinder(c, hue, ghost, -h, rHead, hHead)
+   drawUnitWeapon(c, 'ranged', hue, ghost)
   })
  } else {
-  // Hippeus (Cavalry): elongated fast stepped block/wedge (distinct wide mounted profile)
-  sp = makeSprite(34, 38, 17, 29, (c, ghost) => {
+  // Hippeus (Cavalry): elongated block body + centered upper rider block + angled lance
+  sp = makeSprite(46, 40, 19, 30, (c, ghost) => {
    const { box } = isoHelpers(c, hue, ghost)
    box(-8, -4.5, 0, 16, 9, 12.5)
-   box(-2.5, -4.2, 12.5, 9.5, 8.4, 7.5)
+   box(-4.3, -3.8, 12.5, 8.6, 7.6, 7.5)
+   drawUnitWeapon(c, 'cavalry', hue, ghost)
   })
  }
 

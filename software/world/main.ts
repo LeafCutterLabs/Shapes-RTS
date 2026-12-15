@@ -2698,8 +2698,8 @@ function draw(now: number) {
    const it = newItem()
    it.kind = 1; it.u = u
    it.x1 = gx + 0.25; it.x2 = gx + 0.75; it.y1 = gy + 0.25; it.y2 = gy + 0.75
-   it.sx1 = u.x - 18; it.sx2 = u.x + 18
-   // Unit sprite, cargo cube (up to ~40 above), shadow and selection ring all fit in this band
+   it.sx1 = u.x - 20; it.sx2 = u.x + 27
+   // Unit sprite + weapon, cargo cube (up to ~40 above), shadow and selection ring all fit in this band
    it.sy1 = u.y - 50; it.sy2 = u.y + 15
    it.depth = u.y
    items.push(it)

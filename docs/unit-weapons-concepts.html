@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shapes RTS · Unit Weapon Concepts</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    color: var(--foreground, #1e293b);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: var(--radius, 8px);
+    background: var(--card, rgba(127,127,127,0.08));
+    border: 1px solid var(--border, rgba(127,127,127,0.22));
+  }
+  .swatches span.lbl {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground, #64748b);
+    margin-right: 2px;
+  }
+  .swatch {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    padding: 0;
+  }
+  .swatch.active { border-color: var(--foreground, #fff); transform: scale(1.12); }
+  .card {
+    margin-bottom: 12px;
+    padding: 11px 13px;
+    border-radius: var(--radius, 10px);
+    background: var(--card, rgba(127,127,127,0.07));
+    border: 1px solid var(--border, rgba(127,127,127,0.22));
+  }
+  .head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 7px;
+    flex-wrap: wrap;
+  }
+  .title { font-weight: 700; font-size: 13.5px; }
+  .note { font-size: 11.5px; color: var(--muted-foreground, #64748b); }
+  canvas.strip {
+    display: block;
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid rgba(0,0,0,0.18);
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="swatches" id="teamSwatches"><span class="lbl">Preview Team Color:</span></div>
+</div>
+
+<div class="card">
+  <div class="head">
+    <div class="title">A. Clean Geometric Accents (Wood &amp; Steel)</div>
+    <div class="note">Simple wooden bow/shafts + crisp silver tips &amp; small bronze shield — closest to toy-block style</div>
+  </div>
+  <canvas class="strip" id="cvA" width="700" height="148" style="height:148px"></canvas>
+</div>
+
+<div class="card">
+  <div class="head">
+    <div class="title">B. Bold Bronze &amp; Pennant (AoM Tabletop Feel)</div>
+    <div class="note">Tall upright spear + round hoplon shield, bow + quiver, knight lance with team pennant</div>
+  </div>
+  <canvas class="strip" id="cvB" width="700" height="148" style="height:148px"></canvas>
+</div>
+
+<div class="card">
+  <div class="head">
+    <div class="title">C. Monochrome Team-Colored (Boardgame Miniatures)</div>
+    <div class="note">Weapons sculpted in the exact team hue — ultra-unified silhouette, zero extra palette noise</div>
+  </div>
+  <canvas class="strip" id="cvC" width="700" height="148" style="height:148px"></canvas>
+</div>
+
+<div class="card">
+  <div class="head">
+    <div class="title">D. Chunky Minimal Emblems (Best Readability Zoomed Out)</div>
+    <div class="note">Thick low-detail shapes (slab shield, thick arc bow, lance cone) that never look spindly at 0.5× zoom</div>
+  </div>
+  <canvas class="strip" id="cvD" width="700" height="148" style="height:148px"></canvas>
+</div>
+
+<script>
+const TEAMS = [
+  { name: 'Blue', hue: 214, css: '#3482e6' },
+  { name: 'Red', hue: 4, css: '#e0483e' },
+  { name: 'Gold', hue: 42, css: '#d99e1a' },
+  { name: 'Purple', hue: 278, css: '#9c52e0' },
+  { name: 'Teal', hue: 174, css: '#1da69a' },
+  { name: 'Orange', hue: 22, css: '#e8702a' }
+]
+let currentHue = 214
+
+function iso(c, hue) {
+  const paint = l => `hsl(${hue} 76% ${l}%)`
+  const stroke = `hsl(${hue} 76% 24%)`
+  const proj = (x, y, z) => [x - y, (x + y) / 2 - z]
+  function face(light, ...pts) {
+    c.beginPath()
+    for (let i = 0; i < pts.length; i++) {
+      const [sx, sy] = proj(pts[i][0], pts[i][1], pts[i][2])
+      if (i === 0) c.moveTo(sx, sy); else c.lineTo(sx, sy)
+    }
+    c.closePath()
+    c.fillStyle = paint(light); c.fill()
+    c.lineWidth = 1.1; c.strokeStyle = stroke; c.stroke()
+  }
+  function box(x, y, z, a, b, h) {
+    const X = x + a, Y = y + b, Z = z + h
+    face(41, [x, Y, z], [X, Y, z], [X, Y, Z], [x, Y, Z])
+    face(53, [X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z])
+    face(69, [x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z])
+  }
+  return { face, box, proj }
+}
+
+function drawCylinder(c, hue, baseY, r, h) {
+  const ry = r * 0.5
+  const stroke = `hsl(${hue} 76% 24%)`
+  c.beginPath(); c.moveTo(-r, baseY - h); c.lineTo(-r, baseY)
+  c.ellipse(0, baseY, r, ry, 0, Math.PI, 0, true); c.lineTo(r, baseY - h); c.closePath()
+  const grad = c.createLinearGradient(-r, 0, r, 0)
+  grad.addColorStop(0, `hsl(${hue} 76% 36%)`)
+  grad.addColorStop(0.58, `hsl(${hue} 76% 56%)`)
+  grad.addColorStop(1, `hsl(${hue} 76% 45%)`)
+  c.fillStyle = grad; c.fill()
+  c.lineWidth = 1.1; c.strokeStyle = stroke; c.stroke()
+  c.beginPath(); c.ellipse(0, baseY - h, r, ry, 0, 0, Math.PI * 2)
+  c.fillStyle = `hsl(${hue} 76% 70%)`; c.fill(); c.strokeStyle = stroke; c.stroke()
+  c.beginPath(); c.ellipse(0, baseY - h, r - 0.8, ry - 0.4, 0, 0.15 * Math.PI, 0.85 * Math.PI)
+  c.strokeStyle = '#ffffff55'; c.lineWidth = 0.85; c.stroke()
+}
+
+function drawBaseUnit(c, kind, hue) {
+  if (kind === 'villager') {
+    drawCylinder(c, hue, 0, 5.4, 18)
+  } else if (kind === 'infantry') {
+    const { box } = iso(c, hue)
+    box(-5.2, -5.2, 0, 10.4, 10.4, 19)
+    box(-3.6, -3.6, 19, 7.2, 7.2, 3.6)
+  } else if (kind === 'ranged') {
+    drawCylinder(c, hue, 0, 5.2, 18)
+    drawCylinder(c, hue, -18, 3.5, 4.4)
+  } else {
+    const { box } = iso(c, hue)
+    box(-8, -4.5, 0, 16, 9, 12.5)
+    box(-4.3, -3.8, 12.5, 8.6, 7.6, 7.5)
+  }
+}
+
+function drawHouseRef(c, hue) {
+  const { face } = iso(c, hue)
+  const s = 14.5, eave = 14, ridge = 23
+  face(59, [-s, -s, eave], [0, -s, ridge], [0, s, ridge], [-s, s, eave])
+  face(41, [-s, s, 0], [s, s, 0], [s, s, eave], [0, s, ridge], [-s, s, eave])
+  face(53, [s, -s, 0], [s, s, 0], [s, s, eave], [s, -s, eave])
+  face(69, [0, -s, ridge], [0, s, ridge], [s, s, eave], [s, -s, eave])
+}
+
+function drawWeapon(c, kind, style, hue) {
+  if (kind === 'villager') return
+  const monoDark = `hsl(${hue} 76% 24%)`
+  const monoMid = `hsl(${hue} 74% 58%)`
+  const monoHi = `hsl(${hue} 78% 78%)`
+
+  const wood = style === 'C' ? monoMid : style === 'B' ? '#7a4b21' : '#8b5a2b'
+  const metal = style === 'C' ? monoHi : style === 'B' ? '#f0c451' : '#d5dde8'
+  const shieldFill = style === 'C' ? monoHi : style === 'B' ? '#d9a438' : '#c68a38'
+  const shieldRim = style === 'C' ? monoDark : '#593711'
+  const outline = style === 'C' ? monoDark : '#231c15'
+
+  c.save()
+  c.lineJoin = 'round'; c.lineCap = 'round'
+
+  if (kind === 'infantry') {
+    if (style === 'A' || style === 'C') {
+      // Diagonal spear on right side + crisp oval bronze shield on left-front
+      c.strokeStyle = outline; c.lineWidth = 2.8
+      c.beginPath(); c.moveTo(6.5, -2); c.lineTo(12.5, -26); c.stroke()
+      c.strokeStyle = wood; c.lineWidth = 1.6
+      c.beginPath(); c.moveTo(6.5, -2); c.lineTo(12.5, -26); c.stroke()
+      // Spearhead diamond
+      c.fillStyle = metal; c.strokeStyle = outline; c.lineWidth = 0.9
+      c.beginPath(); c.moveTo(13.8, -31.5); c.lineTo(10.5, -25.5); c.lineTo(12.5, -24.2); c.lineTo(14.5, -25.0); c.closePath()
+      c.fill(); c.stroke()
+      // Round shield on left-front
+      c.save(); c.translate(-6.2, -9.5); c.rotate(-0.22)
+      c.beginPath(); c.ellipse(0, 0, 4.4, 5.8, 0, 0, Math.PI * 2)
+      c.fillStyle = shieldFill; c.fill(); c.lineWidth = 1.1; c.strokeStyle = shieldRim; c.stroke()
+      c.beginPath(); c.ellipse(0, 0, 1.5, 2.0, 0, 0, Math.PI * 2)
+      c.fillStyle = metal; c.fill()
+      c.restore()
+    } else if (style === 'B') {
+      // Tall upright hoplite spear + larger gleaming hoplon shield with rim
+      c.strokeStyle = outline; c.lineWidth = 3.0
+      c.beginPath(); c.moveTo(8.5, 0); c.lineTo(9.5, -30); c.stroke()
+      c.strokeStyle = wood; c.lineWidth = 1.7
+      c.beginPath(); c.moveTo(8.5, 0); c.lineTo(9.5, -30); c.stroke()
+      c.fillStyle = '#e8eef5'; c.strokeStyle = outline; c.lineWidth = 0.9
+      c.beginPath(); c.moveTo(9.7, -36); c.lineTo(7.5, -29.5); c.lineTo(11.6, -29.5); c.closePath()
+      c.fill(); c.stroke()
+      // Bold round Greek hoplon shield
+      c.save(); c.translate(-6.5, -9.5); c.rotate(-0.2)
+      c.beginPath(); c.ellipse(0, 0, 5.4, 6.8, 0, 0, Math.PI * 2)
+      c.fillStyle = '#e8ba4a'; c.fill(); c.lineWidth = 1.25; c.strokeStyle = '#5c3c0e'; c.stroke()
+      c.beginPath(); c.ellipse(0, 0, 3.6, 4.7, 0, 0, Math.PI * 2)
+      c.fillStyle = `hsl(${hue} 76% 48%)`; c.fill()
+      c.beginPath(); c.arc(0, 0, 1.3, 0, Math.PI * 2); c.fillStyle = '#ffdf78'; c.fill()
+      c.restore()
+    } else {
+      // D: Chunky minimal slab shield + thick short spear stub
+      c.save(); c.translate(-6.5, -9.5); c.rotate(-0.2)
+      c.fillStyle = '#d9a438'; c.strokeStyle = '#3d280b'; c.lineWidth = 1.2
+      c.beginPath(); c.roundRect(-4.6, -6.2, 9.2, 12.4, 3); c.fill(); c.stroke()
+      c.restore()
+      c.strokeStyle = '#231c15'; c.lineWidth = 3.6
+      c.beginPath(); c.moveTo(7.5, -3); c.lineTo(10.5, -26); c.stroke()
+      c.strokeStyle = '#dce4ee'; c.lineWidth = 2.0
+      c.beginPath(); c.moveTo(7.5, -3); c.lineTo(10.5, -26); c.stroke()
+    }
+  } else if (kind === 'ranged') {
+    if (style === 'A' || style === 'C') {
+      // Clean curved bow held front-right + string
+      c.save(); c.translate(6.2, -11.5); c.rotate(0.18)
+      c.strokeStyle = style === 'C' ? monoHi : '#f4ecd8'; c.lineWidth = 0.85
+      c.beginPath(); c.moveTo(0, -8); c.lineTo(0, 8); c.stroke()
+      c.strokeStyle = outline; c.lineWidth = 3.1
+      c.beginPath(); c.arc(-1.5, 0, 8.2, -Math.PI * 0.44, Math.PI * 0.44); c.stroke()
+      c.strokeStyle = wood; c.lineWidth = 1.8
+      c.beginPath(); c.arc(-1.5, 0, 8.2, -Math.PI * 0.44, Math.PI * 0.44); c.stroke()
+      c.restore()
+    } else if (style === 'B') {
+      // Quiver angled on back-left + golden-tipped bow + nocked arrow
+      c.save(); c.translate(-5.5, -14); c.rotate(-0.42)
+      c.fillStyle = '#7a4b21'; c.strokeStyle = outline; c.lineWidth = 1
+      c.fillRect(-1.8, -5, 3.6, 9); c.strokeRect(-1.8, -5, 3.6, 9)
+      c.fillStyle = '#fff3cf'; c.fillRect(-1.6, -7.2, 1.3, 2.4); c.fillRect(0.3, -7.5, 1.3, 2.7)
+      c.restore()
+      c.save(); c.translate(6.5, -11.5); c.rotate(0.15)
+      c.strokeStyle = '#fff3cf'; c.lineWidth = 0.9
+      c.beginPath(); c.moveTo(-0.5, -9); c.lineTo(-0.5, 9); c.stroke()
+      c.strokeStyle = outline; c.lineWidth = 3.4
+      c.beginPath(); c.arc(-2, 0, 9.2, -Math.PI * 0.45, Math.PI * 0.45); c.stroke()
+      c.strokeStyle = '#d9a438'; c.lineWidth = 2.0
+      c.beginPath(); c.arc(-2, 0, 9.2, -Math.PI * 0.45, Math.PI * 0.45); c.stroke()
+      // Nocked arrow
+      c.strokeStyle = '#231c15'; c.lineWidth = 1.4
+      c.beginPath(); c.moveTo(-2, 0); c.lineTo(9.5, 0); c.stroke()
+      c.restore()
+    } else {
+      // D: Bold thick crescent bow emblem (no thin string that aliases at zoom-out)
+      c.save(); c.translate(6.8, -11.5); c.rotate(0.16)
+      c.strokeStyle = '#231c15'; c.lineWidth = 4.6
+      c.beginPath(); c.arc(-2, 0, 8.5, -Math.PI * 0.43, Math.PI * 0.43); c.stroke()
+      c.strokeStyle = '#e0a943'; c.lineWidth = 2.8
+      c.beginPath(); c.arc(-2, 0, 8.5, -Math.PI * 0.43, Math.PI * 0.43); c.stroke()
+      c.restore()
+    }
+  } else if (kind === 'cavalry') {
+    if (style === 'A' || style === 'C') {
+      // Forward angled lance along horse direction (+X/-Y iso -> right-down)
+      c.strokeStyle = outline; c.lineWidth = 3.0
+      c.beginPath(); c.moveTo(-5, -13); c.lineTo(16, -21); c.stroke()
+      c.strokeStyle = wood; c.lineWidth = 1.7
+      c.beginPath(); c.moveTo(-5, -13); c.lineTo(16, -21); c.stroke()
+      c.fillStyle = metal; c.strokeStyle = outline; c.lineWidth = 0.9
+      c.beginPath(); c.moveTo(21.5, -23.1); c.lineTo(15, -22.5); c.lineTo(16.2, -19.2); c.closePath()
+      c.fill(); c.stroke()
+    } else if (style === 'B') {
+      // Knight's lance with flowing team pennant!
+      c.strokeStyle = outline; c.lineWidth = 3.2
+      c.beginPath(); c.moveTo(-6, -13); c.lineTo(17, -23); c.stroke()
+      c.strokeStyle = '#c4943a'; c.lineWidth = 1.8
+      c.beginPath(); c.moveTo(-6, -13); c.lineTo(17, -23); c.stroke()
+      // Team pennant fluttering below tip
+      c.fillStyle = `hsl(${hue} 84% 62%)`; c.strokeStyle = outline; c.lineWidth = 0.85
+      c.beginPath(); c.moveTo(14.5, -21.8); c.lineTo(8.5, -15.5); c.lineTo(9.5, -19.2); c.closePath()
+      c.fill(); c.stroke()
+      // Gleaming tip
+      c.fillStyle = '#eef4fa'; c.strokeStyle = outline; c.lineWidth = 0.9
+      c.beginPath(); c.moveTo(22.5, -25.4); c.lineTo(15.8, -24.6); c.lineTo(17.3, -21.0); c.closePath()
+      c.fill(); c.stroke()
+    } else {
+      // D: Bold chunky tapered lance wedge projecting forward
+      c.fillStyle = '#dce4ee'; c.strokeStyle = '#231c15'; c.lineWidth = 1.2
+      c.beginPath(); c.moveTo(20.5, -22); c.lineTo(3, -17.5); c.lineTo(4.5, -13.2); c.closePath()
+      c.fill(); c.stroke()
+    }
+  }
+  c.restore()
+}
+
+function drawShadow(c, x, y, r, z) {
+  c.beginPath(); c.ellipse(x, y, r * z, r * 0.46 * z, 0, 0, Math.PI * 2)
+  c.fillStyle = '#382d2366'; c.fill()
+}
+
+function renderCard(id, style) {
+  const cv = document.getElementById(id)
+  const W = 700, H = 148, dpr = 2
+  cv.width = W * dpr; cv.height = H * dpr
+  const c = cv.getContext('2d')
+  c.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+  // Grass + subtle grid
+  c.fillStyle = '#9eb65d'; c.fillRect(0, 0, W, H)
+  c.strokeStyle = 'rgba(255,255,255,0.20)'; c.lineWidth = 0.8
+  for (let s = -H * 2; s < W + H * 2; s += 34) {
+    c.beginPath(); c.moveTo(s, 0); c.lineTo(s + H * 2, H); c.stroke()
+    c.beginPath(); c.moveTo(s, 0); c.lineTo(s - H * 2, H); c.stroke()
+  }
+
+  // Left half: 2.5x close-up of all 4 units
+  const units = [
+    { kind: 'villager', label: 'Villager', x: 64, r: 7 },
+    { kind: 'infantry', label: 'Hoplite', x: 162, r: 7 },
+    { kind: 'ranged', label: 'Toxotes', x: 262, r: 7 },
+    { kind: 'cavalry', label: 'Hippeus', x: 374, r: 9 }
+  ]
+  const Z = 2.5, yBig = 112
+  for (const u of units) {
+    drawShadow(c, u.x, yBig, u.r, Z)
+    c.save(); c.translate(u.x, yBig); c.scale(Z, Z)
+    drawBaseUnit(c, u.kind, currentHue)
+    drawWeapon(c, u.kind, style, currentHue)
+    c.restore()
+    c.fillStyle = '#132f39'; c.font = '700 10.5px system-ui'; c.textAlign = 'center'
+    c.fillText(u.label, u.x, yBig + 24)
+  }
+
+  // Divider
+  c.save(); c.strokeStyle = 'rgba(19,47,57,0.35)'; c.setLineDash([4, 3])
+  c.beginPath(); c.moveTo(454, 14); c.lineTo(454, H - 14); c.stroke(); c.restore()
+
+  // Right half: 1:1 Actual Gameplay Scale (next to a House!)
+  c.fillStyle = '#132f39'; c.font = '700 10px ui-monospace, monospace'; c.textAlign = 'center'
+  c.fillText('1:1 ACTUAL GAMEPLAY SCALE', 578, 22)
+  const y1 = 104
+  c.save(); c.translate(502, y1); drawHouseRef(c, currentHue); c.restore()
+  const squad = [
+    { kind: 'villager', x: 548, y: y1 + 4, r: 7 },
+    { kind: 'infantry', x: 582, y: y1 + 2, r: 7 },
+    { kind: 'ranged', x: 618, y: y1 + 4, r: 7 },
+    { kind: 'cavalry', x: 658, y: y1 + 4, r: 9 }
+  ]
+  for (const u of squad) {
+    drawShadow(c, u.x, u.y, u.r, 1)
+    c.save(); c.translate(u.x, u.y)
+    drawBaseUnit(c, u.kind, currentHue)
+    drawWeapon(c, u.kind, style, currentHue)
+    c.restore()
+  }
+  c.fillStyle = '#2b4d42'; c.font = '600 9.5px ui-monospace, monospace'; c.textAlign = 'center'
+  c.fillText('House (2×2) + 4 units at 1.0× zoom', 578, H - 14)
+}
+
+function renderAll() {
+  renderCard('cvA', 'A')
+  renderCard('cvB', 'B')
+  renderCard('cvC', 'C')
+  renderCard('cvD', 'D')
+}
+
+const swWrap = document.getElementById('teamSwatches')
+for (const t of TEAMS) {
+  const b = document.createElement('button')
+  b.type = 'button'; b.className = 'swatch' + (t.hue === currentHue ? ' active' : '')
+  b.style.background = t.css; b.title = t.name
+  b.onclick = () => {
+    currentHue = t.hue
+    swWrap.querySelectorAll('.swatch').forEach(x => x.classList.remove('active'))
+    b.classList.add('active')
+    renderAll()
+  }
+  swWrap.append(b)
+}
+renderAll()
+</script>
+</body>
+</html>
