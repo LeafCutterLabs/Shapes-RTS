@@ -2,7 +2,7 @@
 // 1 grid cell = 17 world units along X and Y -> 34px wide x 17px tall diamond.
 export const CELL = 17
 type Point = [number, number, number]
-export type UnitKind = 'villager' | 'infantry' | 'ranged' | 'cavalry'
+export type UnitKind = 'villager' | 'infantry' | 'ranged' | 'cavalry' | 'myth'
 
 export interface Sprite {
  image: HTMLCanvasElement
@@ -16,8 +16,8 @@ export interface Sprite {
  botY: number
 }
 
-// Building tile IDs: 4=TC, 5=House, 6=Farm, 11=LumberCamp, 12=Gatehouse, 13=Wall, 14=Barracks
-export const building = (t: number) => [4, 5, 6, 11, 12, 13, 14].includes(t)
+// Building tile IDs: 4=TC, 5=House, 6=Farm, 11=LumberCamp, 12=Gatehouse, 13=Wall, 14=Barracks, 15=WatchTower
+export const building = (t: number) => [4, 5, 6, 11, 12, 13, 14, 15].includes(t)
 
 export function footprint(t: number, axis: 0 | 1 = 0): [number, number] {
  if (t === 4) return [5, 5]                  // Town Center (2.5x House)
@@ -27,6 +27,7 @@ export function footprint(t: number, axis: 0 | 1 = 0): [number, number] {
  if (t === 12) return axis ? [1, 5] : [5, 1] // Gatehouse (2.5x0.5 House, Wall conversion)
  if (t === 13) return [1, 1]                 // Snapping Wall segment
  if (t === 14) return [4, 4]                 // Barracks (2x House, Retold 8x8)
+ if (t === 15) return [2, 2]                 // Watch Tower (defensive turret)
  if (t === 9) return [2, 2]                  // Stone deposit
  if (t === 10) return [2, 3]                 // Gold deposit (Retold 4x6)
  return [1, 1]                               // Trees & terrain
@@ -121,8 +122,10 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
 
  let sp: Sprite
  if (t === 4) {
-  // Town Center: 5x5 cells = 85x85 world units
-  sp = makeSprite(190, 170, 95, 118, (c, ghost) => {
+  // Town Center: 5x5 cells = 85x85 world units; grows taller each Age (variant 0=Age I, 1=Age II, 2=Age III)
+  const ageTier = Math.max(0, Math.min(2, variant))
+  const lift = ageTier * 15
+  sp = makeSprite(190, 206, 95, 154, (c, ghost) => {
    const { face, box, slab } = isoHelpers(c, hue, ghost)
    slab(78, 0, 7)
    slab(50, 7, 8)
@@ -130,12 +133,43 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
     box(-13, 25 + j * 4, 7, 26, 4, 6.5 - j * 2.1)
     box(25 + j * 4, -13, 7, 4, 26, 6.5 - j * 2.1)
    }
+   // Age II+: Corner terrace columns
+   if (ageTier >= 1) {
+    const colH = ageTier >= 2 ? 22 : 14
+    for (const [px, py] of [[-33, -33], [25, -33], [-33, 25], [25, 25]]) {
+     box(px, py, 7, 8, 8, colH)
+     box(px - 1, py - 1, 7 + colH, 10, 10, 2.5)
+    }
+   }
    slab(32, 15, 8)
-   face(42, [-11, 11, 23], [11, 11, 23], [6.5, 6.5, 68], [-6.5, 6.5, 68])
-   face(55, [11, 11, 23], [11, -11, 23], [6.5, -6.5, 68], [6.5, 6.5, 68])
-   slab(13, 68, 1.5)
-   box(-1, -1, 69.5, 2, 2, 28)
-   face(66, [1, 0, 97], [13, 0, 101], [27, 0, 102], [27, 0, 89], [13, 0, 88], [1, 0, 84])
+   // Age II & III add monumental stepped upper sanctuary drums before the obelisk spire
+   if (ageTier >= 1) slab(26, 23, 10)
+   if (ageTier >= 2) slab(22, 33, 10)
+   const baseZ = 23 + (ageTier >= 1 ? 10 : 0) + (ageTier >= 2 ? 10 : 0)
+   const spireTop = baseZ + 45 + (ageTier >= 2 ? 6 : 0)
+   face(42, [-11, 11, baseZ], [11, 11, baseZ], [6.5, 6.5, spireTop], [-6.5, 6.5, spireTop])
+   face(55, [11, 11, baseZ], [11, -11, baseZ], [6.5, -6.5, spireTop], [6.5, 6.5, spireTop])
+   slab(13, spireTop, 1.5)
+   // Golden cap crown in Heroic Age III
+   if (ageTier >= 2 && !ghost) {
+    const gold = isoHelpers(c, 45, false)
+    gold.slab(11, spireTop + 1.5, 4)
+   }
+   const poleZ = spireTop + (ageTier >= 2 ? 5.5 : 1.5)
+   box(-1, -1, poleZ, 2, 2, 28 + lift * 0.15)
+   const fTop = poleZ + 27.5 + lift * 0.15
+   face(66, [1, 0, fTop], [13, 0, fTop + 4], [27, 0, fTop + 5], [27, 0, fTop - 8], [13, 0, fTop - 9], [1, 0, fTop - 13])
+  })
+ } else if (t === 15) {
+  // Watch Tower: 2x2 cells = 34x34 world units, tall fortified turret with corner merlons
+  sp = makeSprite(86, 110, 43, 82, (c, ghost) => {
+   const { box, slab } = isoHelpers(c, hue, ghost)
+   slab(28, 0, 6)
+   slab(19, 6, 30)
+   slab(23, 36, 5)
+   for (const [mx, my] of [[-11.5, -11.5], [6.5, -11.5], [-11.5, 6.5], [6.5, 6.5]]) {
+    box(mx, my, 41, 5, 5, 4.5)
+   }
   })
  } else if (t === 5) {
   // House: 2x2 cells = 34x34 world units
@@ -413,9 +447,9 @@ function drawUnitWeapon(c: CanvasRenderingContext2D, kind: UnitKind, hue: number
 
 // Distinct geometric team-colored unit sprites (with matching wireframe shells for fuel-gauge health!).
 const unitCache = new Map<number, Sprite>()
-const UNIT_KIND_INDEX: Record<UnitKind, number> = { villager: 0, infantry: 1, ranged: 2, cavalry: 3 }
+const UNIT_KIND_INDEX: Record<UnitKind, number> = { villager: 0, infantry: 1, ranged: 2, cavalry: 3, myth: 4 }
 export function unitSprite(kind: UnitKind, hue: number): Sprite {
- const key = hue * 4 + UNIT_KIND_INDEX[kind]
+ const key = hue * 8 + UNIT_KIND_INDEX[kind]
  const saved = unitCache.get(key)
  if (saved) return saved
 
@@ -442,13 +476,42 @@ export function unitSprite(kind: UnitKind, hue: number): Sprite {
    drawCylinder(c, hue, ghost, -h, rHead, hHead)
    drawUnitWeapon(c, 'ranged', hue, ghost)
   })
- } else {
+ } else if (kind === 'cavalry') {
   // Hippeus (Cavalry): elongated block body + centered upper rider block + angled lance
   sp = makeSprite(46, 40, 19, 30, (c, ghost) => {
    const { box } = isoHelpers(c, hue, ghost)
    box(-8, -4.5, 0, 16, 9, 12.5)
    box(-4.3, -3.8, 12.5, 8.6, 7.6, 7.5)
    drawUnitWeapon(c, 'cavalry', hue, ghost)
+  })
+ } else {
+  // Colossus (Heroic Age Myth Unit): towering golden-trimmed geometric titan with war-hammer!
+  sp = makeSprite(54, 64, 26, 52, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const gold = isoHelpers(c, 44, ghost)
+   // Heavy base torso & legs
+   team.box(-7.5, -7.5, 0, 15, 15, 14)
+   // Broad armored shoulders (wider upper chest)
+   team.box(-9.5, -7.5, 14, 19, 15, 12)
+   // Golden chest plate / shoulder pauldrons & helm crown
+   gold.box(-10.5, -6, 20, 4, 12, 6.5)
+   gold.box(6.5, -6, 20, 4, 12, 6.5)
+   team.box(-5.2, -5.2, 26, 10.4, 10.4, 7.5)
+   gold.box(-3.6, -3.6, 33.5, 7.2, 7.2, 3.2)
+   // Massive golden war-hammer on right flank
+   const outline = ghost ? `hsla(${hue} 76% 78% / 0.6)` : '#231c15'
+   c.save(); c.lineJoin = 'round'; c.lineCap = 'round'
+   c.strokeStyle = outline; c.lineWidth = ghost ? 1.2 : 3.6
+   c.beginPath(); c.moveTo(11, -5); c.lineTo(15.5, -34); c.stroke()
+   if (!ghost) {
+    c.strokeStyle = '#7a4b21'; c.lineWidth = 2.1
+    c.beginPath(); c.moveTo(11, -5); c.lineTo(15.5, -34); c.stroke()
+   }
+   c.fillStyle = ghost ? `hsla(44 70% 74% / 0.16)` : '#f0c451'
+   c.strokeStyle = outline; c.lineWidth = 1.1
+   c.save(); c.translate(15.5, -34.5); c.rotate(0.16)
+   c.fillRect(-5.5, -3.5, 11, 6.5); c.strokeRect(-5.5, -3.5, 11, 6.5)
+   c.restore(); c.restore()
   })
  }
 

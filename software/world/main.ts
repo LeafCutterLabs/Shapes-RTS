@@ -2,6 +2,7 @@ import {
  building, CELL, drawFuelSprite, footprint, gateParts,
  resourcePrism, Sprite, structure, UnitKind, unitSprite
 } from './structures'
+import { isMuted, playSfx, toggleMute, unlockSfx } from './sfx'
 
 type Team = 0 | 1 | 2 | 3 | 4 | 5
 const TEAM_HUE = [214, 4, 42, 278, 174, 22]          // Blue, Red, Gold, Purple, Teal, Orange
@@ -64,11 +65,11 @@ const ENEMY_TC_X = 56, ENEMY_TC_Y = 12
 const names = [
  'Grass', 'Dirt', 'Sand', 'Water',
  'Town Center', 'House', 'Farm', 'Olive', 'Pines', 'Stone', 'Gold',
- 'Lumber Camp', 'Gatehouse', 'Wall', 'Barracks'
+ 'Lumber Camp', 'Gatehouse', 'Wall', 'Barracks', 'Watch Tower'
 ]
 const colors: Record<number, string> = { 7: '#329949', 8: '#24823b', 9: '#8996ac', 10: '#ffcb06' }
 const cargoColors: Record<string, string> = { Food: '#e65c4f', Wood: '#8b5a2b', Stone: '#8996ac', Gold: '#ffcb06' }
-const item = ['', '', '', '', '', '', 'Food', 'Wood', 'Wood', 'Stone', 'Gold', '', '', '', '']
+const item = ['', '', '', '', '', '', 'Food', 'Wood', 'Wood', 'Stone', 'Gold', '', '', '', '', '']
 
 const X = (i: number) => i % N
 const Y = (i: number) => Math.floor(i / N)
@@ -123,9 +124,17 @@ function buildingMaxHp(t: number) {
  if (t === 4) return 850
  if (t === 14) return 450
  if (t === 12) return 420
+ if (t === 15) return 340
  if (t === 13) return 220
  if (t === 6) return 140
  return 200
+}
+
+const AGE_NAME = ['', 'Archaic Age', 'Classical Age', 'Heroic Age']
+const AGE_ROMAN = ['', 'I', 'II', 'III']
+const AGE_SPEC: Record<2 | 3, { name: string; food: number; gold: number; time: number; dmgMult: number; hpMult: number; unlock: string }> = {
+ 2: { name: 'Classical Age', food: 300, gold: 200, time: 18, dmgMult: 1.2, hpMult: 1.2, unlock: '+20% combat stats · Healing Spring' },
+ 3: { name: 'Heroic Age', food: 500, gold: 350, time: 22, dmgMult: 1.45, hpMult: 1.45, unlock: '+45% stats · Colossus · Meteor Strike' }
 }
 
 interface UnitSpec {
@@ -138,7 +147,8 @@ const UNIT_SPECS: Record<UnitKind, UnitSpec> = {
  villager: { kind: 'villager', name: 'Villager', role: 'Gather & build', hp: 45, speed: 68, dmg: 6, range: 1.35, reload: 1.15, food: 50, wood: 0, gold: 0, trainTime: 5 },
  infantry: { kind: 'infantry', name: 'Hoplite', role: 'Strong vs Cavalry', hp: 115, speed: 64, dmg: 14, range: 1.4, reload: 1.0, bonusVs: 'cavalry', food: 60, wood: 0, gold: 30, trainTime: 5 },
  ranged: { kind: 'ranged', name: 'Toxotes', role: 'Strong vs Infantry', hp: 75, speed: 66, dmg: 11, range: 5.5, reload: 1.2, bonusVs: 'infantry', food: 0, wood: 45, gold: 35, trainTime: 5 },
- cavalry: { kind: 'cavalry', name: 'Hippeus', role: 'Fast · vs Ranged', hp: 140, speed: 98, dmg: 15, range: 1.5, reload: 1.0, bonusVs: 'ranged', food: 50, wood: 0, gold: 60, trainTime: 6 }
+ cavalry: { kind: 'cavalry', name: 'Hippeus', role: 'Fast · vs Ranged', hp: 140, speed: 98, dmg: 15, range: 1.5, reload: 1.0, bonusVs: 'ranged', food: 50, wood: 0, gold: 60, trainTime: 6 },
+ myth: { kind: 'myth', name: 'Colossus', role: 'Heroic Myth · Siege Titan', hp: 360, speed: 54, dmg: 32, range: 1.6, reload: 1.25, bonusVs: 'cavalry', food: 140, wood: 0, gold: 140, trainTime: 8 }
 }
 
 interface SavedObj { t: number; x: number; y: number; a?: 0 | 1; m?: Team }
@@ -169,6 +179,7 @@ interface WorldObj {
  hp: number; maxHp: number; flash: number; fireCd: number
  site?: { plan: Plan; progress: number }
  queue: UnitKind[]; trainProg: number; autoQueue: UnitKind[]; autoIdx: number; rally?: Rally
+ ageUp?: { target: 2 | 3; prog: number }
  // Render-only cache: resource prism sprite and the rounded height it was built for.
  spr?: Sprite; sprRq?: number
 }
@@ -557,6 +568,16 @@ const selected = new Set<Unit>()
 let selectedObjId = -1
 const projectiles: Projectile[] = []
 const particles: Particle[] = []
+const healSprings: { x: number; y: number; team: Team; left: number; pulse: number }[] = []
+const meteors: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number; team: Team }[] = []
+const shockwaves: { x: number; y: number; age: number; dur: number; maxR: number; color: string }[] = []
+const teamAge: number[] = [1, 1, 1, 1, 1, 1]
+const gpCooldown: { heal: number; meteor: number }[] = [0, 1, 2, 3, 4, 5].map(() => ({ heal: 0, meteor: 0 }))
+let activeGodPower: null | 'heal' | 'meteor' = null
+
+const ageDmgMult = (team: Team) => teamAge[team] >= 3 ? AGE_SPEC[3].dmgMult : teamAge[team] >= 2 ? AGE_SPEC[2].dmgMult : 1
+const ageHpMult = (team: Team) => teamAge[team] >= 3 ? AGE_SPEC[3].hpMult : teamAge[team] >= 2 ? AGE_SPEC[2].hpMult : 1
+
 let matchTime = 0
 const aiTimers: number[] = [0, 160, 160, 160, 160, 160]
 const aiWaves: number[] = [0, 0, 0, 0, 0, 0]
@@ -566,7 +587,7 @@ function addObj(t: number, x: number, y: number, axis: 0 | 1 = 0, team: Team = 0
  const [w, h] = footprint(t, axis)
  const tier = woodTier[idx(x, y)]
  const maxLeft = objCapacity(t, tier)
- const maxHp = building(t) ? buildingMaxHp(t) : 100
+ const maxHp = building(t) ? Math.round(buildingMaxHp(t) * ageHpMult(team)) : 100
  const obj: WorldObj = {
   id: nextObjId++, type: t, team, x, y, w, h, axis, tier,
   left: maxLeft, maxLeft,
@@ -622,6 +643,7 @@ function removeObj(id: number, checkWin = true) {
 
 function spawnUnit(kind: UnitKind, team: Team, cellIdx: number, jitter = true): Unit {
  const spec = UNIT_SPECS[kind]
+ const scaledHp = Math.round(spec.hp * (kind === 'villager' ? 1 : ageHpMult(team)))
  const id = nextUnitId++
  const u: Unit = {
   id, team, kind, i: cellIdx,
@@ -630,7 +652,7 @@ function spawnUnit(kind: UnitKind, team: Team, cellIdx: number, jitter = true): 
   dx: 0, dy: 0, route: [],
   goalObj: -1, goalAnchor: -1, attackUnit: -1, attackObj: -1, repairObj: -1,
   time: 0, atkCd: 0, cargo: '', amount: 0,
-  hp: spec.hp, maxHp: spec.hp, flash: 0, frame: 0
+  hp: scaledHp, maxHp: scaledHp, flash: 0, frame: 0
  }
  units.push(u)
  return u
@@ -654,6 +676,7 @@ function popUsed(team: Team) {
 function triggerGameOver(outcome: 'victory' | 'defeat', winnerLabel = '') {
  if (gameOver) return
  gameOver = outcome
+ playSfx(outcome)
  $('bannerTitle').textContent = outcome === 'victory' ? 'Victory!' : 'Defeat'
  const enemyCount = seats.filter(s => s.kind === 'ai').length
  $('bannerMsg').textContent = outcome === 'victory'
@@ -721,6 +744,7 @@ const plans: Plan[] = [
  { type: 6, wood: 60, stone: 0, work: 14 },
  { type: 11, wood: 80, stone: 0, work: 16 },
  { type: 14, wood: 100, stone: 20, work: 18 },
+ { type: 15, wood: 40, stone: 40, work: 16 },
  { type: 13, wood: 0, stone: 5, work: 3 },
  { type: 12, wood: 30, stone: 15, work: 14 }
 ]
@@ -755,12 +779,14 @@ function closeBuild() {
 }
 
 function showTrainMenu(o: WorldObj) {
- plan = undefined; previewCell = -1; wallDragging = false; wallLine = []
+ plan = undefined; previewCell = -1; wallDragging = false; wallLine = []; activeGodPower = null
  uiMode = 'train'; selectedObjId = o.id; trainMenuObjId = o.id
  $('build').textContent = 'Build'
  $('plans').hidden = false
  $('plans').replaceChildren()
- const kinds: UnitKind[] = o.type === 4 ? ['villager'] : ['infantry', 'ranged', 'cavalry']
+ const kinds: UnitKind[] = o.type === 4
+  ? (teamAge[myTeam] >= 3 ? ['villager', 'myth'] : ['villager'])
+  : ['infantry', 'ranged', 'cavalry']
  for (const k of kinds) {
   const sp = UNIT_SPECS[k]
   const wrap = document.createElement('div')
@@ -799,6 +825,28 @@ function showTrainMenu(o: WorldObj) {
   autoBtn.onclick = () => issueCmd({ t: 'toggleAuto', team: myTeam, objId: o.id, kind: k })
   wrap.append(b, autoBtn)
   $('plans').append(wrap)
+ }
+ // Age-Up button in Town Center (Age I -> II -> III)
+ if (o.type === 4 && teamAge[myTeam] < 3) {
+  const nextAge = (teamAge[myTeam] + 1) as 2 | 3
+  const spec = AGE_SPEC[nextAge]
+  const ab = document.createElement('button')
+  ab.id = 'ageUpBtn'; ab.className = 'ageup-btn'; ab.type = 'button'; ab.dataset.ageTarget = String(nextAge)
+  const icon = new Image()
+  icon.src = structure(4, TEAM_HUE[myTeam], nextAge - 1).image.toDataURL()
+  const title = document.createElement('span')
+  title.innerHTML = `<b class="age-lbl">Advance · ${spec.name}</b><small>${spec.food}f + ${spec.gold}g · ${spec.unlock}</small>`
+  ab.append(icon, title)
+  ab.title = `Advance to ${spec.name}: ${spec.unlock}`
+  ab.onclick = () => {
+   if (o.ageUp) return hint(`Advancing to ${AGE_SPEC[o.ageUp.target].name} (${Math.round(o.ageUp.prog * 100)}%)…`)
+   const st = myStock()
+   if (st.Food < spec.food || st.Gold < spec.gold) {
+    return hint(`Gather ${spec.food} food + ${spec.gold} gold to advance to ${spec.name}.`)
+   }
+   issueCmd({ t: 'ageUp', team: myTeam, objId: o.id })
+  }
+  $('plans').append(ab)
  }
  updatePlansInPlace()
 }
@@ -846,6 +894,16 @@ function updatePlansInPlace() {
   const o = objs.get(trainMenuObjId)
   if (!o || o.site || o.team !== myTeam) { closePanels(); return }
   for (const el of Array.from($('plans').children) as HTMLElement[]) {
+   if (el.id === 'ageUpBtn') {
+    const nextAge = Number(el.dataset.ageTarget) as 2 | 3
+    const spec = AGE_SPEC[nextAge]
+    const canAfford = !o.ageUp && st.Food >= spec.food && st.Gold >= spec.gold
+    el.classList.toggle('short', !o.ageUp && !canAfford)
+    el.classList.toggle('active', !!o.ageUp)
+    const lbl = el.querySelector('.age-lbl')
+    if (lbl) lbl.textContent = o.ageUp ? `Advancing · ${Math.round(o.ageUp.prog * 100)}%` : `Advance · ${spec.name}`
+    continue
+   }
    const k = el.dataset.kind as UnitKind | undefined
    if (!k) continue
    const sp = UNIT_SPECS[k]
@@ -892,6 +950,7 @@ window.addEventListener('keydown', e => {
  const k = e.key.toLowerCase()
  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) heldKeys.add(k)
  if (e.key === 'Escape') {
+  if (activeGodPower) { activeGodPower = null; syncHud(true); selectText(); return }
   if (uiMode !== 'none') { closePanels(); selectText() }
   else { selected.clear(); selectedObjId = -1; box(false); selectText() }
  }
@@ -1109,6 +1168,8 @@ type GameCmd =
  | { t: 'wallLine'; team: Team; ids: number[]; cells: number[] }
  | { t: 'train'; team: Team; objId: number; kind: UnitKind }
  | { t: 'toggleAuto'; team: Team; objId: number; kind: UnitKind }
+ | { t: 'ageUp'; team: Team; objId: number }
+ | { t: 'godPower'; team: Team; power: 'heal' | 'meteor'; wx: number; wy: number }
  | { t: 'rally'; team: Team; objId: number; x: number; y: number; targetObjId?: number }
 
 function issueCmd(cmd: GameCmd) {
@@ -1144,21 +1205,57 @@ function applyCmd(cmd: GameCmd) {
  if (cmd.t === 'toggleAuto') {
   const o = objs.get(cmd.objId)
   if (!o || o.site || o.team !== cmd.team) return
-  const allowed: UnitKind[] = o.type === 4 ? ['villager'] : o.type === 14 ? ['infantry', 'ranged', 'cavalry'] : []
+  const allowed: UnitKind[] = o.type === 4
+   ? (teamAge[cmd.team] >= 3 ? ['villager', 'myth'] : ['villager'])
+   : o.type === 14 ? ['infantry', 'ranged', 'cavalry'] : []
   if (!allowed.includes(cmd.kind)) return
   const idxAt = o.autoQueue.indexOf(cmd.kind)
   if (idxAt >= 0) {
    o.autoQueue.splice(idxAt, 1)
    if (o.autoIdx >= o.autoQueue.length) o.autoIdx = 0
-   if (isMine) { refresh(); hint(`Auto-queue OFF · ${UNIT_SPECS[cmd.kind].name} (${names[o.type]})`) }
+   if (isMine) { playSfx('select'); refresh(); hint(`Auto-queue OFF · ${UNIT_SPECS[cmd.kind].name} (${names[o.type]})`) }
   } else {
    o.autoQueue.push(cmd.kind)
    tryAutoQueue(o)
    if (isMine) {
+    playSfx('select')
     refresh()
     const listStr = o.autoQueue.map(k => UNIT_SPECS[k].name).join(' → ')
     hint(`Auto-queue ON · ${listStr} (${names[o.type]})`)
    }
+  }
+  return
+ }
+
+ if (cmd.t === 'ageUp') {
+  const o = objs.get(cmd.objId)
+  if (!o || o.site || o.type !== 4 || o.team !== cmd.team || o.ageUp) return
+  const cur = teamAge[cmd.team]
+  if (cur >= 3) return
+  const target = (cur + 1) as 2 | 3
+  const spec = AGE_SPEC[target], st = stocks[cmd.team]
+  if (st.Food < spec.food || st.Gold < spec.gold) return
+  st.Food -= spec.food; st.Gold -= spec.gold
+  o.ageUp = { target, prog: 0 }
+  if (isMine) { playSfx('cmd'); refresh(); hint(`Advancing to ${spec.name}…`) }
+  return
+ }
+
+ if (cmd.t === 'godPower') {
+  const curAge = teamAge[cmd.team]
+  if (cmd.power === 'heal') {
+   if (curAge < 2 || gpCooldown[cmd.team].heal > 0) return
+   gpCooldown[cmd.team].heal = 75
+   healSprings.push({ x: cmd.wx, y: cmd.wy, team: cmd.team, left: 25, pulse: 0 })
+   spawnBurst(cmd.wx, cmd.wy, '#73fff0', 14)
+   if (isMine) { activeGodPower = null; playSfx('heal'); refresh(); hint('Healing Spring summoned! Allied units inside recover health rapidly.') }
+   else playSfx('heal')
+  } else {
+   if (curAge < 3 || gpCooldown[cmd.team].meteor > 0) return
+   gpCooldown[cmd.team].meteor = 90
+   meteors.push({ sx: cmd.wx - 150, sy: cmd.wy - 340, tx: cmd.wx, ty: cmd.wy, t: 0, dur: 0.65, team: cmd.team })
+   if (isMine) { activeGodPower = null; playSfx('meteor'); refresh(); hint('Meteor Strike incoming!') }
+   else playSfx('meteor')
   }
   return
  }
@@ -1416,6 +1513,7 @@ function workOn(w: Unit, o: WorldObj, dt: number) {
   }
  }
  if (o.team === myTeam) {
+  playSfx('build')
   refresh()
   const remainingSites = [...objs.values()].some(x => x.site && x.team === myTeam && x.type === o.type)
   if (!remainingSites) hint(doneName + ' complete')
@@ -1493,6 +1591,7 @@ function fireProjectile(sx: number, sy: number, tx: number, ty: number, dmg: num
   dmg, team, bonusVs, targetUnit, targetObj,
   color: `hsl(${TEAM_HUE[team]} 90% 78%)`
  })
+ if (team === myTeam || targetUnit >= 0 || targetObj >= 0) playSfx('arrow')
 }
 
 function tryAutoQueue(o: WorldObj) {
@@ -1511,10 +1610,95 @@ function tryAutoQueue(o: WorldObj) {
  }
 }
 
+function advanceTeamAge(team: Team, targetAge: 2 | 3) {
+ const oldMult = ageHpMult(team)
+ teamAge[team] = targetAge
+ const newMult = ageHpMult(team)
+ const ratio = newMult / oldMult
+ for (const u of units) {
+  if (u.team !== team || u.kind === 'villager') continue
+  const oldMax = u.maxHp
+  u.maxHp = Math.round(UNIT_SPECS[u.kind].hp * newMult)
+  u.hp = Math.min(u.maxHp, u.hp + Math.max(0, u.maxHp - oldMax))
+ }
+ for (const b of objs.values()) {
+  if (b.team !== team || !building(b.type)) continue
+  const oldMax = b.maxHp
+  b.maxHp = Math.round(buildingMaxHp(b.type) * newMult)
+  if (!b.site) b.hp = Math.min(b.maxHp, Math.round(b.hp * ratio + Math.max(0, b.maxHp - oldMax) * 0.5))
+ }
+ const tc = objs.get(tcByTeam[team])
+ if (tc) spawnBurst(objCenterPx(tc), objCenterPy(tc) - 30, '#ffdf6b', 20)
+ if (team === myTeam) {
+  playSfx('ageUp')
+  const spec = AGE_SPEC[targetAge]
+  if (uiMode === 'train' && tc && trainMenuObjId === tc.id) showTrainMenu(tc)
+  refresh()
+  hint(`${spec.name} reached! ${spec.unlock}`)
+ }
+}
+
+function tickGodPowers(dt: number) {
+ for (let t = 0; t < 6; t++) {
+  if (gpCooldown[t].heal > 0) gpCooldown[t].heal = Math.max(0, gpCooldown[t].heal - dt)
+  if (gpCooldown[t].meteor > 0) gpCooldown[t].meteor = Math.max(0, gpCooldown[t].meteor - dt)
+ }
+ for (let k = healSprings.length - 1; k >= 0; k--) {
+  const hs = healSprings[k]
+  hs.left -= dt
+  hs.pulse += dt
+  if (hs.left <= 0) { healSprings.splice(k, 1); continue }
+  for (const u of units) {
+   if (u.hp <= 0 || u.hp >= u.maxHp || !isAlly(hs.team, u.team)) continue
+   if (Math.hypot(u.x - hs.x, (u.y - hs.y) * 1.45) <= 95) {
+    u.hp = Math.min(u.maxHp, u.hp + 24 * dt)
+   }
+  }
+  if (Math.random() < dt * 7) {
+   const a = Math.random() * Math.PI * 2, r = Math.random() * 64
+   particles.push({ x: hs.x + Math.cos(a) * r, y: hs.y + Math.sin(a) * r * 0.5, vx: 0, vy: -8, z: 2, vz: 28, color: '#84fff2', age: 0, life: 0.7 })
+  }
+ }
+ for (let k = meteors.length - 1; k >= 0; k--) {
+  const m = meteors[k]
+  m.t += dt
+  if (m.t < m.dur) continue
+  meteors.splice(k, 1)
+  shockwaves.push({ x: m.tx, y: m.ty, age: 0, dur: 0.55, maxR: 120, color: '#ff7a33' })
+  spawnBurst(m.tx, m.ty, '#ff9d3b', 22)
+  spawnBurst(m.tx, m.ty, '#ff4522', 14)
+  for (const u of units.slice()) {
+   if (u.hp <= 0 || !isEnemy(m.team, u.team)) continue
+   const d = Math.hypot(u.x - m.tx, (u.y - m.ty) * 1.45)
+   if (d <= 115) damageUnit(u, Math.round(160 * (1 - 0.35 * d / 115)))
+  }
+  for (const o of [...objs.values()]) {
+   if (!building(o.type) || !isEnemy(m.team, o.team)) continue
+   const d = Math.hypot(objCenterPx(o) - m.tx, (objCenterPy(o) - m.ty) * 1.45)
+   if (d <= 125) damageObj(o, Math.round(220 * (1 - 0.3 * d / 125)))
+  }
+ }
+ for (let k = shockwaves.length - 1; k >= 0; k--) {
+  shockwaves[k].age += dt
+  if (shockwaves[k].age >= shockwaves[k].dur) shockwaves.splice(k, 1)
+ }
+}
+
 function tickBuildings(dt: number) {
  for (const o of objs.values()) {
   if (o.flash > 0) o.flash = Math.max(0, o.flash - dt)
   if (o.site) continue
+
+  // Town Center Age-Up research progress
+  if (o.ageUp) {
+   const spec = AGE_SPEC[o.ageUp.target]
+   o.ageUp.prog += dt / spec.time
+   if (o.ageUp.prog >= 1) {
+    const targetAge = o.ageUp.target
+    delete o.ageUp
+    advanceTeamAge(o.team, targetAge)
+   }
+  }
 
   if (!o.queue.length && o.autoQueue.length) tryAutoQueue(o)
 
@@ -1540,23 +1724,27 @@ function tickBuildings(dt: number) {
      }
     }
     if (!o.queue.length && o.autoQueue.length) tryAutoQueue(o)
-    if (o.team === myTeam) refresh()
+    if (o.team === myTeam) { playSfx('train'); refresh() }
    }
   }
 
-  // Town Center automatic defensive arrows
-  if (o.type === 4) {
+  // Town Center (t=4) & Watch Tower (t=15) automatic defensive arrows
+  if (o.type === 4 || o.type === 15) {
    if (o.fireCd > 0) o.fireCd -= dt
    if (o.fireCd <= 0) {
-    let target: Unit | null = null, bestD = 6.5
+    const isTower = o.type === 15
+    let target: Unit | null = null, bestD = isTower ? 7.5 : 6.5
     for (const u of units) {
      if (!isEnemy(o.team, u.team)) continue
      const d = distUnitToObjCells(u, o)
      if (d < bestD) { bestD = d; target = u }
     }
     if (target) {
-     o.fireCd = 1.25
-     fireProjectile(objCenterPx(o), objCenterPy(o) - 56, target.x, target.y - 12, 12, o.team, target.id, -1)
+     o.fireCd = isTower ? 1.05 : 1.25
+     const baseDmg = isTower ? 14 : 12
+     const dmg = Math.round(baseDmg * ageDmgMult(o.team))
+     const fireZ = isTower ? 46 : 56 + (teamAge[o.team] - 1) * 14
+     fireProjectile(objCenterPx(o), objCenterPy(o) - fireZ, target.x, target.y - 12, dmg, o.team, target.id, -1)
     }
    }
   }
@@ -1673,7 +1861,13 @@ function tickAI(dt: number) {
     sendUnitToObjOrWall(r, targetObj)
    }
   }
-  if (raiders.length && targetTc.team === myTeam) hint(`${teamLabel(aiTeam)} raiders spotted!`)
+  if (raiders.length && targetTc.team === myTeam) { playSfx('raid'); hint(`${teamLabel(aiTeam)} raiders spotted!`) }
+  // AI late-game Age progression (Conqueror ages up fastest!)
+  if (teamAge[aiTeam] === 1 && ((spec.id === 'boomer' && aiWaves[aiTeam] >= 2) || aiWaves[aiTeam] >= 3)) {
+   advanceTeamAge(aiTeam, 2)
+  } else if (teamAge[aiTeam] === 2 && ((spec.id === 'boomer' && aiWaves[aiTeam] >= 4) || aiWaves[aiTeam] >= 6)) {
+   advanceTeamAge(aiTeam, 3)
+  }
  }
 }
 
@@ -1733,10 +1927,11 @@ function getVillagerCounts() {
 }
 
 const hudLastVals = {
- pop: '', full: false,
+ pop: '', full: false, age: 0,
  Food: -1, Wood: -1, Stone: -1, Gold: -1,
  vFood: -1, vWood: -1, vStone: -1, vGold: -1,
- build: -1, idle: -1, editing: false
+ build: -1, idle: -1, editing: false,
+ healCd: -1, meteorCd: -1, gpActive: ''
 }
 let hudLastTime = 0
 
@@ -1791,6 +1986,31 @@ function syncHud(force = false) {
   $('idleFlag').hidden = !showIdle
   $('idleCount').textContent = String(vc.idle)
  }
+
+ const curAge = teamAge[myTeam]
+ if (force || hudLastVals.age !== curAge) {
+  hudLastVals.age = curAge
+  const ab = $('ageBadge')
+  ab.textContent = AGE_ROMAN[curAge]
+  ab.title = `${AGE_NAME[curAge]} · Click to jump to Town Center`
+ }
+
+ const hCd = Math.ceil(gpCooldown[myTeam].heal)
+ const mCd = Math.ceil(gpCooldown[myTeam].meteor)
+ const gpAct = activeGodPower ?? ''
+ if (force || hudLastVals.healCd !== hCd || hudLastVals.meteorCd !== mCd || hudLastVals.gpActive !== gpAct || hudLastVals.age !== curAge) {
+  hudLastVals.healCd = hCd; hudLastVals.meteorCd = mCd; hudLastVals.gpActive = gpAct
+  const hb = $('gpHeal'), mb = $('gpMeteor')
+  hb.hidden = editing || curAge < 2
+  hb.classList.toggle('cooling', hCd > 0)
+  hb.classList.toggle('active', activeGodPower === 'heal')
+  hb.textContent = hCd > 0 ? `✨ ${hCd}s` : '✨ Heal'
+  mb.hidden = editing || curAge < 3
+  mb.classList.toggle('cooling', mCd > 0)
+  mb.classList.toggle('active', activeGodPower === 'meteor')
+  mb.textContent = mCd > 0 ? `☄ ${mCd}s` : '☄ Meteor'
+ }
+ if (uiMode === 'train' && !$('plans').hidden) updatePlansInPlace()
 }
 
 const cycleLastId: Record<'idle' | 'Food' | 'Wood' | 'Stone' | 'Gold' | 'build', number> = {
@@ -1914,8 +2134,16 @@ function centerOnMyTC() {
  z = Math.max(0.56, Math.min(W / 1060, H / 660, 1.35))
 }
 
+function resetMatchEffects() {
+ teamAge.fill(1)
+ for (const cd of gpCooldown) { cd.heal = 0; cd.meteor = 0 }
+ healSprings.length = 0; meteors.length = 0; shockwaves.length = 0
+ activeGodPower = null
+}
+
 function reset() {
  inMultiplayer = false; inSoloCustom = false; myTeam = 0
+ resetMatchEffects()
  seats = [
   { team: 0, kind: 'human', pid: 'local', name: 'Blue', allyGroup: 0 },
   { team: 1, kind: 'ai', pid: null, name: 'Red AI', allyGroup: 1, aiStyle: 'balanced' },
@@ -1943,6 +2171,7 @@ function startSoloMatch(cfg: SoloConfig) {
  editing = false; $('editbar').hidden = true; $('play').hidden = false; $('edit').hidden = false
  $('edit').textContent = 'Map editor'
  inMultiplayer = false; inSoloCustom = true; myTeam = 0
+ resetMatchEffects()
 
  const enemyCount = Math.max(0, Math.min(5, Math.round(cfg.enemyCount)))
  const useMap = enemyCount > 1 && cfg.mapName !== 'six_shores' ? 'six_shores' : cfg.mapName
@@ -2003,6 +2232,7 @@ function startSoloMatch(cfg: SoloConfig) {
 function startMultiplayerMatch(match: MatchConfig) {
  editing = false; $('editbar').hidden = true; $('play').hidden = false; $('edit').hidden = true
  inMultiplayer = true; inSoloCustom = false; mpTick = 0
+ resetMatchEffects()
  seats = [0, 1, 2, 3, 4, 5].map(i => {
   const found = match.seats.find(s => s.team === i)
   return found ? { ...found, aiStyle: found.aiStyle ?? 'balanced' } : { team: i as Team, kind: 'empty', pid: null, name: '', allyGroup: i }
@@ -2126,8 +2356,12 @@ function tickUnit(u: Unit, dt: number) {
     u.route = []
     if (u.atkCd <= 0) {
      u.atkCd = spec.reload; u.time = 0.25
-     if (spec.range > 2) fireProjectile(u.x, u.y - 18, tu.x, tu.y - 12, spec.dmg, u.team, tu.id, -1, spec.bonusVs)
-     else damageUnit(tu, Math.round(spec.dmg * (spec.bonusVs && tu.kind === spec.bonusVs ? 1.6 : 1)))
+     const scaledDmg = Math.round(spec.dmg * ageDmgMult(u.team))
+     if (spec.range > 2) fireProjectile(u.x, u.y - 18, tu.x, tu.y - 12, scaledDmg, u.team, tu.id, -1, spec.bonusVs)
+     else {
+      damageUnit(tu, Math.round(scaledDmg * (spec.bonusVs && tu.kind === spec.bonusVs ? 1.6 : 1)))
+      if (u.team === myTeam || tu.team === myTeam) playSfx('hit')
+     }
     }
     return
    }
@@ -2155,8 +2389,12 @@ function tickUnit(u: Unit, dt: number) {
     u.route = []
     if (u.atkCd <= 0) {
      u.atkCd = spec.reload; u.time = 0.25
-     if (spec.range > 2) fireProjectile(u.x, u.y - 18, objCenterPx(to), objCenterPy(to) - 18, spec.dmg, u.team, -1, to.id)
-     else damageObj(to, spec.dmg)
+     const baseScaled = Math.round(spec.dmg * ageDmgMult(u.team) * (u.kind === 'myth' ? 1.8 : 1))
+     if (spec.range > 2) fireProjectile(u.x, u.y - 18, objCenterPx(to), objCenterPy(to) - 18, baseScaled, u.team, -1, to.id)
+     else {
+      damageObj(to, baseScaled)
+      if (u.team === myTeam || to.team === myTeam) playSfx('hit')
+     }
     }
     return
    }
@@ -2207,7 +2445,7 @@ function tickUnit(u: Unit, dt: number) {
  if (u.cargo) {
   stocks[u.team][u.cargo] += u.amount
   u.cargo = ''
-  if (u.team === myTeam) refresh()
+  if (u.team === myTeam) { playSfx('drop'); refresh() }
   const goal = objs.get(u.goalObj)
   if (goal && (goal.site || item[goal.type])) {
    if (!goObj(u, goal)) u.goalObj = -1
@@ -2239,6 +2477,7 @@ function tickUnit(u: Unit, dt: number) {
 function simStep(dt: number) {
  if (editing || gameOver) return
  tickBuildings(dt)
+ tickGodPowers(dt)
  tickAI(dt)
  tickProjectiles(dt)
  for (const u of units.slice()) {
@@ -2335,7 +2574,7 @@ function drawBuildGridAround(gx: number, gy: number) {
 
 function spriteForObj(o: WorldObj): Sprite {
  if (building(o.type)) {
-  const variant = o.type === 13 ? wallMask(o.x, o.y, o.team) : o.type === 12 ? o.axis : 0
+  const variant = o.type === 13 ? wallMask(o.x, o.y, o.team) : o.type === 12 ? o.axis : o.type === 4 ? Math.max(0, Math.min(2, teamAge[o.team] - 1)) : 0
   return structure(o.type, TEAM_HUE[o.team], variant)
  }
  const [a, b, maxH] = resourceBox(o.type, o.tier)
@@ -2360,8 +2599,13 @@ function drawObjSprite(o: WorldObj, sp: Sprite, now: number) {
   const frac = o.site ? Math.max(0.05, o.site.progress) : o.hp / o.maxHp
   const pulse = !o.site && frac < 0.25 && Math.sin(now * 0.014) > 0
   drawFuelSprite(ctx, sp, x, y, frac, o.flash > 0, pulse)
-  if (!o.site && o.team === myTeam && (o.queue.length || o.autoQueue.length)) {
+  if (!o.site && o.team === myTeam && (o.queue.length || o.autoQueue.length || o.ageUp)) {
    const topY = y - sp.oy + 4
+   if (o.ageUp) {
+    const bw = 54
+    ctx.fillStyle = '#132f39ee'; ctx.fillRect(x - bw / 2, topY - 8, bw, 6)
+    ctx.fillStyle = '#ffdf6b'; ctx.fillRect(x - bw / 2 + 1, topY - 7, (bw - 2) * o.ageUp.prog, 4)
+   }
    if (o.queue.length) {
     const bw = 44
     ctx.fillStyle = '#132f39dd'; ctx.fillRect(x - bw / 2, topY, bw, 5)
@@ -2385,8 +2629,8 @@ function drawObjSprite(o: WorldObj, sp: Sprite, now: number) {
 const cubeSprites: Record<string, Sprite> = {}
 function drawUnit(u: Unit, now: number) {
  const { x, y } = u
- if (selected.has(u)) { ellipse(x, y, 10.5, '#fffac6'); ellipse(x, y, 8.5, '#2582a2') }
- ellipse(x, y, u.kind === 'cavalry' ? 9 : 7, '#382d2377')
+ if (selected.has(u)) { ellipse(x, y, u.kind === 'myth' ? 14 : 10.5, '#fffac6'); ellipse(x, y, u.kind === 'myth' ? 11.5 : 8.5, '#2582a2') }
+ ellipse(x, y, u.kind === 'myth' ? 11.5 : u.kind === 'cavalry' ? 9 : 7, '#382d2377')
  const bob = u.route.length ? -Math.abs(Math.sin(u.frame * Math.PI / 4)) * 2.2 : u.time ? Math.sin(u.time * 9) * 1.4 : 0
  const sp = unitSprite(u.kind, TEAM_HUE[u.team])
  const frac = u.hp / u.maxHp
@@ -2645,6 +2889,22 @@ function draw(now: number) {
   ctx.restore()
  }
 
+ // Active Healing Springs on ground
+ for (const hs of healSprings) {
+  const alpha = Math.min(1, hs.left / 3)
+  const wave = (hs.pulse * 0.9) % 1
+  ctx.save(); ctx.globalAlpha = 0.24 * alpha
+  ctx.fillStyle = '#5cf5e6'
+  ctx.beginPath(); ctx.ellipse(hs.x, hs.y, 92, 46, 0, 0, Math.PI * 2); ctx.fill()
+  ctx.globalAlpha = 0.85 * alpha
+  ctx.strokeStyle = '#9efff5'; ctx.lineWidth = 2.2
+  ctx.beginPath(); ctx.ellipse(hs.x, hs.y, 92, 46, 0, 0, Math.PI * 2); ctx.stroke()
+  ctx.globalAlpha = (1 - wave) * 0.8 * alpha
+  ctx.strokeStyle = '#ffef99'; ctx.lineWidth = 2
+  ctx.beginPath(); ctx.ellipse(hs.x, hs.y, 16 + wave * 76, 8 + wave * 38, 0, 0, Math.PI * 2); ctx.stroke()
+  ctx.restore()
+ }
+
  // Visible world rectangle (small margin for outlines, selection diamonds and shadows)
  const viewL = cx - W / 2 / z - 8, viewR = cx + W / 2 / z + 8, viewT = cy - H / 2 / z - 8, viewB = cy + H / 2 / z + 8
  const items = drawList
@@ -2652,8 +2912,8 @@ function draw(now: number) {
 
  for (const o of objs.values()) {
   const ox = objCenterPx(o), oy = objCenterPy(o)
-  // Cheap reject first: no sprite reaches further than 130px sideways / 120px above / 60px below its anchor
-  if (ox + 130 < viewL || ox - 130 > viewR || oy + 60 < viewT || oy - 120 > viewB) continue
+  // Cheap reject first: no sprite reaches further than 130px sideways / 158px above / 60px below its anchor
+  if (ox + 130 < viewL || ox - 130 > viewR || oy + 60 < viewT || oy - 158 > viewB) continue
   if (o.type === 12) {
    const parts = gateParts(TEAM_HUE[o.team], o.axis)
    const xEnd = o.x + o.w, yEnd = o.y + o.h
@@ -2724,6 +2984,30 @@ function draw(now: number) {
   ctx.restore()
  }
 
+ // Falling Meteor Strikes & impact shockwaves
+ for (const m of meteors) {
+  const f = Math.min(1, m.t / m.dur)
+  const mx = m.sx + (m.tx - m.sx) * f, my = m.sy + (m.ty - m.sy) * f
+  ctx.save()
+  ctx.strokeStyle = '#ff6238cc'; ctx.lineWidth = 2.4; ctx.setLineDash([6, 4])
+  ctx.beginPath(); ctx.ellipse(m.tx, m.ty, 105 * (1 - 0.15 * f), 52 * (1 - 0.15 * f), 0, 0, Math.PI * 2); ctx.stroke()
+  ctx.setLineDash([])
+  // Glowing meteor trail + blazing core
+  const tx0 = m.sx + (m.tx - m.sx) * Math.max(0, f - 0.35), ty0 = m.sy + (m.ty - m.sy) * Math.max(0, f - 0.35)
+  ctx.strokeStyle = '#ff9c38aa'; ctx.lineWidth = 11; ctx.lineCap = 'round'
+  ctx.beginPath(); ctx.moveTo(tx0, ty0); ctx.lineTo(mx, my); ctx.stroke()
+  ctx.fillStyle = '#ff5722'; ctx.beginPath(); ctx.arc(mx, my, 12, 0, Math.PI * 2); ctx.fill()
+  ctx.fillStyle = '#fff199'; ctx.beginPath(); ctx.arc(mx, my, 6.5, 0, Math.PI * 2); ctx.fill()
+  ctx.restore()
+ }
+ for (const sw of shockwaves) {
+  const f = sw.age / sw.dur
+  ctx.save(); ctx.globalAlpha = 1 - f
+  ctx.strokeStyle = sw.color; ctx.lineWidth = 5 * (1 - f) + 1.5
+  ctx.beginPath(); ctx.ellipse(sw.x, sw.y, sw.maxR * f, sw.maxR * 0.5 * f, 0, 0, Math.PI * 2); ctx.stroke()
+  ctx.restore()
+ }
+
  drawRallyFlags()
  buildingPreview()
  ctx.restore()
@@ -2749,14 +3033,14 @@ function selectText() {
 function box(on: boolean) { boxing = on; $('box').classList.toggle('active', on) }
 
 // Populate Block Key legend
-for (const k of ['villager', 'infantry', 'ranged', 'cavalry'] as UnitKind[]) {
+for (const k of ['villager', 'infantry', 'ranged', 'cavalry', 'myth'] as UnitKind[]) {
  const entry = document.createElement('div')
  entry.textContent = `${UNIT_SPECS[k].name} (${UNIT_SPECS[k].role})`
  const icon = document.createElement('img'); icon.alt = ''
  icon.src = unitSprite(k, TEAM_HUE[0]).image.toDataURL()
  entry.prepend(icon); $('legend').append(entry)
 }
-for (const t of [7, 9, 10, 6, 4, 5, 11, 14, 12, 13]) {
+for (const t of [7, 9, 10, 6, 4, 5, 11, 14, 15, 12, 13]) {
  const entry = document.createElement('div')
  const [fw, fh] = footprint(t)
  entry.textContent = (t === 7 ? 'Wood' : t === 6 ? 'Farm / Food' : names[t]) + ` (${fw}×${fh})`
@@ -2779,8 +3063,17 @@ function commitLayout(next: MapLayout) {
 function selectedIds() { return [...selected].map(u => u.id) }
 
 function tap(x: number, y: number, shift: boolean, right: boolean, isTouch: boolean) {
+ unlockSfx()
  const p = world(x, y)
  const ci = cell(p.x, p.y)
+
+ if (activeGodPower) {
+  if (right) { activeGodPower = null; syncHud(true); selectText(); return }
+  const power = activeGodPower
+  activeGodPower = null
+  issueCmd({ t: 'godPower', team: myTeam, power, wx: p.x, wy: p.y })
+  return
+ }
 
  if (right && uiMode === 'build') { closeBuild(); selectText(); return }
  if (plan) {
@@ -2897,6 +3190,7 @@ function tap(x: number, y: number, shift: boolean, right: boolean, isTouch: bool
    }
    if (!shift) selected.clear()
    if (shift && selected.has(hitU.u)) selected.delete(hitU.u); else selected.add(hitU.u)
+   playSfx('select')
    selectText(); return
   }
  }
@@ -2984,6 +3278,7 @@ function tap(x: number, y: number, shift: boolean, right: boolean, isTouch: bool
  // Move
  if (ci < 0 || !selected.size || !walkable(ci, myTeam)) return
  addPing(p.x, p.y, '#7bff9a')
+ playSfx('cmd')
  issueCmd({ t: 'move', team: myTeam, ids: selectedIds(), ci, wx: p.x, wy: p.y })
 }
 
@@ -2997,7 +3292,7 @@ let hoverX = 0, hoverY = 0, hoverPending = false
 function updateHoverCursor(clientX: number, clientY: number) {
  hoverPending = false
  if (panning) { canvas.style.cursor = 'grabbing'; return }
- if (plan || boxing) { canvas.style.cursor = 'crosshair'; return }
+ if (plan || boxing || activeGodPower) { canvas.style.cursor = 'crosshair'; return }
  if (editing) { canvas.style.cursor = 'cell'; return }
  const p = world(clientX, clientY)
  if (units.some(u => Math.hypot(u.x - p.x, u.y - 10 - p.y) < Math.max(14, 12 / z))) { canvas.style.cursor = 'pointer'; return }
@@ -3025,7 +3320,7 @@ canvas.onpointerdown = e => {
   const p = world(e.clientX, e.clientY), ci = cell(p.x, p.y)
   if (ci >= 0) { wallDragging = true; wallStartCell = ci; wallFirstAxis = -1; wallLine = [ci]; selecting = false; return }
  }
- selecting = !plan && !editing && e.button === 0 && (boxing || e.pointerType !== 'touch' ||
+ selecting = !plan && !activeGodPower && !editing && e.button === 0 && (boxing || e.pointerType !== 'touch' ||
   units.some(u => u.team === myTeam && Math.hypot((u.x - cx) * z + W / 2 - last.x, (u.y - 10 - cy) * z + H / 2 - last.y) < 22))
 }
 
@@ -3375,13 +3670,38 @@ for (const k of RES_KEYS) {
  chip.onclick = e => cycleVillagers(k, e.shiftKey)
  chip.oncontextmenu = e => { e.preventDefault(); cycleVillagers(k, true) }
 }
-$('popChip').onclick = () => {
+const jumpToMyTC = () => {
  home()
  const tc = objs.get(tcByTeam[myTeam])
  if (tc && !editing && !tc.site) {
   selected.clear(); showTrainMenu(tc)
-  hint(`Town Center · Pop ${popUsed(myTeam)}/${popCap(myTeam)} · Train villagers below`)
+  hint(`Town Center (${AGE_NAME[teamAge[myTeam]]}) · Train units or advance Age below`)
  }
+}
+$('popChip').onclick = jumpToMyTC
+$('ageBadge').onclick = jumpToMyTC
+
+const updateMuteBtn = () => { $('muteBtn').textContent = isMuted() ? '🔇' : '🔊' }
+updateMuteBtn()
+$('muteBtn').onclick = () => { toggleMute(); updateMuteBtn() }
+
+$('gpHeal').onclick = () => {
+ unlockSfx()
+ if (teamAge[myTeam] < 2) return
+ if (gpCooldown[myTeam].heal > 0) return hint(`Healing Spring recharging (${Math.ceil(gpCooldown[myTeam].heal)}s).`)
+ closeBuild()
+ activeGodPower = activeGodPower === 'heal' ? null : 'heal'
+ syncHud(true)
+ hint(activeGodPower ? 'Healing Spring · Click anywhere on the map to summon (right-click or Esc to cancel)' : 'God Power cancelled')
+}
+$('gpMeteor').onclick = () => {
+ unlockSfx()
+ if (teamAge[myTeam] < 3) return
+ if (gpCooldown[myTeam].meteor > 0) return hint(`Meteor Strike recharging (${Math.ceil(gpCooldown[myTeam].meteor)}s).`)
+ closeBuild()
+ activeGodPower = activeGodPower === 'meteor' ? null : 'meteor'
+ syncHud(true)
+ hint(activeGodPower ? 'Meteor Strike · Click an enemy base or army to strike! (right-click or Esc to cancel)' : 'God Power cancelled')
 }
 
 $('plus').onclick = () => zoom(z * 1.25)
@@ -3423,6 +3743,9 @@ file.onchange = async () => {
 // Read-only inspection helper for Playwright verification tests
 ;(window as unknown as Record<string, unknown>).__oliveBay = {
  get stats() { return { ...myStock() } },
+ get age() { return teamAge[myTeam] },
+ get gpCooldown() { return { ...gpCooldown[myTeam] } },
+ get muted() { return isMuted() },
  get villagerCounts() { return getVillagerCounts() },
  get pop() { return { used: popUsed(myTeam), cap: popCap(myTeam) } },
  get myTeam() { return myTeam },

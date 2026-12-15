@@ -116,9 +116,9 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   await p.waitForTimeout(250)
   await p.screenshot({ path: process.env.TEMP + '/six-shores-5ai.png' })
 
-  // 3. Accelerate sim (~55s game time) to verify Rusher launches its wave before Conqueror
-  await p.evaluate(() => { window.__fast = 12 })
-  await p.waitForTimeout(2600)
+  // 3. Accelerate sim just until Rusher launches wave 1 (~45s game time) and verify Conqueror is still quiet
+  await p.evaluate(() => { window.__fast = 10 })
+  await p.waitForFunction(() => window.__oliveBay.aiWaves[1] >= 1, null, { timeout: 10000 })
   await p.evaluate(() => { window.__fast = 1 })
   const waveCheck = await p.evaluate(() => ({
    waves: window.__oliveBay.aiWaves.slice(1),
