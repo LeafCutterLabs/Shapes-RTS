@@ -1,0 +1,56 @@
+﻿<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Gold Coast · Family RTS</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:2vw;max-width:1080px;background:#102d31;color:#fff5db;font:17px system-ui;text-align:center}h1{font: bold clamp(32px,6vw,64px) Georgia;margin:12px;color:#ffcf6a}button,input,select{font:inherit;padding:12px;border:0;border-radius:9px;margin:3px;max-width:96%;background:#fff3d7;color:#143234}button{cursor:pointer;background:#ffc960;font-weight:bold;touch-action:manipulation}button:disabled{opacity:.5}#grid{display:grid;grid-template-columns:repeat(9,1fr);gap:3px;margin:14px 0}#grid button{margin:0;padding:0;max-width:none;height:clamp(52px,9vh,95px);background:#49715a;color:white;font-size:clamp(12px,1.6vw,18px)}#grid .blue{background:#2369a1}#grid .red{background:#ab483b}#grid .ore{background:#785224;color:#ffdc79}#grid .open{background:#698f51;box-shadow:inset 0 0 0 2px #bdd98c}#grid .chosen{outline:3px solid white;z-index:1}b{font-size:1.5em;display:block}#stats{line-height:1.7}small{color:#bdcfc2}form{margin:6vh auto;max-width:510px}input,select{width:100%;margin:8px 0 18px}#err{color:#ffbb98}
+</style>
+<form id=lobby><small>THE ANCIENT WORLD &nbsp; / &nbsp; 01</small><h1>Gold Coast</h1>
+<p>Two players · 35 minutes<br>Race to the gold. Fortify the mines.</p>
+<label>Share a room code<input id=room required maxlength=12 minlength=4 placeholder="e.g. TIGER"></label>
+<label>Your civilization<select id=civ><option>Phoenicia · 15% faster logging</option><option>Egypt · 15% faster mining</option><option>Greece · 65 extra wood</option></select></label>
+<label>First player picks the map<select id=layout><option>King’s Valley · rich center</option><option>Twin Hills · split deposits</option></select></label>
+<button>Start or join room</button></form>
+<div id=err></div><main hidden id=game><div id=stats></div><div id=grid></div>
+<div id=info></div><div id=actions></div>
+<p><small>Tap a bright green tile to expand. Each neighboring city or camp gives 1 influence, each fort gives 3. Tied mines are shared. Losing access sends miners back to logging. Score = gold + 100 per fort.</small></p></main>
+<script>
+const el=id=>document.getElementById(id),names=['Phoenicia','Egypt','Greece'],colors=['Blue','Red']
+let code,key,state,selected=22,busy=false
+el('room').value=location.hash.slice(1)
+el('lobby').onsubmit=e=>{
+ e.preventDefault();code=el('room').value.trim().toUpperCase();key=sessionStorage.getItem(code);send('Join')
+}
+async function send(a){
+ if(busy)return
+ busy=true
+ try{
+ let r=await (await fetch('/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room:code,key,a,i:selected,civ:el('civ').selectedIndex,layout:el('layout').selectedIndex})})).json()
+ if(r.error)throw Error(r.error)
+ key=r.key;sessionStorage.setItem(code,key);location.hash=code;state=r;el('err').textContent='';draw()
+ }catch(e){el('err').textContent=e.message}finally{busy=false}
+}
+setInterval(()=>{if(state&&!state.result)send('Poll')},1000)
+for(let i=0;i<45;i++){
+ let t=document.createElement('button');t.onclick=()=>{selected=i;draw()};el('grid').append(t)
+}
+function draw(){
+ el('lobby').hidden=true;el('game').hidden=false
+ let {board,players,p,left,result,running}=state,u=players[p],free=u.workers-u.jobs.length
+ let power=(i,k)=>board.reduce((s,b,j)=>s+(b?.p===k&&Math.abs(i%9-j%9)+Math.abs(Math.floor(i/9)-Math.floor(j/9))===1?(b.kind==='Fort'?3:1):0),0)
+ let can=i=>power(i,p)>0&&power(i,p)>=power(i,1-p)
+ el('stats').innerHTML=code+' · '+(state.layout?'Twin Hills':'King’s Valley')+' · '+(result||(!running?'Waiting for player two…':Math.floor(left/60)+':'+String(left%60).padStart(2,'0')))+'<br>'+players.map((v,k)=>colors[k]+' '+names[v.civ]+(k===p?' (you)':'')+' · '+(Math.round(v.gold)+100*board.filter(b=>b?.p===k&&b.kind==='Fort').length)+' pts').join(' &nbsp; | &nbsp; ')+'<br>🪵 '+Math.floor(u.wood)+' wood · 🟡 '+Math.floor(u.gold)+' gold · '+free+' logging · '+u.jobs.length+' mining'
+ board.forEach((b,i)=>{
+ let t=el('grid').children[i],n=u.jobs.filter(j=>j===i).length
+ t.className=(b?.kind?colors[b.p].toLowerCase():b?'ore':can(i)?'open':'')+(selected===i?' chosen':'')
+ t.innerHTML=b?.kind?'<b>'+({Camp:'⛺',City:'🏛️',Fort:'🏰'})[b.kind]+'</b>'+colors[b.p]:b?'<b>💰</b>'+Math.ceil(b.ore)+(n?' ×'+n:''):can(i)?'＋':'🌲'
+ })
+ let b=board[selected],box=el('actions');box.replaceChildren()
+ el('info').textContent=(b?.kind||(b?'Gold deposit':'Woodland'))+' · Blue '+power(selected,0)+' / Red '+power(selected,1)+' influence'
+ function action(a,label,ok){
+ let t=document.createElement('button');t.disabled=!running||!ok;t.textContent=label;t.onclick=()=>send(a);box.append(t)
+ }
+ if(!b)action('Camp','Camp · 40 wood',can(selected)&&u.wood>=40)
+ if(b?.kind==='Camp'&&b.p===p)action('Fort','Fort · 100 wood',u.wood>=100)
+ if(b?.ore){action('Mine','Send miner',free&&can(selected));action('Recall','Recall miners',u.jobs.includes(selected))}
+ action('Hire','Hire worker · 80 wood',u.workers<14&&u.wood>=80)
+}
+</script></html>

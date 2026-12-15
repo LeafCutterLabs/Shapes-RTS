@@ -1,0 +1,130 @@
+# Project state
+
+**Project name** Family RTS (working title)
+
+**Current objective** Explore a browser RTS for siblings and kids ages 8+, with multiplayer and map creation at its center.
+
+**Coordinator during parallel work**
+
+## Model preferences
+
+| Task type | Preferred model | User's reason or comparison |
+| --- | --- | --- |
+
+## Tasks
+
+| Task | Owner | Status | Files or scope | Done when | Work so far | Dependencies or blockers | Next action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+## Decisions
+
+| Date | Decision | Reason |
+| --- | --- | --- |
+
+| 2026-12-14 | Watercolor miniature art, pre-rendered isometric sprites (media/style-2.png and media/style-4.png) | User selected for consistency and responsiveness |
+| 2026-12-14 | Greek, Egyptian, Germanic/Nordic with optional fourth. One ranged, mounted, infantry and magic unit each | User V1 scope |
+
+| 2026-12-14 | 80% shared mechanics, 20% civilization differences | User approved for familiarity and variety |
+
+| 2026-12-14 | Greek terrain and building sheet approved | User confirmed |
+| 2026-12-14 | Color-coded isometric blocks replace resource and structure artwork in Olive Bay. Finite resources shrink as harvested. | User changed visual direction only. Terrain and villagers retained. |
+| 2026-12-14 | Team hue for structures, distinct shapes for functions. Blue for current single-player village. | User reference. Resource block colors remain independent. |
+| 2026-12-14 | Reduced structures, matching house/farm widths, plain gable and storage bay. No building shadows or visible stumps. Stable shrub/tree/tall tree mix with provisional 30/60/90 wood. | Playtest feedback. Keep detailed terrain and villager shadows. Graph paper deferred. |
+| 2026-12-14 | Upgraded Olive Bay to a 72x72 half-house grid with proportional multi-cell footprints (Tree/Wall 1x1, House/Lumber Camp/Stone 2x2, Gold 2x3, Farm 3x3, Town Center 5x5, Gatehouse 5x1 or 1x5), smaller villager collision, vertical-only resource depletion, auto-snapping click-drag walls (5 stone/tile), and uniform colored carry cubes. | User approved Retold sizing study recommendations plus click-drag snapping walls and cube cargo. |
+| 2026-12-14 | Replaced villager walk sprites in Olive Bay with uniform team-colored isometric cylinders matching the structure hue and shading. | User requested consistent geometric placeholders for villagers right now. |
+| 2026-12-14 | Implemented default Age of Mythology mouse controls on desktop (while preserving touch controls on iPad) and allowed Gatehouses to auto-align and replace existing Wall segments (crediting 5 stone per replaced wall). | User requested AoM mouse behaviors and wall-to-gate replacement. |
+| 2026-12-14 | Implemented full economy loop (TC+House pop cap, TC/Barracks unit training + rally flags), strict AoM wall-only Gatehouse conversion (requires 5 straight friendly wall tiles, 30w+15s), Barracks (4x4) + Hoplite/Toxotes/Hippeus geometric units with RPS bonuses, diegetic Fuel-Gauge vertical fill/drain for construction and HP, and Red enemy outpost + skirmish AI (160s first-raid grace period). | User approved milestones 1 & 2 and requested AoM wall-only gate conversion and fuel-gauge visual language. |
+| 2026-12-14 | Added 2-4 player LAN Multiplayer & Lobby to Olive Bay via zero-dependency Node HTTP + SSE deterministic lockstep relay (80ms turns, mulberry32 PRNG), 4 team hues (Blue/Red/Gold/Purple) with FFA and Co-op vs AI alliances, and Twin Shores 4-corner symmetric map plus Custom Map broadcast. | User prioritized LAN multiplayer with brothers and kids across PC and iPad on home Wi-Fi. |
+## Open questions
+
+Persia as fourth? Nordic myth styling proposed.
+Design idea (unimplemented, user leaning toward): **Fuel-gauge diegetic health & construction** — units and buildings drain team-colored fill downward inside a translucent/outlined shell as they lose HP (keeping full silhouette/hitbox readable) and fill upward from 0% to 100% during construction instead of floating bars.
+
+## Completed work
+
+| Date | Task and owner | Output paths | Verification |
+| --- | --- | --- | --- |
+
+| 2026-12-14 | Initial planning, Astra | Chat | User confirmed gathering and building priorities |
+| 2026-12-14 | Gold Coast, Astra | software/index.html, software/server.cjs, software/test.cjs, media/style-1.png through style-6.png | Six concepts previewed. Node simulation passed 2100 ticks, denial, depletion and result. HTTP two joins passed. |
+
+| 2026-12-14 | V1 roster planning, Astra | Chat | Four roles per row, Persia optional. Prototype unchanged. |
+
+| 2026-12-14 | V1 sheets, Astra and ChatGPT Images | media/characters/*.png, docs/characters.md | Visually checked four sheets, five designs each, and CC0 listings. No imports or gameplay changes. |
+
+| 2026-12-14 | CC0 adaptation, Astra | media/Family.blend, media/source, media/sprites, software/art, docs/characters.md | Both rigs loaded, five motions retained, 80 walk frames and ten static mounts packed. Preview checked on grass and sand. |
+
+| 2026-12-14 | Greek world sheet, ChatGPT Images | media/Greece-terrain-buildings.png | Verified 4 terrain tiles, 4 resource groups, 6 buildings and settlement. Review team flag colors before production. |
+| 2026-12-14 | Olive Bay, Astra | software/world, media/world/atlas.png | TypeScript build and smoke.cjs passed. Chrome mouse, box selection, gathering, save/reload and simulated 1366x1024 touch delivery passed. Old multiplayer simulation passed. |
+| 2026-12-14 | Villager controls and alignment, Astra | software/world/main.ts, software/world/smoke.cjs | Build, direct mouse and emulated touch drag selection, gathering and map persistence passed. Checked gate shear and 50px sprites visually. Group steering is soft, overlaps possible. |
+| 2026-12-14 | Forest harvesting, Astra | software/world/main.ts, software/world/forest.cjs | Build, smoke and accelerated Chrome logging test passed. One order delivered 420 wood, grove brush and undo exercised. Finite 60 wood per tree tile, reachable camps and passable stumps. Saved layouts preserved. |
+| 2026-12-14 | Block art, Astra | software/world/main.ts, software/world/index.html, software/world/blocks.cjs | Build, smoke, forest and rendered depletion tests passed for wood, stone and gold. |
+| 2026-12-14 | Team buildings, Astra | software/world/structures.ts, software/world/main.ts, software/world/index.html | Checked map rendering and selection, build and gathering tests. No new building types. |
+| 2026-12-14 | Playtest refinements, Astra | software/world/main.ts, software/world/structures.ts, software/world/blocks.cjs | Build, smoke, depletion and forest tests passed. Inspect wood balance on next playtest. |
+| 2026-12-14 | Construction, Astra | software/world/main.ts, structures.ts, index.html, construction.cjs under software/world | TypeScript, Chrome touch construction on cleared ground, costs, invalid placement, food production, smoke, blocks and forest passed. Smaller two-plane roofs and taller town center checked visually. |
+| 2026-12-14 | Printable grid, Astra | docs/Olive-Bay-Sketchbook.pdf, software/art/sketchbook.py | Rendered and checked 3 landscape US Letter pages at 792 x 612 points. |
+| 2026-12-14 | Sizing study, Astra | docs/retold-sizing.md | Read local prototype obstruction values and estimated transformed model bounds. No game edits. |
+| 2026-12-14 | Greek asset reference sheet, Gemini 4 Neon | docs/greek-reference-sheet.html | Built self-contained interactive reference sheet from local AoM: Retold install (19 buildings in true-to-scale 2:1 isometric 3D + official UI icons, TC/House Age I-IV evolution, Gold 100%-0% depletion, 4 Mediterranean trees, 43 Greek units in team blue, master sizing table). Verified light and dark modes via html_preview and rendered inline via html_render. |
+| 2026-12-14 | Olive Bay proportional grid & snapping walls, Gemini 4 Neon (fallback while Astra rate-limited) | software/world/structures.ts, software/world/main.ts, software/world/index.html, software/world/smoke.cjs, software/world/blocks.cjs, software/world/forest.cjs, software/world/construction.cjs | TypeScript + esbuild build passed. Chrome Playwright smoke.cjs (60 FPS, mouse/touch drag select, gold delivery, v2 editor save/reload), blocks.cjs (vertical-only depletion for wood/stone/gold with constant base), forest.cjs (420+ wood auto-clearing), construction.cjs (2x2 House, 3x3 Farm, 2x2 Lumber Camp, 5x1 Gatehouse, click-drag snapping walls, auto-chaining builders, food harvest) all passed with zero page errors. Visually checked live screenshots. |
+| 2026-12-14 | Team-colored cylinder villagers, Gemini 4 Neon (fallback while Astra rate-limited) | software/world/structures.ts, software/world/main.ts | Added cached 2x isometric villagerCylinder() matching teamHue and building shading; updated person(), hit-testing, and Block key. Changed harvested Wood cargo cube color to brown (#8b5a2b) while trees remain green. Restarted serve.cjs on port 8788. TypeScript/esbuild build, smoke.cjs (60 FPS), and live Chrome verification passed with zero errors. |
+| 2026-12-14 | AoM mouse controls & gate wall replacement, Gemini 4 Neon (fallback while Astra rate-limited) | software/world/main.ts | Added default AoM mouse controls (left-click select/inspect/deselect, double-click select visible villagers, Shift-click toggle, left-drag marquee, right-click move/gather/build/drop-off/cancel with animated command pings, right-drag & middle-drag pan, Shift+Scroll/R gate rotation, WASD/Arrows pan, H home, '.' idle villager, Esc cancel/deselect) and Gatehouse wall-replacement with auto-orientation and 5-stone-per-wall credit. Verified via TypeScript/esbuild build, verify_aom_controls.cjs, smoke.cjs, construction.cjs, and live Chrome screenshots. |
+| 2026-12-14 | Economy loop, combat, fuel-gauge HP & strict AoM gates, Gemini 4 Neon (fallback while Astra rate-limited) | software/world/structures.ts, software/world/main.ts, software/world/index.html, software/world/smoke.cjs, software/world/construction.cjs, software/world/combat.cjs | TypeScript/esbuild build passed. All 5 Chrome Playwright test suites passed with zero errors: smoke.cjs, blocks.cjs, forest.cjs, construction.cjs (pop cap 10/20->10/25, Barracks 4x4, strict wall-only Gatehouse conversion rejecting open grass and converting 5-tile wall), and combat.cjs (TC villager training + rally-to-gold, Barracks Hoplite/Toxotes/Hippeus training, live combat vs Red Outpost with fuel-gauge HP draining). Fixed Build menu panel state and in-place DOM updates so active resource drop-offs and Town Center selection never swallow Build clicks; verified repro in Chrome. |
+| 2026-12-14 | 2-4 Player LAN Multiplayer & Lobby, Gemini 4 Neon (fallback while Astra rate-limited) | software/world/serve.cjs, software/world/main.ts, software/world/index.html, software/world/multiplayer.cjs | Upgraded serve.cjs to a live SSE lobby + 80ms deterministic command relay server on port 8788. Added 4-team simulation (Blue/Red/Gold/Purple), FFA & Co-op vs AI alliances, Twin Shores symmetric 4-corner map, custom map broadcast, and Lobby UI. Verified TypeScript/esbuild build, 2-browser live LAN lockstep sync test (multiplayer.cjs: exact 350===350 gold sync across both browsers at 60 FPS), smoke.cjs, construction.cjs, combat.cjs, and live screenshots of Lobby + Blue/Red views. |
+| 2026-12-15 | FPS diagnosis & render hot-path optimization, Claude Sonnet 5.5 (delegated) + Gemini 4 Neon (verification) | software/world/main.ts, software/world/structures.ts, software/world/world.js | Diagnosed ~32 FPS cap as Windows Remote Desktop (`Microsoft Remote Display Adapter`, `CurrentRefreshRate: 32 Hz`) vsyncing Chrome's `requestAnimationFrame` (even `about:blank` caps at 31-32 FPS in RDP; local GTX 1080 is 60 Hz). Optimized hot paths anyway for iPad/late-game headroom: output-sensitive screen-y sweep + packed Int32Array sortIso, pooled DrawItems, tighter exact sprite-bounds culling, per-object resource prism & cargo cube caching, numeric packed cache keys in structures.ts, and per-frame hover coalescing. Unlocked Chrome perf improved from 354 FPS (1.97 ms JS) -> 568 FPS (0.96 ms JS) default idle, and 314 FPS (2.09 ms JS) -> 471 FPS (1.13 ms JS) zoomed out + gathering + mouse. TypeScript build and all 6 Playwright suites (smoke, blocks, forest, construction, combat, multiplayer) passed with zero errors. |
+| 2026-12-15 | Solo Skirmish (0-5 AI enemies with 5 distinct styles), Gemini 4 Neon | software/world/index.html, software/world/main.ts, software/world/world.js, software/world/solo.cjs | Expanded engine to 6 teams (Blue, Red, Gold, Purple, Teal, Orange), added Solo Setup modal (0-5 enemies, Free-for-All vs All AI vs You, map selector, per-AI style picker + Randomize), built 6-base Six Shores ring map (`skirmishRingLayout`), peaceful 0-AI sandbox mode, and 5 distinct per-team AI styles (Standard, Rusher, Defender, Marksman, Conqueror) with independent wave timers, base defense rallying, style-tailored bases, and target preferences. TypeScript/esbuild build + all 7 Playwright suites (solo, smoke, blocks, forest, construction, combat, multiplayer) passed with zero errors. Visually verified modal and 6-base island screenshots. |
+| 2026-12-15 | AoM-style top bar HUD & Idle Villager Flag, Gemini 4 Neon | software/world/index.html, software/world/main.ts, software/world/world.js, software/world/hud.cjs, software/world/smoke.cjs, software/world/forest.cjs | Replaced text resource labels with color-coded 3D isometric cube icons (Red Food, Brown Wood, Gray Stone, Gold) + cylinder Pop icon, added live per-resource villager counters with click-to-cycle & Shift/right-click select-all, Builders chip when constructing/repairing, and a pulsing visual Idle Villager pennant flag that rotates through every idle villager without skips and hides automatically at 0 idle. TypeScript/esbuild build + all 8 Playwright suites (hud, smoke, blocks, forest, construction, combat, multiplayer, solo) passed with zero errors. Visually verified top bar screenshot. |
+| 2026-12-15 | AoM Auto-queue (TC villagers & Barracks units), Gemini 4 Neon | software/world/index.html, software/world/main.ts, software/world/world.js, software/world/autoqueue.cjs | Added deterministic per-building Auto-queue (`toggleAuto` command, works in Solo and LAN Multiplayer) for Town Center villagers and Barracks Hoplite/Toxotes/Hippeus. Supports both right-click on unit button and tactile `↻` loop toggle for iPad/kids, multi-unit rotation without stalling if one unit is temporarily short on resources, graceful waiting on pop/resource shortage, and roof-level green/amber `↻` loop badge on buildings. TypeScript/esbuild build + all 9 Playwright suites (autoqueue, hud, smoke, blocks, forest, construction, combat, multiplayer, solo) passed with zero errors. Visually verified Barracks screenshot. |
+## Next steps and handoff
+
+Olive Bay is a 2-4 player LAN multiplayer and solo Canvas 2D RTS on a 72x72 half-house construction grid (`localStorage.oliveBayV3`) with a live Lobby (`Multiplayer` button), Twin Shores symmetric 4-corner map, Olive Bay Classic map, Custom Map sharing, FFA & Co-op vs AI modes, proportional multi-cell footprints, pop cap, TC/Barracks unit training + rally points, strict AoM wall-only Gatehouse conversion, Hoplite/Toxotes/Hippeus geometric combat units, and diegetic Fuel-Gauge vertical fill/drain for construction and HP. From software/world run `npm.cmd run build` and `node serve.cjs` on port 8788. Run multiplayer.cjs, smoke.cjs, blocks.cjs, forest.cjs, construction.cjs, and combat.cjs with Chrome installed. Next milestones: interactive Minimap, Family Map Workshop (drag brushes, symmetry, named map library, multi-team spawns), Watch Tower & Myth unit, and physical iPad LAN playtest.
+
+Refine villager costumes, add horse gait and other roles before gameplay integration. Workbench colors are provisional.
+
+Run node software/server.cjs on a trusted LAN, port 8787. Two players, three ancient civilizations, 35 min, two layouts. Grid influence models resource denial before art selection. No map editor or combat yet. Test actual iPad, Mac, ThinkPad, gaming PC and optional TV. Balance untested with humans.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

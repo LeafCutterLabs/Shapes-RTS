@@ -1,0 +1,198 @@
+﻿<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Shapes RTS · Olive Bay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#268d98;color:#fff6db;font:600 15px system-ui;user-select:none}canvas{position:fixed;inset:0;touch-action:none;width:100%;height:100%}
+header,footer,aside{position:fixed;display:flex;align-items:center;gap:6px;flex-wrap:wrap;pointer-events:none}header{left:14px;top:14px;right:14px}footer{bottom:14px;left:14px;right:14px}aside{right:12px;top:33%;flex-direction:column}
+button,select,label,input{pointer-events:auto;cursor:pointer;background:#fff2cf;color:#273c41;border:1px solid #d1ad69;font:inherit;padding:10px 13px;border-radius:9px;box-shadow:0 2px 5px #201d1340}input{cursor:text;background:#fffaf0}button:hover,button.active{background:#ffcf67}aside button{width:46px;font-size:19px;padding:9px}
+.panel{background:#132f39ed;border:1px solid #e9cb8c88;padding:11px 15px;border-radius:10px;box-shadow:0 3px 12px #18353733}strong{font: bold 21px Georgia;color:#ffdb87}#fps{margin-left:auto;font:13px monospace}#hint{font-weight:500}#editbar{display:flex;flex-wrap:wrap;gap:5px}[hidden]{display:none!important}
+#stats{display:flex;align-items:center;gap:6px;padding:5px 9px;pointer-events:auto;flex-wrap:wrap}
+.hud-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:7px;background:#0d222a99;border:1px solid #ffffff1c;color:#fff6db;font:700 14px system-ui;cursor:pointer;box-shadow:none;transition:background .12s,border-color .12s}
+.hud-chip:hover{background:#1e4857;border-color:#ffdb87aa}
+.hud-chip.full{border-color:#ff6b5c;color:#ffb3aa}
+.hud-chip .cube{width:18px;height:18px;flex-shrink:0;display:block}
+.hud-chip .res-val{min-width:16px;text-align:right;font-variant-numeric:tabular-nums}
+.hud-chip .res-v{display:inline-flex;align-items:center;gap:2px;margin-left:2px;padding:1px 6px;border-radius:999px;background:#1d4654;color:#ffdf8d;font:700 11px system-ui;font-variant-numeric:tabular-nums}
+.hud-chip .res-v.zero{background:#0b1c22;color:#7a9aa3}
+.hud-chip .vdot{width:5px;height:8px;border-radius:2px;background:currentColor;display:inline-block;opacity:.9}
+#idleFlag{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border-radius:10px;background:linear-gradient(180deg,#ffe07d,#f2b830);border:2px solid #fff3c4;color:#2c1d07;font:800 14px system-ui;box-shadow:0 2px 10px #00000044;animation:flagPulse 1.8s ease-in-out infinite}
+#idleFlag:hover{background:linear-gradient(180deg,#ffeb9e,#ffca47)}
+#idleFlag svg{width:18px;height:18px;display:block;flex-shrink:0}
+@keyframes flagPulse{0%,100%{box-shadow:0 0 0 0 #ffcf4d88,0 2px 10px #00000044}50%{box-shadow:0 0 0 5px #ffcf4d00,0 2px 12px #00000055}}
+@media(max-width:760px){body{font-size:13px}button,select,label,input,.panel{padding:8px}strong{font-size:16px}#fps{display:none}header,footer{left:6px;right:6px}header{top:6px}footer{bottom:6px}#stats{padding:4px 6px;gap:4px}.hud-chip{padding:3px 6px;font-size:12px}}
+
+details{position:relative;pointer-events:auto}
+summary{cursor:pointer;list-style:none}
+#legend{position:absolute;right:0;top:52px;width:240px;max-height:65vh;overflow:auto}#legend div{display:flex;align-items:center;gap:10px;margin:2px 0}#legend img{width:34px;height:38px;object-fit:contain}
+
+#plans{display:flex;gap:5px;flex-wrap:wrap;flex-basis:100%}
+#plans button{display:flex;align-items:center;text-align:left;gap:6px;padding:6px 10px;position:relative}
+#plans img{width:32px;height:36px;object-fit:contain}
+#plans small{display:block;font-size:12px}
+#plans .short small{color:#9b3a22}
+#plans .qbadge{background:#132f39;color:#ffdb87;border-radius:999px;padding:1px 6px;font-size:11px;margin-left:4px}
+#plans .train-wrap{display:inline-flex;align-items:stretch}
+#plans .train-wrap > button:first-child{border-top-right-radius:0;border-bottom-right-radius:0;border-right:none}
+#plans .train-wrap > button.auto-btn{border-top-left-radius:0;border-bottom-left-radius:0;padding:6px 9px;background:#e8dbb8;color:#354a4f;font-size:15px;font-weight:800;justify-content:center;min-width:34px}
+#plans .train-wrap > button.auto-btn:hover{background:#ffcf67}
+#plans .train-wrap.auto-on > button:first-child{border-color:#2db85d;box-shadow:0 0 0 1px #2db85d inset,0 2px 6px #18353744}
+#plans .train-wrap.auto-on > button.auto-btn{background:#2db85d;border-color:#1e8c44;color:#ffffff}
+#build{background:#ffce70}
+#soloBtn{background:#d7f5a3;border-color:#72a842;color:#183316}
+#mpBtn{background:#9be3ff;border-color:#4aa3c7;color:#11303d}
+#teamBadge{padding:7px 11px;border-radius:9px;font-size:13px;border:1px solid #ffffff55;color:#fff;font-weight:700}
+
+#banner,#lobby,#soloModal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0a1d2499;pointer-events:auto;z-index:20;padding:12px}
+#banner .box,#lobby .box,#soloModal .box{background:#132f39f8;border:2px solid #ffdb87;border-radius:14px;padding:22px 26px;box-shadow:0 12px 36px #00000077;max-width:580px;width:100%;max-height:92vh;overflow:auto}
+#banner .box{text-align:center;max-width:420px}
+#banner h2,#lobby h2,#soloModal h2{margin:0 0 6px 0;font:bold 24px Georgia;color:#ffdb87}
+#lobby .sub,#soloModal .sub{margin:0 0 14px 0;font-size:13px;font-weight:500;color:#d6e9ec}
+.count-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.count-bar span{font-size:13px;color:#ffdb87;margin-right:4px}
+.count-btn{min-width:42px;padding:8px 12px;font-weight:700}
+.count-btn.active{background:#ffcf67;border-color:#fff2cf;color:#132f39}
+.ai-list{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.ai-row{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;background:#1c414f;border:1px solid #ffffff22}
+.ai-row .ai-meta{flex:1;min-width:0}
+.ai-row .ai-title{font-size:14px}
+.ai-row .ai-desc{font-size:11px;color:#b8d7dc;font-weight:500;margin-top:2px}
+.ai-row select{padding:6px 9px;font-size:13px}
+.sandbox-note{background:#1a3d49;border:1px dashed #7cf29c88;border-radius:10px;padding:14px;text-align:center;color:#d8f7e0;font-weight:500;font-size:14px}
+.l-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.l-row input,.l-row select{flex:1;min-width:140px}
+.seats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+@media(max-width:520px){.seats{grid-template-columns:1fr}.ai-row{flex-wrap:wrap}}
+.seat{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:10px;background:#1c414f;border:2px solid transparent}
+.seat.mine{border-color:#ffdb87;background:#224e5f}
+.swatch{width:18px;height:18px;border-radius:50%;flex-shrink:0;border:2px solid #ffffff88}
+.seat-info{flex:1;min-width:0}
+.seat-name{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seat-sub{font-size:11px;color:#b8d7dc;font-weight:500}
+.seat button{padding:5px 9px;font-size:12px}
+.lan-box{background:#0d222a;border:1px solid #e9cb8c55;border-radius:8px;padding:8px 12px;font:13px monospace;color:#9be3ff;margin-bottom:14px;word-break:break-all}
+.l-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
+#startMpBtn,#startSoloBtn{background:#7cf29c;border-color:#34a853;color:#0e2e19;font-weight:700}
+</style>
+<canvas></canvas>
+<header>
+  <strong class=panel>Olive Bay</strong>
+  <span id=teamBadge hidden></span>
+  <div class=panel id=stats>
+    <button type=button class=hud-chip id=popChip title="Population (click to jump to Town Center)">
+      <svg class=cube viewBox="0 0 20 20" aria-hidden=true><ellipse cx=10 cy=6 rx=4.2 ry=2.1 fill="#8ec6ff"/><path d="M5.8 6v8.5c0 1.2 1.9 2.1 4.2 2.1s4.2-.9 4.2-2.1V6z" fill="#3482e6"/><path d="M10 8.1v8.5c2.3 0 4.2-.9 4.2-2.1V6c0 1.2-1.9 2.1-4.2 2.1z" fill="#215eb0"/></svg>
+      <span class=res-val id=popVal>10/20</span>
+    </button>
+    <button type=button class=hud-chip id=res_Food data-res=Food aria-label="Food" title="Food · Click to cycle gatherers, Shift+click to select all">
+      <svg class=cube viewBox="0 0 20 20" aria-hidden=true><polygon points="10,2 18,6 10,10 2,6" fill="#f5867b"/><polygon points="2,6 10,10 10,18 2,14" fill="#e65c4f"/><polygon points="18,6 10,10 10,18 18,14" fill="#b83c31"/></svg>
+      <span class=res-val id=val_Food>0</span>
+      <span class="res-v zero" id=vil_Food><span class=vdot></span>0</span>
+    </button>
+    <button type=button class=hud-chip id=res_Wood data-res=Wood aria-label="Wood" title="Wood · Click to cycle gatherers, Shift+click to select all">
+      <svg class=cube viewBox="0 0 20 20" aria-hidden=true><polygon points="10,2 18,6 10,10 2,6" fill="#b07b48"/><polygon points="2,6 10,10 10,18 2,14" fill="#8b5a2b"/><polygon points="18,6 10,10 10,18 18,14" fill="#633d1a"/></svg>
+      <span class=res-val id=val_Wood>0</span>
+      <span class="res-v zero" id=vil_Wood><span class=vdot></span>0</span>
+    </button>
+    <button type=button class=hud-chip id=res_Stone data-res=Stone aria-label="Stone" title="Stone · Click to cycle gatherers, Shift+click to select all">
+      <svg class=cube viewBox="0 0 20 20" aria-hidden=true><polygon points="10,2 18,6 10,10 2,6" fill="#b0bccf"/><polygon points="2,6 10,10 10,18 2,14" fill="#8996ac"/><polygon points="18,6 10,10 10,18 18,14" fill="#636f82"/></svg>
+      <span class=res-val id=val_Stone>0</span>
+      <span class="res-v zero" id=vil_Stone><span class=vdot></span>0</span>
+    </button>
+    <button type=button class=hud-chip id=res_Gold data-res=Gold aria-label="Gold" title="Gold · Click to cycle gatherers, Shift+click to select all">
+      <svg class=cube viewBox="0 0 20 20" aria-hidden=true><polygon points="10,2 18,6 10,10 2,6" fill="#ffe45e"/><polygon points="2,6 10,10 10,18 2,14" fill="#ffcb06"/><polygon points="18,6 10,10 10,18 18,14" fill="#c99800"/></svg>
+      <span class=res-val id=val_Gold>0</span>
+      <span class="res-v zero" id=vil_Gold><span class=vdot></span>0</span>
+    </button>
+    <button type=button class=hud-chip id=buildChip hidden aria-label="Builders" title="Builders · Click to cycle builders, Shift+click to select all">
+      <svg class=cube viewBox="0 0 20 20" aria-hidden=true><polygon points="10,2 18,6 10,10 2,6" fill="#ffd98a"/><polygon points="2,6 10,10 10,18 2,14" fill="#e6a93c" opacity=".85"/><polygon points="18,6 10,10 10,18 18,14" fill="#b0791c" opacity=".85"/></svg>
+      <span class=res-v id=vil_Build><span class=vdot></span>0</span>
+    </button>
+  </div>
+  <button type=button id=idleFlag hidden aria-label="Idle villagers" title="Idle villagers · Click to cycle (or press .), Shift+click to select all">
+    <svg viewBox="0 0 20 20" aria-hidden=true><rect x=3 y=2 width=2.4 height=16 rx=1 fill="#5c390c"/><path d="M5.4 3.2C9 2 12 4.6 17 3.4v7.2c-5 1.2-8-1.4-11.6-.2z" fill="#d93829" stroke="#781910" stroke-width=.8"/></svg>
+    <span id=idleCount>0</span>
+  </button>
+  <span class=panel id=fps></span>
+  <details><summary class=panel>Block key</summary><div class=panel id=legend></div></details>
+  <button id=soloBtn>Solo setup</button>
+  <button id=mpBtn>Multiplayer</button>
+  <button id=edit>Map editor</button>
+</header>
+<aside>
+  <button id=plus aria-label="Zoom in">+</button>
+  <button id=home aria-label="Center village">⌂</button>
+  <button id=minus aria-label="Zoom out">−</button>
+</aside>
+<footer>
+  <div id=plans hidden></div>
+  <div id=hint class=panel>Loading village…</div>
+  <div id=play><button id=build>Build</button> <button id=all>Select all</button> <button id=box>Box select</button> <button id=clear>Clear</button></div>
+  <div id=editbar hidden><select id=brush aria-label="Map brush"></select><button id=undo>Undo</button><button id=save>Save map</button><button id=exportMap>Export</button><label>Import<input type=file hidden id=upload accept=".json"></label><button id=reset>Original</button></div>
+</footer>
+
+<div id=lobby hidden>
+  <div class=box>
+    <h2>LAN Multiplayer Lobby</h2>
+    <p class=sub id=lobbyStatus>Join from any laptop or iPad on the same Wi-Fi.</p>
+    <div class=lan-box id=lanBox>Connecting to LAN server…</div>
+    <div class=l-row>
+      <input id=playerName placeholder="Your name" maxlength=18 aria-label="Player name">
+      <select id=mpMode aria-label="Game mode">
+        <option value=ffa>Free-for-All (PvP)</option>
+        <option value=coop>Co-op vs AI</option>
+      </select>
+      <select id=mpMap aria-label="Map">
+        <option value=twin_shores>Twin Shores (2–4P)</option>
+        <option value=olive_bay>Olive Bay (Classic)</option>
+        <option value=custom>My Saved Custom Map</option>
+      </select>
+    </div>
+    <div class=seats id=seats></div>
+    <div class=l-actions>
+      <button id=leaveMpBtn>Back to Solo</button>
+      <button id=startMpBtn>Start Match</button>
+    </div>
+  </div>
+</div>
+
+<div id=soloModal hidden>
+  <div class=box>
+    <h2>Solo Skirmish Setup</h2>
+    <p class=sub>Choose 0 enemies for a peaceful sandbox, or battle 1–5 AI rivals with different playstyles.</p>
+    <div class=count-bar id=soloCountBar>
+      <span>AI Enemies:</span>
+      <button class=count-btn data-n=0>0</button>
+      <button class=count-btn data-n=1>1</button>
+      <button class=count-btn data-n=2>2</button>
+      <button class=count-btn data-n=3>3</button>
+      <button class=count-btn data-n=4>4</button>
+      <button class=count-btn data-n=5>5</button>
+    </div>
+    <div class=l-row>
+      <select id=soloMap aria-label="Solo map">
+        <option value=six_shores>Six Shores (0–5 AI)</option>
+        <option value=olive_bay>Olive Bay (Classic · 0–1 AI)</option>
+        <option value=custom>My Saved Custom Map</option>
+      </select>
+      <select id=soloDip aria-label="Diplomacy">
+        <option value=ffa>Free-for-All (AIs fight too)</option>
+        <option value=all_vs_me>All AI vs You (Team AI)</option>
+      </select>
+    </div>
+    <div class=ai-list id=soloEnemies></div>
+    <div class=l-actions>
+      <button id=randAiBtn style="margin-right:auto">Randomize styles</button>
+      <button id=cancelSoloBtn>Cancel</button>
+      <button id=startSoloBtn>Start Solo Match</button>
+    </div>
+  </div>
+</div>
+
+<div id=banner hidden>
+  <div class=box>
+    <h2 id=bannerTitle></h2>
+    <p id=bannerMsg></p>
+    <div class=l-actions style="justify-content:center">
+      <button id=bannerSetupBtn hidden>Change setup</button>
+      <button id=restartBtn>Play again</button>
+    </div>
+  </div>
+</div>
+<script src=world.js></script></html>
