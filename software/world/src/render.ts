@@ -1,0 +1,227 @@
+// Draws one frame.
+import { building, cargoColors, footprint, T, TEAM_HUE } from './config'
+import type { Resource } from './config'
+import { particles, pings, shockwaves } from './effects'
+import { CELL, gxToPx, gyToPy, idx, px, py, valid, X, Y } from './grid'
+import { anchorFor, canPlace, footprintOpen, wallMask } from './placement'
+import { spriteFor, visibleItems } from './scene'
+import type { Item } from './scene'
+import { drawDelay } from './smooth'
+import { drawFuelSprite, resourcePrism, structure, unitSprite } from './sprites'
+import type { Sprite } from './sprites'
+import { canPay, game, healSprings, meteors, myStock, projectiles } from './state'
+import type { Unit, WorldObj } from './state'
+import { drawTerrain } from './terrain'
+import { placementAxis, selected, ui } from './ui'
+import { ctx, view } from './view'
+
+const TAU = Math.PI * 2
+const BAD = '#f04141bb', GOOD = '#67ff9caa'
+
+function disc(x: number, y: number, r: number, color: string) {
+ ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.46, 0, 0, TAU); ctx.fillStyle = color; ctx.fill()
+}
+function ring(x: number, y: number, rx: number, ry: number) {
+ ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); ctx.stroke()
+}
+function diamond(ax: number, ay: number, w: number, h: number, fill: string, stroke: string) {
+ const x0 = ax - 0.5, y0 = ay - 0.5
+ ctx.beginPath()
+ for (const [gx, gy] of [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]) ctx.lineTo(gxToPx(gx, gy), gyToPy(gx, gy))
+ ctx.closePath()
+ ctx.fillStyle = fill; ctx.fill()
+ ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke()
+}
+const drawSprite = (sp: Sprite, x: number, y: number) => ctx.drawImage(sp.image, x - sp.ox, y - sp.oy, sp.w, sp.h)
+
+// ---------------------------------------------------------------- Buildings, resources and units
+function drawBuilding(o: WorldObj, sp: Sprite, now: number) {
+ const frac = o.site ? Math.max(0.05, o.site.progress) : o.hp / o.maxHp
+ const pulse = !o.site && frac < 0.25 && Math.sin(now * 0.014) > 0
+ drawFuelSprite(ctx, sp, o.cx, o.cy, frac, o.flash > 0, pulse)
+}
+
+/** Training and Age progress bars, plus the auto-queue badge, above the player's own buildings. */
+function drawProduction(o: WorldObj, sp: Sprite) {
+ const x = o.cx, top = o.cy - sp.oy + 4
+ if (o.ageUp) {
+  ctx.fillStyle = '#132f39ee'; ctx.fillRect(x - 27, top - 8, 54, 6)
+  ctx.fillStyle = '#ffdf6b'; ctx.fillRect(x - 26, top - 7, 52 * o.ageUp.prog, 4)
+ }
+ if (o.queue.length) {
+  ctx.fillStyle = '#132f39dd'; ctx.fillRect(x - 22, top, 44, 5)
+  ctx.fillStyle = o.autoQueue.length ? '#63f08d' : '#ffdb87'; ctx.fillRect(x - 21, top + 1, 42 * o.trainProg, 3)
+ }
+ if (o.autoQueue.length) {
+  const bx = o.queue.length ? x + 29 : x, by = top + 2.5
+  ctx.beginPath(); ctx.arc(bx, by, 6, 0, TAU)
+  ctx.fillStyle = o.queue.length ? '#22a650' : '#d68f22'; ctx.fill()
+  ctx.strokeStyle = '#ffffffdd'; ctx.lineWidth = 1.4
+  ctx.beginPath(); ctx.arc(bx, by, 3.3, -Math.PI * 0.75, Math.PI * 0.65); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(bx + 1.5, by - 3.6); ctx.lineTo(bx + 3.8, by - 2.3); ctx.lineTo(bx + 1.8, by - 0.6); ctx.stroke()
+ }
+}
+
+const cargoCube = (r: Resource) => resourcePrism(6.5, 6.5, 6.5, cargoColors[r])
+function drawUnit(u: Unit, now: number) {
+ const { x, y, bob } = u.shown, big = u.kind === 'myth'
+ if (selected.has(u)) { disc(x, y, big ? 14 : 10.5, '#fffac6'); disc(x, y, big ? 11.5 : 8.5, '#2582a2') }
+ disc(x, y, big ? 11.5 : u.kind === 'cavalry' ? 9 : 7, '#382d2377')
+ const frac = u.hp / u.maxHp
+ drawFuelSprite(ctx, unitSprite(u.kind, TEAM_HUE[u.team]), x, y + bob, frac, u.flash > 0, frac < 0.25 && Math.sin(now * 0.016) > 0)
+ if (u.cargo) drawSprite(cargoCube(u.cargo), x, y - 22 + bob)
+}
+
+function drawItem({ o, u, part }: Item, now: number) {
+ if (u) { drawUnit(u, now); return }
+ if (!o) return
+ const sp = spriteFor(o, part)
+ if (part) { drawBuilding(o, sp, now); return }
+ if (o === ui.building) diamond(o.x, o.y, o.w, o.h, '#fffac628', '#fffac6')
+ if (!building(o.type)) { drawSprite(sp, o.cx, o.cy); return }
+ drawBuilding(o, sp, now)
+ if (!o.site && o.team === game.myTeam) drawProduction(o, sp)
+}
+
+// ---------------------------------------------------------------- Effects
+function drawPings() {
+ ctx.lineWidth = 2.2
+ for (const p of pings) {
+  const t = p.age / 0.4, r = 6 + t * 18
+  ctx.globalAlpha = 1 - t; ctx.strokeStyle = p.color
+  ring(p.x, p.y, r, r * 0.5); ring(p.x, p.y, r * 0.45, r * 0.225)
+ }
+ ctx.globalAlpha = 1
+}
+
+function drawHealSprings() {
+ for (const hs of healSprings) {
+  const alpha = Math.min(1, hs.left / 3), wave = (hs.pulse * 0.9) % 1
+  ctx.globalAlpha = 0.24 * alpha; ctx.fillStyle = '#5cf5e6'
+  ctx.beginPath(); ctx.ellipse(hs.x, hs.y, 92, 46, 0, 0, TAU); ctx.fill()
+  ctx.globalAlpha = 0.85 * alpha; ctx.strokeStyle = '#9efff5'; ctx.lineWidth = 2.2
+  ring(hs.x, hs.y, 92, 46)
+  ctx.globalAlpha = (1 - wave) * 0.8 * alpha; ctx.strokeStyle = '#ffef99'; ctx.lineWidth = 2
+  ring(hs.x, hs.y, 16 + wave * 76, 8 + wave * 38)
+ }
+ ctx.globalAlpha = 1
+}
+
+/** How far along its path something flying is, 0 to 1. */
+const flight = (p: { t: number; dur: number }) => Math.max(0, Math.min(1, (p.t - drawDelay()) / p.dur))
+
+function drawProjectiles() {
+ ctx.lineWidth = 2.4
+ for (const p of projectiles) {
+  const at = (f: number): [number, number] => [p.sx + (p.tx - p.sx) * f, p.sy + (p.ty - p.sy) * f - Math.sin(f * Math.PI) * 26]
+  const f = flight(p)
+  ctx.strokeStyle = p.color
+  ctx.beginPath(); ctx.moveTo(...at(Math.max(0, f - 0.12))); ctx.lineTo(...at(f)); ctx.stroke()
+ }
+}
+
+function drawParticles() {
+ for (const p of particles) {
+  ctx.globalAlpha = 1 - p.age / p.life
+  ctx.fillStyle = p.color; ctx.fillRect(p.x - 2.5, p.y - p.z - 2.5, 5, 5)
+ }
+ ctx.globalAlpha = 1
+}
+
+function drawMeteors() {
+ for (const m of meteors) {
+  const f = flight(m), tail = Math.max(0, f - 0.35), grow = 1 - 0.15 * f
+  const at = (t: number): [number, number] => [m.sx + (m.tx - m.sx) * t, m.sy + (m.ty - m.sy) * t]
+  ctx.save()
+  ctx.strokeStyle = '#ff6238cc'; ctx.lineWidth = 2.4; ctx.setLineDash([6, 4])
+  ring(m.tx, m.ty, 105 * grow, 52 * grow)
+  ctx.setLineDash([])
+  ctx.strokeStyle = '#ff9c38aa'; ctx.lineWidth = 11; ctx.lineCap = 'round'
+  ctx.beginPath(); ctx.moveTo(...at(tail)); ctx.lineTo(...at(f)); ctx.stroke()
+  for (const [r, color] of [[12, '#ff5722'], [6.5, '#fff199']] as const) {
+   ctx.fillStyle = color; ctx.beginPath(); ctx.arc(...at(f), r, 0, TAU); ctx.fill()
+  }
+  ctx.restore()
+ }
+ for (const s of shockwaves) {
+  const f = s.age / s.dur
+  ctx.globalAlpha = 1 - f; ctx.strokeStyle = s.color; ctx.lineWidth = 5 * (1 - f) + 1.5
+  ring(s.x, s.y, s.maxR * f, s.maxR * 0.5 * f)
+ }
+ ctx.globalAlpha = 1
+}
+
+// ---------------------------------------------------------------- Placement and rally previews
+function drawRallyFlag() {
+ const o = ui.building
+ if (!o?.rally) return
+ const { x, y } = o.rally
+ ctx.strokeStyle = '#fffac6aa'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4])
+ ctx.beginPath(); ctx.moveTo(o.cx, o.cy); ctx.lineTo(x, y); ctx.stroke()
+ ctx.setLineDash([])
+ ctx.strokeStyle = '#fff6db'; ctx.lineWidth = 2
+ ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 22); ctx.stroke()
+ ctx.fillStyle = `hsl(${TEAM_HUE[game.myTeam]} 80% 60%)`
+ ctx.beginPath(); ctx.moveTo(x, y - 22); ctx.lineTo(x + 13, y - 17); ctx.lineTo(x, y - 12); ctx.closePath(); ctx.fill()
+}
+
+function drawBuildGrid(center: number) {
+ ctx.strokeStyle = '#ffffff26'; ctx.lineWidth = 0.8
+ for (let y = Y(center) - 6; y <= Y(center) + 6; y++) for (let x = X(center) - 6; x <= X(center) + 6; x++) {
+  if (!valid(x, y) || game.terrain[idx(x, y)] >= 3) continue
+  const sx = gxToPx(x, y), sy = gyToPy(x, y)
+  ctx.beginPath()
+  ctx.moveTo(sx, sy - CELL / 2); ctx.lineTo(sx + CELL, sy); ctx.lineTo(sx, sy + CELL / 2); ctx.lineTo(sx - CELL, sy); ctx.closePath()
+  ctx.stroke()
+ }
+}
+
+function drawPlacement() {
+ const { plan, previewCell } = ui, team = game.myTeam, hue = TEAM_HUE[team]
+ if (!plan) return
+ if (plan.type === T.WALL) {
+  const cells = ui.wall?.cells ?? (previewCell >= 0 ? [previewCell] : [])
+  if (!cells.length) return
+  drawBuildGrid(cells[cells.length - 1])
+  const planned = new Set(cells.filter(i => footprintOpen(X(i), Y(i), 1, 1)).slice(0, Math.floor(myStock().Stone / plan.stone)))
+  for (const i of cells) {
+   const ok = planned.has(i)
+   diamond(X(i), Y(i), 1, 1, ok ? GOOD : BAD, '#ffffff')
+   ctx.globalAlpha = ok ? 0.72 : 0.35
+   drawSprite(structure(T.WALL, hue, wallMask(X(i), Y(i), team, planned)), px(i), py(i))
+   ctx.globalAlpha = 1
+  }
+  return
+ }
+ if (previewCell < 0) return
+ const axis = placementAxis(plan.type, previewCell)
+ const [w, h] = footprint(plan.type, axis), [ax, ay] = anchorFor(previewCell, plan.type, axis)
+ const ok = canPlace(plan.type, previewCell, axis, team) && canPay(team, { wood: plan.wood, stone: plan.stone })
+ drawBuildGrid(previewCell)
+ diamond(ax, ay, w, h, ok ? GOOD : BAD, '#ffffff')
+ const gx = ax + (w - 1) / 2, gy = ay + (h - 1) / 2
+ ctx.globalAlpha = 0.68
+ drawSprite(structure(plan.type, hue, axis), gxToPx(gx, gy), gyToPy(gx, gy))
+ ctx.globalAlpha = 1
+}
+
+// ----------------------------------------------------------------
+export function drawFrame(now: number, marquee: { x: number; y: number; w: number; h: number } | null) {
+ ctx.fillStyle = '#298e9e'; ctx.fillRect(0, 0, view.w, view.h)
+ ctx.save()
+ ctx.translate(view.w / 2, view.h / 2); ctx.scale(view.zoom, view.zoom); ctx.translate(-view.x, -view.y)
+ drawTerrain()
+ drawPings()
+ drawHealSprings()
+ for (const it of visibleItems()) drawItem(it, now)
+ drawProjectiles()
+ drawParticles()
+ drawMeteors()
+ drawRallyFlag()
+ drawPlacement()
+ ctx.restore()
+ if (marquee) {
+  ctx.fillStyle = '#c2f4ff35'; ctx.fillRect(marquee.x, marquee.y, marquee.w, marquee.h)
+  ctx.strokeStyle = 'white'; ctx.lineWidth = 1.5; ctx.strokeRect(marquee.x, marquee.y, marquee.w, marquee.h)
+ }
+}

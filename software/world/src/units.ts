@@ -1,0 +1,221 @@
+// What each unit does every step: fight, repair, build, gather and walk.
+import { item, names, SIEGE_DAMAGE, T, UNIT_SPECS } from './config'
+import { damageObj, damageUnit, distToObj, distUnits, nearestEnemyBuilding, nearestEnemyUnit, nearestEnemyWall, shoot, withBonus } from './combat'
+import { emit } from './events'
+import { cell, idx, px, py, X, Y } from './grid'
+import { canReach, cellOf, clearLine, forestEdge, goCell, goObj, pathToObj, walkable } from './paths'
+import {
+ damageMult, buildings, game, isAlly, isEnemy, isTree, objs, removeObj, stocks, townCenter, unitById, units
+} from './state'
+import type { Unit, WorldObj } from './state'
+
+const GATHER_TIME = 1.8, LOAD = 10, REPAIR_PER_SECOND = 26
+
+// ---------------------------------------------------------------- Walking
+function step(u: Unit, dt: number) {
+ const route = u.route
+ // Skip ahead to the farthest waypoint in a clear straight line.
+ for (let k = route.length - 1; k > 0; k--) {
+  const last = k === route.length - 1
+  if (clearLine(u.x, u.y, px(route[k]) + (last ? u.dx : 0), py(route[k]) + (last ? u.dy : 0), u.team)) { route.splice(0, k); break }
+ }
+ const last = route.length === 1
+ const tx = px(route[0]) + (last ? u.dx : 0), ty = py(route[0]) + (last ? u.dy : 0)
+ let dx = tx - u.x, dy = ty - u.y
+ const distance = Math.hypot(dx, dy), reach = dt * (UNIT_SPECS[u.kind].speed + (u.id * 7) % 8)
+ if (distance <= reach) { u.x = tx; u.y = ty; u.i = route.shift()!; return }
+ dx /= distance; dy /= distance
+ // Lean sideways around anyone close ahead.
+ let side = 0
+ for (const v of units) {
+  const ax = v.x - u.x, ay = v.y - u.y
+  if (ax >= 13 || ax <= -13 || ay >= 13 || ay <= -13 || v === u) continue
+  const d = Math.hypot(ax, ay)
+  if (d < 13 && ax * dx + ay * dy >= 0) side += Math.sign(ax * dy - ay * dx || u.id - v.id) * (13 - d) / 11
+ }
+ side = Math.max(-0.65, Math.min(0.65, side)) * Math.min(1, distance / 14)
+ const nx = u.x + (dx - dy * side) * reach, ny = u.y + (dy + dx * side) * reach
+ if (side && clearLine(nx, ny, tx, ty, u.team) && walkable(cell(nx, ny), u.team)) { u.x = nx; u.y = ny }
+ else { u.x += dx * reach; u.y += dy * reach }
+ u.frame = (u.frame + reach / 7) % 8
+}
+
+// ---------------------------------------------------------------- Fighting
+/** Starts the reload and returns true if the unit can strike now. */
+function strike(u: Unit) {
+ u.route = []
+ if (u.atkCd > 0) return false
+ u.atkCd = UNIT_SPECS[u.kind].reload; u.time = 0.25
+ return true
+}
+const hitSound = (u: Unit, target: { team: number }) => { if (u.team === game.myTeam || target.team === game.myTeam) emit.sound('hit') }
+
+function fightUnit(u: Unit, foe: Unit, dt: number) {
+ const spec = UNIT_SPECS[u.kind]
+ if (distUnits(u, foe) <= spec.range) {
+  if (!strike(u)) return
+  const dmg = Math.round(spec.dmg * damageMult(u.team))
+  if (spec.range > 2) shoot(u, u.x, u.y - 18, foe, dmg, spec.bonusVs)
+  else { damageUnit(foe, withBonus(dmg, spec.bonusVs, foe)); hitSound(u, foe) }
+  return
+ }
+ const at = cellOf(foe), end = u.route[u.route.length - 1]
+ if (!u.route.length || Math.hypot(X(end) - X(at), Y(end) - Y(at)) > 1.5) {
+  if (!goCell(u, at)) {
+   // Can't get there: break through whatever building is in the way.
+   const blocker = nearestEnemyBuilding(u, 6)
+   u.attackUnit = -1
+   if (blocker) { u.attackObj = blocker.id; goObj(u, blocker); return }
+  }
+ }
+ if (u.route.length) step(u, dt)
+}
+
+function fightBuilding(u: Unit, target: WorldObj, dt: number) {
+ const spec = UNIT_SPECS[u.kind]
+ const defender = u.kind !== 'villager' && nearestEnemyUnit(u, Math.max(3.5, spec.range))
+ if (defender) { u.attackUnit = defender.id; return }
+ if (distToObj(u, target) <= spec.range + 0.35) {
+  if (!strike(u)) return
+  const dmg = Math.round(spec.dmg * damageMult(u.team) * (u.kind === 'myth' ? SIEGE_DAMAGE : 1))
+  if (spec.range > 2) shoot(u, u.x, u.y - 18, target, dmg)
+  else { damageObj(target, dmg); hitSound(u, target) }
+  return
+ }
+ if (!u.route.length && !goObj(u, target)) {
+  const wall = nearestEnemyWall(u)
+  if (wall && wall !== target) { u.attackObj = wall.id; goObj(u, wall) }
+  else u.attackObj = -1
+ }
+ if (u.route.length) step(u, dt)
+}
+
+// ---------------------------------------------------------------- Working
+function repair(u: Unit, o: WorldObj, dt: number) {
+ if (distToObj(u, o) <= 1.6) {
+  u.route = []; u.time += dt
+  o.hp = Math.min(o.maxHp, o.hp + REPAIR_PER_SECOND * dt)
+  if (o.hp < o.maxHp) return
+  u.repairObj = -1; u.time = 0
+  if (u.team === game.myTeam) emit.hint(names[o.type] + ' repaired')
+  return
+ }
+ if (!u.route.length) goObj(u, o)
+ if (u.route.length) step(u, dt)
+}
+
+function nextSite(u: Unit, near: WorldObj): WorldObj | null {
+ let best: WorldObj | null = null, bestD = 16
+ for (const o of buildings.values()) {
+  if (!o.site || o.team !== u.team) continue
+  const d = Math.hypot(o.x - near.x, o.y - near.y)
+  if (d < bestD && canReach(cellOf(u), o, u.team)) { bestD = d; best = o }
+ }
+ return best
+}
+
+function construct(u: Unit, o: WorldObj, site: NonNullable<WorldObj['site']>, dt: number) {
+ u.time += dt
+ site.progress = Math.min(1, site.progress + dt / site.plan.work)
+ o.hp = Math.max(o.hp, Math.round(o.maxHp * (0.15 + 0.85 * site.progress)))
+ if (site.progress < 1) return
+ delete o.site
+ o.hp = o.maxHp
+ game.mapVersion++ // a finished gate opens
+ for (const v of units) {
+  if (v.goalObj !== o.id) continue
+  v.time = 0
+  const next = nextSite(v, o)
+  if (next && !v.cargo && goObj(v, next)) v.goalObj = next.id
+  else { v.goalObj = -1; if (!v.cargo) v.route = [] }
+ }
+ if (o.team !== game.myTeam) return
+ emit.sound('build')
+ emit.changed()
+ for (const b of buildings.values()) if (b.site && b.team === o.team && b.type === o.type) return
+ emit.hint(names[o.type] + ' complete')
+}
+
+function nextTree(u: Unit) {
+ const tree = forestEdge(u, u.goalAnchor)
+ u.time = 0
+ if (tree && goObj(u, tree)) { u.goalObj = tree.id; u.goalAnchor = idx(tree.x, tree.y) }
+ else { u.goalObj = -1; u.goalAnchor = -1 }
+}
+/** The current job is gone: carry on with the forest, or stop. */
+function nextJob(u: Unit) {
+ if (u.goalAnchor >= 0) nextTree(u)
+ else u.goalObj = -1
+}
+
+/** Heads for the Town Center, or for wood the closest of it and the Lumber Camps. */
+function returnLoad(u: Unit, wood: boolean) {
+ const tc = townCenter(u.team)
+ if (!tc) return false
+ if (!wood) return goObj(u, tc)
+ const from = cellOf(u)
+ let drop: WorldObj | null = null, best = Infinity
+ for (const o of buildings.values()) {
+  if (o.team !== u.team || (o !== tc && (o.type !== T.LUMBER_CAMP || o.site))) continue
+  const length = pathToObj(from, o, u.team)?.length ?? Infinity
+  if (length < best) { best = length; drop = o }
+ }
+ return !!drop && goObj(u, drop)
+}
+
+function work(u: Unit, dt: number) {
+ const goal = objs.get(u.goalObj)
+ if (u.cargo) {
+  stocks[u.team][u.cargo] += u.amount
+  u.cargo = ''
+  if (u.team === game.myTeam) { emit.sound('drop'); emit.changed() }
+  if (goal && (goal.site || item[goal.type])) { if (!goObj(u, goal)) u.goalObj = -1 }
+  else nextJob(u)
+  return
+ }
+ if (!goal) { nextJob(u); return }
+ if (goal.site) { construct(u, goal, goal.site, dt); return }
+ const resource = item[goal.type]
+ if (!resource) { u.goalObj = -1; return }
+ if ((u.time += dt) < GATHER_TIME) return
+ if (!returnLoad(u, isTree(goal))) { u.goalObj = -1; return }
+ u.cargo = resource
+ if (goal.type === T.FARM) { u.amount = LOAD; return }
+ u.amount = Math.min(LOAD, goal.left)
+ goal.left -= u.amount
+ if (goal.left > 0) return
+ removeObj(goal)
+ if (isTree(goal)) u.goalAnchor = idx(goal.x, goal.y)
+}
+
+// ----------------------------------------------------------------
+export function tickUnit(u: Unit, dt: number) {
+ u.flash = Math.max(0, u.flash - dt)
+ u.atkCd = Math.max(0, u.atkCd - dt)
+
+ if (u.attackUnit >= 0) {
+  const foe = unitById.get(u.attackUnit)
+  if (foe && isEnemy(u.team, foe.team)) { fightUnit(u, foe, dt); return }
+  u.attackUnit = -1
+ }
+ if (u.attackObj >= 0) {
+  const target = objs.get(u.attackObj)
+  if (target && isEnemy(u.team, target.team)) { fightBuilding(u, target, dt); return }
+  u.attackObj = -1
+ }
+ if (u.repairObj >= 0) {
+  const o = objs.get(u.repairObj)
+  if (o && !o.site && o.hp < o.maxHp && isAlly(o.team, u.team)) { repair(u, o, dt); return }
+  u.repairObj = -1; u.time = 0
+ }
+ // Idle soldiers pick their own fights.
+ if (u.kind !== 'villager' && !u.route.length) {
+  const foe = nearestEnemyUnit(u, 5.5)
+  if (foe) { u.attackUnit = foe.id; return }
+  const target = nearestEnemyBuilding(u, 4.2)
+  if (target) { u.attackObj = target.id; return }
+ }
+ if (!u.cargo && u.goalObj >= 0 && !objs.has(u.goalObj)) { u.route = []; nextJob(u); return }
+ if (u.route.length) step(u, dt)
+ else if (u.kind === 'villager') work(u, dt)
+}

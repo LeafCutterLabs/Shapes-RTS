@@ -1,0 +1,96 @@
+// The top bar: stockpiles, villager counts, population, Age, God Powers and the idle flag.
+import { AGE_NAME, AGE_ROMAN, RESOURCES, TEAM_CSS, TEAM_NAME } from './config'
+import type { GodPower, Resource } from './config'
+import { closeMenus, updateMenu } from './menus'
+import { game, gpCooldown, myStock, popCap, popUsed, teamAge, units, villagerTask } from './state'
+import type { VillagerTask } from './state'
+import { hint, selected, setBoxing, ui } from './ui'
+import { $, lookAt } from './view'
+
+export function villagerCounts() {
+ const c: Record<VillagerTask, number> = { Food: 0, Wood: 0, Stone: 0, Gold: 0, build: 0, idle: 0, other: 0 }
+ for (const u of units) if (u.team === game.myTeam && u.kind === 'villager') c[villagerTask(u)]++
+ return c
+}
+
+// Only touch the page when a value really changed.
+const shown = new Map<string, unknown>()
+function show<V>(key: string, value: V, apply: (v: V) => void) {
+ if (shown.get(key) === value) return
+ shown.set(key, value)
+ apply(value)
+}
+const text = (id: string, v: string) => show(id + '.text', v, v => { $(id).textContent = v })
+const toggle = (id: string, cls: string, on: boolean) => show(id + '.' + cls, on, on => { $(id).classList.toggle(cls, on) })
+const visible = (id: string, on: boolean) => show(id + '.visible', on, on => { $(id).hidden = !on })
+/** Sets the number after a chip's little villager dot. */
+const badge = (id: string, n: number) => show(id + '.badge', n, n => {
+ $(id).childNodes[1].nodeValue = String(n)
+ $(id).classList.toggle('zero', n === 0)
+})
+
+export function syncHud() {
+ ui.hudDirty = false
+ const team = game.myTeam, used = popUsed(team), cap = popCap(team), counts = villagerCounts(), age = teamAge[team]
+ text('popVal', `${used}/${cap}`)
+ toggle('popChip', 'full', used >= cap)
+ for (const r of RESOURCES) {
+  const have = myStock()[r]
+  text('val_' + r, String(have))
+  badge('vil_' + r, counts[r])
+  show('res_' + r, `${r}: ${have}, ${counts[r]} villagers`, v => $('res_' + r).setAttribute('aria-label', v))
+ }
+ badge('vil_Build', counts.build)
+ visible('buildChip', !game.editing && counts.build > 0)
+ text('idleCount', String(counts.idle))
+ visible('idleFlag', !game.editing && counts.idle > 0)
+ text('ageBadge', AGE_ROMAN[age])
+ show('ageBadge.title', `${AGE_NAME[age]} · Click to jump to Town Center`, v => { $('ageBadge').title = v })
+ const power = (id: string, kind: GodPower, label: string, icon: string, minAge: number) => {
+  const wait = Math.ceil(gpCooldown[team][kind])
+  visible(id, !game.editing && age >= minAge)
+  toggle(id, 'cooling', wait > 0)
+  toggle(id, 'active', ui.power === kind)
+  text(id, wait > 0 ? `${icon} ${wait}s` : `${icon} ${label}`)
+ }
+ power('gpHeal', 'heal', 'Heal', '✨', 2)
+ power('gpMeteor', 'meteor', 'Meteor', '☄', 3)
+ updateMenu()
+}
+
+export function updateTeamBadge() {
+ const el = $('teamBadge'), rivals = game.seats.filter(s => s.kind === 'ai')
+ el.hidden = game.mode === 'classic'
+ el.style.background = game.mode === 'solo' && !rivals.length ? '#2b8a57' : TEAM_CSS[game.myTeam]
+ if (game.mode === 'lan') el.textContent = `${TEAM_NAME[game.myTeam]} · ${game.seats[game.myTeam].name || TEAM_NAME[game.myTeam]}`
+ else if (!rivals.length) el.textContent = 'Solo · Peaceful Sandbox'
+ else el.textContent = `Solo · ${rivals.length} AI (${rivals.length > 1 && new Set(rivals.map(s => s.allyGroup)).size === 1 ? 'All vs You' : 'FFA'})${rivals[0].aiLevel === 'easy' ? ' · Easy' : ''}`
+}
+
+// ---------------------------------------------------------------- Finding villagers by job
+type Job = Resource | 'idle' | 'build'
+const lastShown = new Map<Job, number>()
+
+/** Selects the next villager doing a job and moves the camera there, or selects all of them. */
+export function cycleVillagers(job: Job, all = false) {
+ if (game.editing) return
+ const list = units.filter(u => u.team === game.myTeam && u.kind === 'villager' && villagerTask(u) === job).sort((a, b) => a.id - b.id)
+ const idle = job === 'idle', building = job === 'build', n = list.length, s = n > 1 ? 's' : ''
+ if (!n) return hint(idle ? 'No idle villagers' : building ? 'No active builders' : `No villagers gathering ${job}`)
+
+ const current = selected.size === 1 ? list.indexOf([...selected][0]) : -1
+ selected.clear(); closeMenus(); setBoxing(false)
+ if (all) {
+  list.forEach(u => selected.add(u))
+  lookAt(list[0].x, list[0].y)
+  return hint(idle ? `${n} idle villager${s} selected · Right-click a resource or Build` : building ? `${n} builder${s} selected` : `${n} ${job} gatherer${s} selected`)
+ }
+ // Step by id, so nobody is skipped when someone leaves the list.
+ const next = current >= 0 ? (current + 1) % n : Math.max(0, list.findIndex(u => u.id > (lastShown.get(job) ?? -1)))
+ const u = list[next], at = `${next + 1}/${n}`
+ lastShown.set(job, u.id)
+ selected.add(u); lookAt(u.x, u.y)
+ hint(idle ? `Idle villager (${at}) · Click flag or press . for next, Shift+click for all`
+  : building ? `Builder (${at}) · Click again for next`
+  : `${job} gatherer (${at}) · Click again for next, Shift+click for all`)
+}

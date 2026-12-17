@@ -1,0 +1,234 @@
+// Everything that makes up a running match. Simulation modules read and change it; rendering reads it.
+// LAN play is deterministic lockstep: each device simulates the match itself from the same commands.
+// So simulation code must not use Math.random, the clock, or anything about the local player
+// to decide what happens. Use nextRand() for gameplay randomness.
+import {
+ AGE_SPEC, AI_STYLES, building, buildingMaxHp, EASY_DAMAGE, footprint, isTreeType, item, MAX_POP, names, resourceCapacity, T,
+ TEAM_NAME, TEAMS, treeNames, UNIT_SPECS
+} from './config'
+import type { AiLevel, AiStyle, Axis, GodPower, NextAge, Plan, Resource, Team, UnitKind } from './config'
+import { emit } from './events'
+import { count, gxToPx, gyToPy, idx, px, py } from './grid'
+import type { MapLayout } from './maps'
+import type { Sprite } from './sprites'
+
+export interface SeatInfo { team: Team; kind: 'empty' | 'human' | 'ai'; pid: string | null; name: string; allyGroup: number; aiStyle?: AiStyle; aiLevel?: AiLevel }
+
+export interface WorldObj {
+ id: number; type: number; team: Team
+ x: number; y: number; w: number; h: number; axis: Axis
+ cx: number; cy: number                        // center in world pixels
+ tier: number; left: number; maxLeft: number   // resources only
+ hp: number; maxHp: number; flash: number; fireCd: number
+ site?: { plan: Plan; progress: number }       // present while under construction
+ queue: UnitKind[]; trainProg: number; autoQueue: UnitKind[]; autoIdx: number
+ rally?: { x: number; y: number; objId?: number }
+ ageUp?: { target: NextAge; prog: number }
+ // Render-only caches.
+ spr?: Sprite; sprKey?: number; wallMask?: number; wallVersion?: number
+}
+export interface Unit {
+ id: number; team: Team; kind: UnitKind; i: number
+ x: number; y: number; dx: number; dy: number
+ route: number[]; goalObj: number; goalAnchor: number
+ attackUnit: number; attackObj: number; repairObj: number
+ time: number; atkCd: number; cargo: '' | Resource; amount: number
+ hp: number; maxHp: number; flash: number; frame: number
+ shown: { x: number; y: number; bob: number }   // where it is drawn; see smooth.ts
+}
+export interface Projectile {
+ sx: number; sy: number; tx: number; ty: number; t: number; dur: number
+ dmg: number; team: Team; bonusVs?: UnitKind; targetUnit: number; targetObj: number; color: string
+}
+
+// ---------------------------------------------------------------- Match state
+export const game = {
+ myTeam: 0 as Team,
+ mode: 'classic' as 'classic' | 'solo' | 'lan',
+ editing: false,
+ over: '' as '' | 'victory' | 'defeat',
+ built: false,          // anything constructed since the match began
+ terrain: new Uint8Array(count),
+ seats: [] as SeatInfo[],
+ /** Goes up whenever something that can block movement changes. Caches compare against it. */
+ mapVersion: 0
+}
+
+export const objs = new Map<number, WorldObj>()
+/** The subset of `objs` that are buildings, in the same order. Skips the ~1000 trees. */
+export const buildings = new Map<number, WorldObj>()
+/** Object id covering each cell, or -1. */
+export const occ = new Int32Array(count).fill(-1)
+export const tcByTeam: number[] = TEAMS.map(() => -1)
+export const units: Unit[] = []
+export const unitById = new Map<number, Unit>()
+export const projectiles: Projectile[] = []
+export const healSprings: { x: number; y: number; team: Team; left: number; pulse: number }[] = []
+export const meteors: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number; team: Team }[] = []
+export const stocks: Record<Resource, number>[] = TEAMS.map(() => ({ Food: 0, Wood: 0, Stone: 0, Gold: 0 }))
+export const teamAge: number[] = TEAMS.map(() => 1)
+export const gpCooldown: Record<GodPower, number>[] = TEAMS.map(() => ({ heal: 0, meteor: 0 }))
+
+let nextObjId = 1, nextUnitId = 1
+
+// ---------------------------------------------------------------- Deterministic random numbers
+let rngState = 1337
+export function seedRng(s: number) { rngState = (s >>> 0) || 1 }
+export function nextRand() {
+ rngState = (rngState + 0x6d2b79f5) >>> 0
+ let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState)
+ t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+ return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+// ---------------------------------------------------------------- Teams
+const allyGroup = (t: Team) => game.seats[t]?.allyGroup ?? t
+export const isAlly = (a: Team, b: Team) => allyGroup(a) === allyGroup(b)
+export const isEnemy = (a: Team, b: Team) => allyGroup(a) !== allyGroup(b)
+export const teamLabel = (t: Team) => {
+ const s = game.seats[t]
+ return s?.kind === 'ai' && s.aiStyle ? `${TEAM_NAME[t]} (${AI_STYLES[s.aiStyle].name})` : TEAM_NAME[t]
+}
+export const myStock = () => stocks[game.myTeam]
+export const townCenter = (t: Team) => objs.get(tcByTeam[t])
+
+const ageMult = (team: Team, key: 'dmgMult' | 'hpMult') => teamAge[team] >= 2 ? AGE_SPEC[teamAge[team] as NextAge][key] : 1
+/** Damage dealt by a team's soldiers and arrows. Easy computer players hit softly. */
+export const damageMult = (team: Team) => ageMult(team, 'dmgMult') * (game.seats[team]?.kind === 'ai' && game.seats[team].aiLevel === 'easy' ? EASY_DAMAGE : 1)
+export const ageHpMult = (team: Team) => ageMult(team, 'hpMult')
+
+export const canPay = (team: Team, cost: { food?: number; wood?: number; stone?: number; gold?: number }) => {
+ const st = stocks[team]
+ return st.Food >= (cost.food ?? 0) && st.Wood >= (cost.wood ?? 0) && st.Stone >= (cost.stone ?? 0) && st.Gold >= (cost.gold ?? 0)
+}
+export const pay = (team: Team, cost: { food?: number; wood?: number; stone?: number; gold?: number }) => {
+ const st = stocks[team]
+ st.Food -= cost.food ?? 0; st.Wood -= cost.wood ?? 0; st.Stone -= cost.stone ?? 0; st.Gold -= cost.gold ?? 0
+}
+
+export function popCap(team: Team) {
+ let cap = 0
+ for (const o of buildings.values()) {
+  if (o.team !== team || o.site) continue
+  if (o.type === T.TOWN_CENTER) cap += 10
+  else if (o.type === T.HOUSE) cap += 5
+ }
+ return Math.min(MAX_POP, cap)
+}
+/** Living units plus everything already queued. */
+export function popUsed(team: Team) {
+ let used = 0
+ for (const u of units) if (u.team === team) used++
+ for (const o of buildings.values()) if (o.team === team) used += o.queue.length
+ return used
+}
+
+// ---------------------------------------------------------------- Buildings and resources
+export const isTree = (o: WorldObj | undefined): o is WorldObj => !!o && isTreeType(o.type)
+
+/** "Tall tree · 90 Wood", "Farm · Renewable food". */
+export function resourceLabel(o: WorldObj) {
+ const name = isTreeType(o.type) ? treeNames[o.tier] : names[o.type]
+ return `${name} · ${o.type === T.FARM ? 'Renewable food' : `${o.left} ${item[o.type]}`}`
+}
+
+// Trees get one of three stable heights from their position.
+function treeTier(i: number) {
+ const n = Math.imul(i + 1, 0x9e3779b1)
+ return ((n ^ (n >>> 16)) >>> 0) % 3
+}
+
+/** Puts an object on the map. Also used to restore walls when a gate conversion is rejected. */
+export function placeObj(o: WorldObj) {
+ objs.set(o.id, o)
+ if (building(o.type)) buildings.set(o.id, o)
+ for (let dy = 0; dy < o.h; dy++) for (let dx = 0; dx < o.w; dx++) occ[idx(o.x + dx, o.y + dy)] = o.id
+ game.mapVersion++
+}
+
+export function addObj(t: number, x: number, y: number, axis: Axis = 0, team: Team = 0, site?: WorldObj['site']): WorldObj {
+ const [w, h] = footprint(t, axis)
+ const tier = treeTier(idx(x, y)), maxLeft = resourceCapacity(t, tier)
+ const maxHp = building(t) ? Math.round(buildingMaxHp(t) * ageHpMult(team)) : 100
+ const gx = x + (w - 1) / 2, gy = y + (h - 1) / 2
+ const o: WorldObj = {
+  id: nextObjId++, type: t, team, x, y, w, h, axis, cx: gxToPx(gx, gy), cy: gyToPy(gx, gy),
+  tier, left: maxLeft, maxLeft,
+  hp: site ? Math.max(10, Math.round(maxHp * 0.15)) : maxHp, maxHp,
+  flash: 0, fireCd: 0, site, queue: [], trainProg: 0, autoQueue: [], autoIdx: 0
+ }
+ placeObj(o)
+ if (t === T.TOWN_CENTER) tcByTeam[team] = o.id
+ return o
+}
+
+export function removeObj(o: WorldObj) {
+ if (!objs.delete(o.id)) return
+ buildings.delete(o.id)
+ for (let dy = 0; dy < o.h; dy++) for (let dx = 0; dx < o.w; dx++) {
+  const i = idx(o.x + dx, o.y + dy)
+  if (occ[i] === o.id) occ[i] = -1
+ }
+ if (tcByTeam[o.team] === o.id) tcByTeam[o.team] = -1
+ game.mapVersion++
+ emit.objRemoved(o)
+}
+
+// ---------------------------------------------------------------- Units
+export function spawnUnit(kind: UnitKind, team: Team, i: number, jitter = true): Unit {
+ const hp = Math.round(UNIT_SPECS[kind].hp * (kind === 'villager' ? 1 : ageHpMult(team)))
+ const id = nextUnitId++
+ const x = px(i) + (jitter ? 4 * Math.cos(id * 2.4) : 0), y = py(i) + (jitter ? 2.5 * Math.sin(id * 2.4) : 0)
+ const u: Unit = {
+  id, team, kind, i, x, y, shown: { x, y, bob: 0 },
+  dx: 0, dy: 0, route: [],
+  goalObj: -1, goalAnchor: -1, attackUnit: -1, attackObj: -1, repairObj: -1,
+  time: 0, atkCd: 0, cargo: '', amount: 0,
+  hp, maxHp: hp, flash: 0, frame: 0
+ }
+ units.push(u); unitById.set(id, u)
+ return u
+}
+
+export function removeUnit(u: Unit) {
+ units.splice(units.indexOf(u), 1)
+ unitById.delete(u.id)
+ emit.unitDied(u)
+}
+
+/** Replaces a unit's target. Anything not given is cleared; `goalAnchor` is left for the caller. */
+export function setOrder(u: Unit, order: { goalObj?: number; attackUnit?: number; attackObj?: number; repairObj?: number } = {}) {
+ u.goalObj = order.goalObj ?? -1
+ u.attackUnit = order.attackUnit ?? -1
+ u.attackObj = order.attackObj ?? -1
+ u.repairObj = order.repairObj ?? -1
+}
+
+export type VillagerTask = Resource | 'build' | 'idle' | 'other'
+export function villagerTask(u: Unit): VillagerTask {
+ if (u.cargo) return u.cargo
+ if (u.repairObj >= 0 && objs.has(u.repairObj)) return 'build'
+ const o = objs.get(u.goalObj)
+ if (o?.site) return 'build'
+ const resource = o && item[o.type]
+ if (resource) return resource
+ if (u.goalAnchor >= 0) return 'Wood'
+ return u.attackUnit >= 0 || u.attackObj >= 0 || u.route.length ? 'other' : 'idle'
+}
+
+// ---------------------------------------------------------------- Starting over
+export function loadObjects(l: MapLayout) {
+ objs.clear(); buildings.clear(); occ.fill(-1); tcByTeam.fill(-1); nextObjId = 1
+ game.terrain = Uint8Array.from(l.terrain)
+ game.mapVersion++
+ for (const o of l.objs) addObj(o.t, o.x, o.y, o.a ?? 0, o.m ?? 0)
+}
+
+export function clearMatch() {
+ game.over = ''; game.built = false
+ units.length = 0; unitById.clear(); nextUnitId = 1
+ projectiles.length = 0; healSprings.length = 0; meteors.length = 0
+ teamAge.fill(1)
+ for (const cd of gpCooldown) cd.heal = cd.meteor = 0
+ for (const st of stocks) st.Food = st.Wood = st.Stone = st.Gold = 0
+}

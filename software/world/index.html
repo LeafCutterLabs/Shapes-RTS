@@ -19,6 +19,11 @@ button,select,label,input{pointer-events:auto;cursor:pointer;background:#fff2cf;
 @keyframes flagPulse{0%,100%{box-shadow:0 0 0 0 #ffcf4d88,0 2px 10px #00000044}50%{box-shadow:0 0 0 5px #ffcf4d00,0 2px 12px #00000055}}
 @media(max-width:760px){body{font-size:13px}button,select,label,input,.panel{padding:8px}strong{font-size:16px}#fps{display:none}header,footer{left:6px;right:6px}header{top:6px}footer{bottom:6px}#stats{padding:4px 6px;gap:4px}.hud-chip{padding:3px 6px;font-size:12px}}
 
+#minimap{inset:auto 12px 12px auto;width:220px;height:110px;cursor:pointer;filter:drop-shadow(0 3px 8px #0a1d2488)}
+footer{right:244px;align-items:flex-end}
+#hint{max-width:max(240px,calc(100% - 330px))}
+@media(max-width:760px){#minimap{width:132px;height:66px;right:6px;bottom:6px}footer{right:6px}#hint{flex:0 0 calc(100% - 140px);max-width:none}#play,#editbar{flex-basis:calc(100% - 140px);max-width:calc(100% - 140px)}}
+
 details{position:relative;pointer-events:auto}
 summary{cursor:pointer;list-style:none}
 #legend{position:absolute;right:0;top:52px;width:240px;max-height:65vh;overflow:auto}#legend div{display:flex;align-items:center;gap:10px;margin:2px 0}#legend img{width:34px;height:38px;object-fit:contain}
@@ -138,6 +143,8 @@ summary{cursor:pointer;list-style:none}
   <div id=editbar hidden><select id=brush aria-label="Map brush"></select><button id=undo>Undo</button><button id=save>Save map</button><button id=exportMap>Export</button><label>Import<input type=file hidden id=upload accept=".json"></label><button id=reset>Original</button></div>
 </footer>
 
+<canvas id=minimap role=img aria-label="Minimap. Tap to look somewhere else."></canvas>
+
 <div id=lobby hidden>
   <div class=box>
     <h2>LAN Multiplayer Lobby</h2>
@@ -148,6 +155,10 @@ summary{cursor:pointer;list-style:none}
       <select id=mpMode aria-label="Game mode">
         <option value=ffa>Free-for-All (PvP)</option>
         <option value=coop>Co-op vs AI</option>
+      </select>
+      <select id=mpLevel aria-label="Computer difficulty">
+        <option value=easy>Easy AI</option>
+        <option value=normal selected>Normal AI</option>
       </select>
       <select id=mpMap aria-label="Map">
         <option value=twin_shores>Twin Shores (2–4P)</option>
@@ -177,6 +188,10 @@ summary{cursor:pointer;list-style:none}
       <button class=count-btn data-n=5>5</button>
     </div>
     <div class=l-row>
+      <select id=soloLevel aria-label="Difficulty">
+        <option value=easy>Easy AI</option>
+        <option value=normal selected>Normal AI</option>
+      </select>
       <select id=soloMap aria-label="Solo map">
         <option value=six_shores>Six Shores (0–5 AI)</option>
         <option value=olive_bay>Olive Bay (Classic · 0–1 AI)</option>

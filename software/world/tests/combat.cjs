@@ -1,5 +1,5 @@
 const { chromium } = require('playwright-core'), assert = require('node:assert/strict')
-const SCRATCH = 'C:/Users/sdaddy/.t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/1c8d4a59-815f-4d0d-806b-6f659a37dc9c/scratch'
+const SCRATCH = require('node:os').tmpdir()
 
 ;(async () => {
  const browser = await chromium.launch({ channel: 'chrome' })

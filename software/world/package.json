@@ -1,12 +1,12 @@
 {
   "name": "world",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Shapes RTS: a browser real-time strategy game for families",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "build": "tsc --noEmit && esbuild main.ts --bundle --outfile=world.js",
-    "start": "node serve.cjs"
+    "build": "tsc --noEmit && esbuild src/main.ts --bundle --outfile=world.js",
+    "start": "node serve.cjs",
+    "test": "npm run build && node tests/run.cjs",
+    "golden": "node tests/golden.cjs"
   },
   "keywords": [],
   "author": "",

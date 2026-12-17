@@ -30,3 +30,10 @@ npm start
 ```
 
 Then open `http://localhost:8788` (and share your LAN IP shown in the **Multiplayer** lobby).
+
+Checks (Google Chrome required):
+
+```bash
+npm test         # all browser test suites
+npm run golden   # proves a refactor left gameplay and pixels unchanged
+```

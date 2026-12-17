@@ -1,76 +1,64 @@
-﻿// World axes project onto the exact 2:1 diamond of the 72x72 half-house grid.
-// 1 grid cell = 17 world units along X and Y -> 34px wide x 17px tall diamond.
-export const CELL = 17
+// Draws every building, unit and resource as cached isometric block art.
+import { T } from './config'
+import type { UnitKind } from './config'
+import { CELL } from './grid'
+
 type Point = [number, number, number]
-export type UnitKind = 'villager' | 'infantry' | 'ranged' | 'cavalry' | 'myth'
+type Draw = (c: CanvasRenderingContext2D, ghost: boolean) => void
 
-export interface Sprite {
- image: HTMLCanvasElement
- shell: HTMLCanvasElement
- mask: Uint8ClampedArray
- w: number
- h: number
- ox: number
- oy: number
- topY: number
- botY: number
-}
+const SCALE = 2 // sprites are drawn at 2x so they stay sharp when zoomed in
 
-// Building tile IDs: 4=TC, 5=House, 6=Farm, 11=LumberCamp, 12=Gatehouse, 13=Wall, 14=Barracks, 15=WatchTower
-export const building = (t: number) => [4, 5, 6, 11, 12, 13, 14, 15].includes(t)
+/**
+ * Anchored at (ox, oy). Only the solid image is drawn up front. The wireframe shell (damage and construction)
+ * and the pixel mask (clicking) are made on first use, because most sprites never need them and
+ * reading pixels back from the graphics card stalls the game.
+ */
+export class Sprite {
+ readonly image: HTMLCanvasElement
+ private shellCanvas?: HTMLCanvasElement
+ private alpha?: Uint8ClampedArray
+ private bounds?: [number, number]
 
-export function footprint(t: number, axis: 0 | 1 = 0): [number, number] {
- if (t === 4) return [5, 5]                  // Town Center (2.5x House)
- if (t === 5) return [2, 2]                  // House (1x reference)
- if (t === 6) return [3, 3]                  // Farm (1.5x House)
- if (t === 11) return [2, 2]                 // Lumber Camp (1x House)
- if (t === 12) return axis ? [1, 5] : [5, 1] // Gatehouse (2.5x0.5 House, Wall conversion)
- if (t === 13) return [1, 1]                 // Snapping Wall segment
- if (t === 14) return [4, 4]                 // Barracks (2x House, Retold 8x8)
- if (t === 15) return [2, 2]                 // Watch Tower (defensive turret)
- if (t === 9) return [2, 2]                  // Stone deposit
- if (t === 10) return [2, 3]                 // Gold deposit (Retold 4x6)
- return [1, 1]                               // Trees & terrain
-}
+ constructor(readonly w: number, readonly h: number, readonly ox: number, readonly oy: number, private readonly draw: Draw) {
+  this.image = this.render(false).canvas
+ }
 
-function measureVerticalBounds(mask: Uint8ClampedArray, pxW: number, pxH: number, scale: number): [number, number] {
- let minRow = pxH, maxRow = 0
- for (let r = 0; r < pxH; r++) {
-  const rowOff = r * pxW * 4
-  for (let c = 0; c < pxW; c++) {
-   if (mask[rowOff + c * 4 + 3] > 24) {
-    if (r < minRow) minRow = r
-    if (r > maxRow) maxRow = r
-    break
-   }
+ private render(ghost: boolean, forReading = false) {
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.ceil(this.w * SCALE); canvas.height = Math.ceil(this.h * SCALE)
+  const c = canvas.getContext('2d', { willReadFrequently: forReading })!
+  c.scale(SCALE, SCALE); c.translate(this.ox, this.oy)
+  c.lineJoin = 'round'; c.lineCap = 'round'
+  this.draw(c, ghost)
+  return c
+ }
+
+ /** Translucent wireframe of the full shape. */
+ get shell() { return this.shellCanvas ??= this.render(true).canvas }
+
+ private get mask() {
+  return this.alpha ??= this.render(false, true).getImageData(0, 0, this.image.width, this.image.height).data
+ }
+
+ /** Is this point, measured from the sprite's top-left corner, on the artwork? */
+ hit(x: number, y: number) {
+  const u = Math.floor(x * SCALE), v = Math.floor(y * SCALE), { width, height } = this.image
+  return u >= 0 && u < width && v >= 0 && v < height && this.mask[(v * width + u) * 4 + 3] > 32
+ }
+
+ /** First and last rows with any artwork: the range the health fill moves through. */
+ get fillRange(): [number, number] {
+  if (this.bounds) return this.bounds
+  const { width, height } = this.image, mask = this.mask
+  const filled = (row: number) => {
+   for (let c = 0; c < width; c++) if (mask[(row * width + c) * 4 + 3] > 24) return true
+   return false
   }
+  let top = 0, bottom = height - 1
+  while (top < height && !filled(top)) top++
+  while (bottom > top && !filled(bottom)) bottom--
+  return this.bounds = top < height ? [top / SCALE, (bottom + 1) / SCALE] : [0, height / SCALE]
  }
- if (minRow > maxRow) return [0, pxH / scale]
- return [minRow / scale, (maxRow + 1) / scale]
-}
-
-function makeSprite(
- w: number, h: number, ox: number, oy: number,
- draw: (c: CanvasRenderingContext2D, ghost: boolean) => void
-): Sprite {
- const scale = 2
- const renderPass = (ghost: boolean) => {
-  const cvs = document.createElement('canvas')
-  cvs.width = Math.ceil(w * scale)
-  cvs.height = Math.ceil(h * scale)
-  const c = cvs.getContext('2d')!
-  c.scale(scale, scale)
-  c.translate(ox, oy)
-  c.lineJoin = 'round'
-  c.lineCap = 'round'
-  draw(c, ghost)
-  return { cvs, c }
- }
- const solid = renderPass(false)
- const ghost = renderPass(true)
- const mask = solid.c.getImageData(0, 0, solid.cvs.width, solid.cvs.height).data
- const [topY, botY] = measureVerticalBounds(mask, solid.cvs.width, solid.cvs.height, scale)
- return { image: solid.cvs, shell: ghost.cvs, mask, w, h, ox, oy, topY, botY }
 }
 
 function isoHelpers(c: CanvasRenderingContext2D, hue: number, ghost: boolean, swap = false) {
@@ -121,11 +109,11 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
  if (saved) return saved
 
  let sp: Sprite
- if (t === 4) {
+ if (t === T.TOWN_CENTER) {
   // Town Center: 5x5 cells = 85x85 world units; grows taller each Age (variant 0=Age I, 1=Age II, 2=Age III)
   const ageTier = Math.max(0, Math.min(2, variant))
   const lift = ageTier * 15
-  sp = makeSprite(190, 206, 95, 154, (c, ghost) => {
+  sp = new Sprite(190, 206, 95, 154, (c, ghost) => {
    const { face, box, slab } = isoHelpers(c, hue, ghost)
    slab(78, 0, 7)
    slab(50, 7, 8)
@@ -160,9 +148,9 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    const fTop = poleZ + 27.5 + lift * 0.15
    face(66, [1, 0, fTop], [13, 0, fTop + 4], [27, 0, fTop + 5], [27, 0, fTop - 8], [13, 0, fTop - 9], [1, 0, fTop - 13])
   })
- } else if (t === 15) {
+ } else if (t === T.TOWER) {
   // Watch Tower: 2x2 cells = 34x34 world units, tall fortified turret with corner merlons
-  sp = makeSprite(86, 110, 43, 82, (c, ghost) => {
+  sp = new Sprite(86, 110, 43, 82, (c, ghost) => {
    const { box, slab } = isoHelpers(c, hue, ghost)
    slab(28, 0, 6)
    slab(19, 6, 30)
@@ -171,9 +159,9 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
     box(mx, my, 41, 5, 5, 4.5)
    }
   })
- } else if (t === 5) {
+ } else if (t === T.HOUSE) {
   // House: 2x2 cells = 34x34 world units
-  sp = makeSprite(84, 72, 42, 46, (c, ghost) => {
+  sp = new Sprite(84, 72, 42, 46, (c, ghost) => {
    const { face } = isoHelpers(c, hue, ghost)
    const s = 14.5, eave = 14, ridge = 23
    face(59, [-s, -s, eave], [0, -s, ridge], [0, s, ridge], [-s, s, eave])
@@ -181,24 +169,24 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    face(53, [s, -s, 0], [s, s, 0], [s, s, eave], [s, -s, eave])
    face(69, [0, -s, ridge], [0, s, ridge], [s, s, eave], [s, -s, eave])
   })
- } else if (t === 6) {
+ } else if (t === T.FARM) {
   // Farm: 3x3 cells = 51x51 world units
-  sp = makeSprite(118, 86, 59, 52, (c, ghost) => {
+  sp = new Sprite(118, 86, 59, 52, (c, ghost) => {
    const { box, slab } = isoHelpers(c, hue, ghost)
    slab(46, 0, 4)
    for (let j = 0; j < 5; j++) box(-19, -19 + j * 8, 4, 38, 3.6, 1.8)
    box(-19, -19, 5.8, 16, 16, 15)
   })
- } else if (t === 11) {
+ } else if (t === T.LUMBER_CAMP) {
   // Lumber Camp: 2x2 cells = 34x34 world units
-  sp = makeSprite(86, 74, 43, 47, (c, ghost) => {
+  sp = new Sprite(86, 74, 43, 47, (c, ghost) => {
    const { box } = isoHelpers(c, hue, ghost)
    box(-15, -12, 0, 22, 24, 19)
    box(7, -4, 0, 9, 13, 9)
   })
- } else if (t === 14) {
+ } else if (t === T.BARRACKS) {
   // Barracks: 4x4 cells = 68x68 world units (Retold 8x8 military academy courtyard + battlements)
-  sp = makeSprite(156, 124, 78, 82, (c, ghost) => {
+  sp = new Sprite(156, 124, 78, 82, (c, ghost) => {
    const { face, box, slab } = isoHelpers(c, hue, ghost)
    slab(62, 0, 5)
    // L-shaped fortified garrison wings along back (-X and -Y) leaving an open front training yard
@@ -214,10 +202,10 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    // Low training rack block in front courtyard
    box(6, 6, 5, 14, 14, 7)
   })
- } else if (t === 12) {
+ } else if (t === T.GATE) {
   // Gatehouse: 5x1 along X (variant=0) or 1x5 along Y (variant=1)
   const swap = variant === 1
-  sp = makeSprite(124, 108, 62, 68, (c, ghost) => {
+  sp = new Sprite(124, 108, 62, 68, (c, ghost) => {
    const { face, box } = isoHelpers(c, hue, ghost, swap)
    const hSpan = 42.5, tw = 15, td = 12, th = 31
    box(-hSpan, -td / 2, 0, tw, td, th)
@@ -234,7 +222,7 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
   // Auto-snapping Wall (t=13): 1x1 cell = 17x17 world units
   const m = variant & 15
   const nx = (m & 1) !== 0, px = (m & 2) !== 0, ny = (m & 4) !== 0, py = (m & 8) !== 0
-  sp = makeSprite(50, 56, 25, 38, (c, ghost) => {
+  sp = new Sprite(50, 56, 25, 38, (c, ghost) => {
    const { box } = isoHelpers(c, hue, ghost)
    const half = CELL / 2
    const wt = 6.2, wh = 18, capH = 2.6
@@ -282,19 +270,19 @@ export function gateParts(hue: number, axis: 0 | 1) {
  if (saved) return saved
  const swap = axis === 1
  const hSpan = 42.5, tw = 15, td = 12, th = 31
- const back = makeSprite(124, 108, 62, 68, (c, ghost) => {
+ const back = new Sprite(124, 108, 62, 68, (c, ghost) => {
   const { box } = isoHelpers(c, hue, ghost, swap)
   box(-hSpan, -td / 2, 0, tw, td, th)
   box(-hSpan - 1, -td / 2 - 1, th, tw + 2, td + 2, 3.5)
   box(-hSpan + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
  })
- const arch = makeSprite(124, 108, 62, 68, (c, ghost) => {
+ const arch = new Sprite(124, 108, 62, 68, (c, ghost) => {
   const { face, box } = isoHelpers(c, hue, ghost, swap)
   box(-27.5, -4.2, 16, 55, 8.4, 8)
   box(-27.5, -5.2, 24, 55, 10.4, 3)
   face(24, [-26, 4.2, 16], [26, 4.2, 16], [26, 4.2, 18.5], [-26, 4.2, 18.5])
  })
- const front = makeSprite(124, 108, 62, 68, (c, ghost) => {
+ const front = new Sprite(124, 108, 62, 68, (c, ghost) => {
   const { box } = isoHelpers(c, hue, ghost, swap)
   box(hSpan - tw, -td / 2, 0, tw, td, th)
   box(hSpan - tw - 1, -td / 2 - 1, th, tw + 2, td + 2, 3.5)
@@ -321,7 +309,7 @@ export function resourcePrism(a: number, b: number, h: number, color: string): S
  const ox = halfW + pad
  const oy = halfD + rq + pad
 
- const sp = makeSprite(w, ch, ox, oy, (c, ghost) => {
+ const sp = new Sprite(w, ch, ox, oy, (c, ghost) => {
   if (ghost) return
   const ha = a / 2, hb = b / 2
   const proj = (x: number, y: number, z: number): [number, number] => [x - y, (x + y) / 2 - z]
@@ -457,12 +445,12 @@ export function unitSprite(kind: UnitKind, hue: number): Sprite {
  if (kind === 'villager') {
   // Smooth team-colored cylinder
   const r = 5.4, h = 18, ry = r * 0.5, pad = 4
-  sp = makeSprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
+  sp = new Sprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
    drawCylinder(c, hue, ghost, 0, r, h)
   })
  } else if (kind === 'infantry') {
   // Hoplite: sturdy square pillar + raised crest cap + diagonal spear + monochrome team shield
-  sp = makeSprite(38, 46, 17, 37, (c, ghost) => {
+  sp = new Sprite(38, 46, 17, 37, (c, ghost) => {
    const { box } = isoHelpers(c, hue, ghost)
    box(-5.2, -5.2, 0, 10.4, 10.4, 19)
    box(-3.6, -3.6, 19, 7.2, 7.2, 3.6)
@@ -471,14 +459,14 @@ export function unitSprite(kind: UnitKind, hue: number): Sprite {
  } else if (kind === 'ranged') {
   // Toxotes: smooth cylinder body + smaller centered cylinder head + wooden bow & nocked arrow
   const r = 5.2, h = 18, rHead = 3.5, hHead = 4.4
-  sp = makeSprite(38, 36, 14, 29, (c, ghost) => {
+  sp = new Sprite(38, 36, 14, 29, (c, ghost) => {
    drawCylinder(c, hue, ghost, 0, r, h)
    drawCylinder(c, hue, ghost, -h, rHead, hHead)
    drawUnitWeapon(c, 'ranged', hue, ghost)
   })
  } else if (kind === 'cavalry') {
   // Hippeus (Cavalry): elongated block body + centered upper rider block + angled lance
-  sp = makeSprite(46, 40, 19, 30, (c, ghost) => {
+  sp = new Sprite(46, 40, 19, 30, (c, ghost) => {
    const { box } = isoHelpers(c, hue, ghost)
    box(-8, -4.5, 0, 16, 9, 12.5)
    box(-4.3, -3.8, 12.5, 8.6, 7.6, 7.5)
@@ -486,7 +474,7 @@ export function unitSprite(kind: UnitKind, hue: number): Sprite {
   })
  } else {
   // Colossus (Heroic Age Myth Unit): towering golden-trimmed geometric titan with war-hammer!
-  sp = makeSprite(54, 64, 26, 52, (c, ghost) => {
+  sp = new Sprite(54, 64, 26, 52, (c, ghost) => {
    const team = isoHelpers(c, hue, ghost)
    const gold = isoHelpers(c, 44, ghost)
    // Heavy base torso & legs
@@ -519,9 +507,6 @@ export function unitSprite(kind: UnitKind, hue: number): Sprite {
  return sp
 }
 
-// Backwards-compatible alias for villager cylinder
-export const villagerCylinder = (hue: number) => unitSprite('villager', hue)
-
 // Draw any unit or building using the Fuel-Gauge visual language:
 // Full translucent wireframe shell + team-colored fill rising from bottom to `frac` (0..1).
 export function drawFuelSprite(
@@ -542,7 +527,7 @@ export function drawFuelSprite(
  // 1. Always show the full ghost/wireframe shell so the 100% size and hitbox stay readable
  ctx.drawImage(sp.shell, dx, dy, sp.w, sp.h)
  // 2. Clip and draw the solid filled portion from bottom up to the fuel level
- const cutY = sp.botY - (sp.botY - sp.topY) * clamped
+ const [top, bottom] = sp.fillRange, cutY = bottom - (bottom - top) * clamped
  ctx.save()
  ctx.beginPath()
  ctx.rect(dx, dy + cutY, sp.w, sp.h - cutY)

@@ -38,6 +38,7 @@ function getRoom(roomId) {
    state: 'lobby', // 'lobby' | 'playing'
    mode: 'ffa',    // 'ffa' | 'coop'
    mapName: 'twin_shores', // 'twin_shores' | 'olive_bay' | 'custom'
+   aiLevel: 'normal', // 'easy' | 'normal'
    hostPid: null,
    seats: [
     { team: 0, kind: 'empty', pid: null, name: '' },
@@ -62,6 +63,7 @@ function lobbySnapshot(r) {
   state: r.state,
   mode: r.mode,
   mapName: r.mapName,
+  aiLevel: r.aiLevel,
   hostPid: r.hostPid,
   seats: r.seats.map(s => ({ ...s })),
   lanUrls: getLanIps().map(ip => `http://${ip}:${PORT}`)
@@ -222,6 +224,8 @@ const server = http.createServer(async (req, res) => {
      r.mode = body.mode
     } else if (body.action === 'map' && ['twin_shores', 'olive_bay', 'custom'].includes(body.mapName)) {
      r.mapName = body.mapName
+    } else if (body.action === 'level' && ['easy', 'normal'].includes(body.aiLevel)) {
+     r.aiLevel = body.aiLevel
     } else if (body.action === 'resetLobby') {
      stopMatchLoop(r)
      broadcast(r, { type: 'lobby', lobby: lobbySnapshot(r) })
@@ -260,6 +264,7 @@ const server = http.createServer(async (req, res) => {
     seed: Math.floor(Math.random() * 2147483646) + 1,
     mode: r.mode,
     mapName: r.mapName,
+    aiLevel: r.aiLevel,
     customLayout: r.mapName === 'custom' ? body.customLayout || null : null,
     turnMs: TURN_MS,
     seats: seatsCopy
