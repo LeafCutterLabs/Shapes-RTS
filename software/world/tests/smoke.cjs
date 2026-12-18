@@ -26,13 +26,13 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
    }
   })
   await p.mouse.move(box.x1, box.y1); await p.mouse.down(); await p.mouse.move(box.x2, box.y2, { steps: 8 }); await p.mouse.up()
-  assert.match(await p.innerText('#hint'), /10 selected/)
+  assert.match(await p.innerText('#hint'), /5 selected/)
 
   const cdp = await p.context().newCDPSession(p)
   for (const [type, touchPoints] of [['touchStart', [{ x: w0.sx, y: w0.sy }]], ['touchMove', [{ x: box.x2 - 5, y: box.y2 - 5 }]], ['touchEnd', []]]) {
    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
   }
-  assert.match(await p.innerText('#hint'), /^[2-9]|10 selected/)
+  assert.match(await p.innerText('#hint'), /^[2-5] selected/)
 
   await p.mouse.move(800, 220); await p.mouse.down({ button: 'right' }); await p.mouse.move(900, 220, { steps: 5 }); await p.mouse.up({ button: 'right' })
   await p.click('#home')

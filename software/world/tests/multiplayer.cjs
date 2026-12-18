@@ -65,8 +65,8 @@ const SCRATCH = require('node:os').tmpdir()
 
   // Wait for BOTH players to harvest & deliver Gold over real 80ms LAN turns!
   await Promise.all([
-   p1.waitForFunction(() => window.__oliveBay.stats.Gold >= 20, null, { timeout: 25000 }),
-   p2.waitForFunction(() => window.__oliveBay.stats.Gold >= 20, null, { timeout: 25000 })
+   p1.waitForFunction(() => window.__oliveBay.stats.Gold >= 20, null, { timeout: 75000 }),
+   p2.waitForFunction(() => window.__oliveBay.stats.Gold >= 20, null, { timeout: 75000 })
   ])
 
   await p1.screenshot({ path: SCRATCH + '/bay_mp_blue.png' })
@@ -88,8 +88,8 @@ const SCRATCH = require('node:os').tmpdir()
    redGoldLeft: window.__oliveBay.objects.find(o => o.type === 10 && o.x === 44 && o.y === 10)?.left
   }))
   console.log('3. Lockstep sync check:', { p1: snap1, p2: snap2 })
-  assert.equal(snap1.units, 20, '20 total villagers (10 Blue + 10 Red)')
-  assert.equal(snap2.units, 20, '20 total villagers on P2 too')
+  assert.equal(snap1.units, 10, '10 total villagers (5 Blue + 5 Red)')
+  assert.equal(snap2.units, 10, '10 total villagers on P2 too')
   assert(snap1.blueGoldLeft < 450 && snap1.redGoldLeft < 450, 'P1 sees BOTH Blue and Red harvesting live!')
   assert(snap2.blueGoldLeft < 450 && snap2.redGoldLeft < 450, 'P2 sees BOTH Blue and Red harvesting live!')
   assert(Math.abs(snap1.blueGoldLeft - snap2.blueGoldLeft) <= 20, 'Blue gold synced across both browsers')

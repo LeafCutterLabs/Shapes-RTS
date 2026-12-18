@@ -1,11 +1,10 @@
 // Starts and ends matches: the classic map, solo skirmishes and LAN games.
-import { aiSpec, AI_STYLE_ORDER, AI_STYLES, TEAM_NAME, TEAMS } from './config'
+import { aiSpec, AI_STYLE_ORDER, AI_STYLES, STARTING_VILLAGERS, TEAM_NAME, TEAMS } from './config'
 import type { AiLevel, AiStyle, Team } from './config'
-import { assignVillager, noCounts, resetAI } from './ai'
+import { resetAI } from './ai'
 import { clearEffects } from './effects'
-import { idx, valid } from './grid'
 import { syncHud, updateTeamBadge } from './hud'
-import { cloneLayout, isMine, oliveBayLayout, savedLayout, sixShoresLayout, spawn, twinShoresLayout } from './maps'
+import { cloneLayout, isMine, oliveBayLayout, savedLayout, sixShoresLayout, startCells, twinShoresLayout } from './maps'
 import type { MapLayout } from './maps'
 import { closeMenus } from './menus'
 import { clearAlerts } from './minimap'
@@ -38,42 +37,24 @@ export let soloConfig: SoloConfig = {
  enemyCount: 2, mapName: 'six_shores', diplomacy: 'ffa', styles: ['rusher', 'turtle', 'archer', 'boomer', 'balanced']
 }
 
-const STARTING_VILLAGERS = 10
+const FIRST_RAID = 220   // seconds, for the classic map and LAN on Normal
 const emptySeat = (team: Team): SeatInfo => ({ team, kind: 'empty', pid: null, name: '', allyGroup: team })
 const localPlayer: SeatInfo = { team: 0, kind: 'human', pid: 'local', name: 'Blue', allyGroup: 0 }
 
 // ---------------------------------------------------------------- Starting units
-function spawnForces({ team, kind, aiStyle = 'balanced', aiLevel }: SeatInfo, classic: boolean) {
+/** The same for everyone: villagers in front of the Town Center, or around it where the map is in the way. */
+function spawnVillagers({ team, kind }: SeatInfo) {
  const tc = townCenter(team)
  if (!tc || kind === 'empty') return
- const spec = aiSpec(aiStyle, aiLevel), counts = noCounts()
- if (classic && team === 0) { for (const i of spawn) spawnUnit('villager', 0, i); return }
- if (classic && team === 1 && aiStyle === 'balanced') {
-  // Red's outpost on Olive Bay: six workers and, except on Easy, a small garrison.
-  if (aiLevel !== 'easy') for (const [k, x, y] of [['infantry', 55, 19], ['infantry', 57, 19], ['ranged', 55, 17], ['ranged', 58, 18], ['cavalry', 53, 20]] as const) {
-   if (walkable(idx(x, y), 1)) spawnUnit(k, 1, idx(x, y), false)
-  }
-  for (const i of borderCells(tc, 1).slice(0, 6)) assignVillager(spawnUnit('villager', 1, i), spec, tc, counts)
-  return
- }
- // Fill outward from the Town Center.
- const ring = borderCells(tc, team)
- for (let r = 1; r <= 5 && ring.length < 28; r++) {
-  for (let dy = -r; dy <= tc.h + r; dy++) for (let dx = -r; dx <= tc.w + r; dx++) {
-   const x = tc.x + dx, y = tc.y + dy
-   if (valid(x, y) && walkable(idx(x, y), team) && !ring.includes(idx(x, y))) ring.push(idx(x, y))
-  }
- }
- for (const i of ring.slice(0, kind === 'ai' ? spec.startVillagers : STARTING_VILLAGERS)) {
-  const u = spawnUnit('villager', team, i)
-  if (kind === 'ai') assignVillager(u, spec, tc, counts)
- }
+ const cells = startCells(tc.x, tc.y).filter(i => walkable(i, team))
+ for (const i of borderCells(tc, team)) if (!cells.includes(i)) cells.push(i)
+ for (const i of cells.slice(0, STARTING_VILLAGERS)) spawnUnit('villager', team, i)
 }
 
 // ---------------------------------------------------------------- Starting a match
 interface Setup {
  mode: typeof game.mode; myTeam: Team; seats: SeatInfo[]; layout: MapLayout; seed: number
- classic: boolean; firstRaid: (team: Team) => number
+ firstRaid: (team: Team) => number
 }
 function begin(s: Setup) {
  game.mode = s.mode; game.myTeam = s.myTeam; game.seats = s.seats
@@ -82,7 +63,7 @@ function begin(s: Setup) {
  seedRng(s.seed)
  resetAI(s.firstRaid)
  loadObjects(s.layout)
- for (const seat of s.seats) spawnForces(seat, s.classic)
+ s.seats.forEach(spawnVillagers)
  for (const id of ['banner', 'lobby', 'soloModal']) $(id).hidden = true
  $('edit').hidden = s.mode === 'lan'
  updateTeamBadge(); syncHud(); paintTerrain(); home()
@@ -100,8 +81,8 @@ const easyFirstRaid = (s: SeatInfo) => aiSpec(s.aiStyle, 'easy').firstWave + (s.
 export function startClassic() {
  const aiLevel = soloConfig.level
  begin({
-  mode: 'classic', myTeam: 0, layout: myMap.layout, seed: 1337, classic: true,
-  firstRaid: team => aiLevel === 'easy' ? easyFirstRaid({ ...emptySeat(team), aiStyle: 'balanced' }) : 160,
+  mode: 'classic', myTeam: 0, layout: myMap.layout, seed: 1337,
+  firstRaid: team => aiLevel === 'easy' ? easyFirstRaid({ ...emptySeat(team), aiStyle: 'balanced' }) : FIRST_RAID,
   seats: TEAMS.map(t => t === 0 ? { ...localPlayer } : t === 1 ? { team: 1, kind: 'ai', pid: null, name: 'Red AI', allyGroup: 1, aiStyle: 'balanced', aiLevel } : emptySeat(t))
  })
  if (game.editing) hint('Tap tiles to paint. Play restarts gathering.')
@@ -127,13 +108,13 @@ export function startSolo(cfg: SoloConfig) {
  }
  setEditing(false)
  begin({
-  mode: 'solo', myTeam: 0, seats, layout, classic: mapName === 'olive_bay',
+  mode: 'solo', myTeam: 0, seats, layout,
   seed: 1337 + enemies * 97 + (allied ? 31 : 7),
   firstRaid: t => seats[t].kind !== 'ai' ? 9999 : cfg.level === 'easy' ? easyFirstRaid(seats[t]) : AI_STYLES[seats[t].aiStyle!].firstWave + (t - 1) * 4
  })
- if (!enemies) return hint('Peaceful Sandbox · No enemies — build, farm, and clear forests at your own pace.')
+ if (!enemies) return hint('Peaceful Sandbox · No enemies. Chop wood first, then build a farm for food.')
  const rivals = seats.filter(s => s.kind === 'ai').map(s => `${TEAM_NAME[s.team]} ${AI_STYLES[s.aiStyle!].name}`).join(', ')
- hint(`${cfg.level === 'easy' ? 'Easy ' : ''}Solo Skirmish (${allied ? 'All AI vs You' : 'FFA'}) · Rivals: ${rivals}`)
+ hint(`${cfg.level === 'easy' ? 'Easy ' : ''}Solo Skirmish (${allied ? 'All AI vs You' : 'FFA'}) · Rivals: ${rivals} · Chop wood first, then build a farm`)
 }
 
 export function startLan(match: MatchConfig, pid: string | null) {
@@ -144,12 +125,12 @@ export function startLan(match: MatchConfig, pid: string | null) {
  const myTeam = seats.find(s => s.pid === pid && pid)?.team ?? 0
  setEditing(false)
  begin({
-  mode: 'lan', myTeam, seats, seed: match.seed, classic: false,
-  firstRaid: t => match.aiLevel === 'easy' ? easyFirstRaid(seats[t]) : 160,
+  mode: 'lan', myTeam, seats, seed: match.seed,
+  firstRaid: t => match.aiLevel === 'easy' ? easyFirstRaid(seats[t]) : FIRST_RAID,
   layout: match.mapName === 'custom' && match.customLayout ? match.customLayout
    : match.mapName === 'olive_bay' ? oliveBayLayout() : twinShoresLayout(seats)
  })
- hint(`LAN Match started! You are ${TEAM_NAME[myTeam]} · ${match.mode === 'coop' ? 'Co-op vs AI' : 'Free-for-All'}`)
+ hint(`LAN Match started! You are ${TEAM_NAME[myTeam]} · ${match.mode === 'coop' ? 'Co-op vs AI' : 'Free-for-All'} · Chop wood first, then build a farm`)
 }
 
 // ---------------------------------------------------------------- Ending a match

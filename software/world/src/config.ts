@@ -13,6 +13,8 @@ export const TEAM_HUE = [214, 4, 42, 278, 174, 22]          // Blue, Red, Gold, 
 export const TEAM_NAME = ['Blue', 'Red', 'Gold', 'Purple', 'Teal', 'Orange']
 export const TEAM_CSS = ['#3482e6', '#e0483e', '#d99e1a', '#9c52e0', '#1da69a', '#e8702a']
 export const RESOURCES: Resource[] = ['Food', 'Wood', 'Stone', 'Gold']
+/** Every player, human or computer, begins with this many villagers, a Town Center and nothing else. */
+export const STARTING_VILLAGERS = 5
 export const MAX_POP = 60
 export const MAX_QUEUE = 8
 
@@ -122,7 +124,7 @@ export interface AiStyleSpec {
  id: AiStyle; name: string; desc: string
  firstWave: number; waveEvery: number; raidMax: number; maxArmy: number   // seconds, seconds, soldiers, soldiers
  minRaidSize: number; maxTowers: number; keepHome: number
- mix: UnitKind[]; startVillagers: number; targetVils: number
+ mix: UnitKind[]; targetVils: number
  ratios: Record<Resource, number>
  defendRadius: number; targetPref: 'tc' | 'economy' | 'army' | 'outskirts'
  think: number; maxAge: Age     // seconds between economy decisions
@@ -133,36 +135,36 @@ const NORMAL = { think: 1.5, maxAge: 3 as Age, raidWarning: 0 }
 export const AI_STYLES: Record<AiStyle, AiStyleSpec> = {
  balanced: {
   id: 'balanced', name: 'Standard', desc: 'Balanced economy, mixed army & steady attacks',
-  firstWave: 110, waveEvery: 65, raidMax: 8, maxArmy: 14, minRaidSize: 4, maxTowers: 1, keepHome: 0,
-  mix: ['infantry', 'ranged', 'cavalry'], startVillagers: 10, targetVils: 12,
+  firstWave: 170, waveEvery: 65, raidMax: 8, maxArmy: 14, minRaidSize: 4, maxTowers: 1, keepHome: 0,
+  mix: ['infantry', 'ranged', 'cavalry'], targetVils: 12,
   ratios: { Food: 0.40, Wood: 0.25, Stone: 0.10, Gold: 0.25 },
   defendRadius: 11, targetPref: 'tc', ...NORMAL
  },
  rusher: {
   id: 'rusher', name: 'Rusher', desc: 'Fast Food & Gold economy pumping early Cavalry raids',
-  firstWave: 55, waveEvery: 48, raidMax: 7, maxArmy: 14, minRaidSize: 3, maxTowers: 0, keepHome: 0,
-  mix: ['cavalry', 'cavalry', 'infantry', 'cavalry', 'ranged'], startVillagers: 10, targetVils: 10,
+  firstWave: 115, waveEvery: 48, raidMax: 7, maxArmy: 14, minRaidSize: 3, maxTowers: 0, keepHome: 0,
+  mix: ['cavalry', 'cavalry', 'infantry', 'cavalry', 'ranged'], targetVils: 10,
   ratios: { Food: 0.46, Wood: 0.10, Stone: 0.0, Gold: 0.44 },
   defendRadius: 7, targetPref: 'economy', ...NORMAL
  },
  turtle: {
-  id: 'turtle', name: 'Defender', desc: 'Mines Stone for walls & Watch Towers with archer defense',
-  firstWave: 175, waveEvery: 95, raidMax: 8, maxArmy: 15, minRaidSize: 4, maxTowers: 3, keepHome: 5,
-  mix: ['ranged', 'ranged', 'infantry', 'ranged'], startVillagers: 10, targetVils: 12,
+  id: 'turtle', name: 'Defender', desc: 'Mines Stone for Watch Towers with archer defense',
+  firstWave: 235, waveEvery: 95, raidMax: 8, maxArmy: 15, minRaidSize: 4, maxTowers: 3, keepHome: 5,
+  mix: ['ranged', 'ranged', 'infantry', 'ranged'], targetVils: 12,
   ratios: { Food: 0.28, Wood: 0.30, Stone: 0.22, Gold: 0.20 },
   defendRadius: 16, targetPref: 'tc', ...NORMAL
  },
  archer: {
   id: 'archer', name: 'Marksman', desc: 'Heavy Wood & Gold economy training Toxotes squads',
-  firstWave: 85, waveEvery: 58, raidMax: 8, maxArmy: 15, minRaidSize: 4, maxTowers: 1, keepHome: 0,
-  mix: ['ranged', 'ranged', 'ranged', 'infantry'], startVillagers: 10, targetVils: 12,
+  firstWave: 145, waveEvery: 58, raidMax: 8, maxArmy: 15, minRaidSize: 4, maxTowers: 1, keepHome: 0,
+  mix: ['ranged', 'ranged', 'ranged', 'infantry'], targetVils: 12,
   ratios: { Food: 0.24, Wood: 0.42, Stone: 0.04, Gold: 0.30 },
   defendRadius: 10, targetPref: 'army', ...NORMAL
  },
  boomer: {
   id: 'boomer', name: 'Conqueror', desc: 'Booms villagers early, ages up fast & trains Colossi',
-  firstWave: 155, waveEvery: 68, raidMax: 10, maxArmy: 18, minRaidSize: 5, maxTowers: 1, keepHome: 0,
-  mix: ['cavalry', 'infantry', 'ranged', 'cavalry', 'infantry'], startVillagers: 10, targetVils: 16,
+  firstWave: 215, waveEvery: 68, raidMax: 10, maxArmy: 18, minRaidSize: 5, maxTowers: 1, keepHome: 0,
+  mix: ['cavalry', 'infantry', 'ranged', 'cavalry', 'infantry'], targetVils: 16,
   ratios: { Food: 0.44, Wood: 0.20, Stone: 0.06, Gold: 0.30 },
   defendRadius: 12, targetPref: 'tc', ...NORMAL
  }
@@ -173,9 +175,9 @@ export type AiLevel = 'easy' | 'normal'
 export const EASY_DAMAGE = 0.3
 /** The same personalities for young and new players: a slower economy, a small army and late, small, announced raids. */
 const easy = (s: AiStyleSpec): AiStyleSpec => ({
- ...s, firstWave: 300 + s.firstWave, waveEvery: 150, raidMax: 3, minRaidSize: 2, maxArmy: 5,
+ ...s, firstWave: 240 + s.firstWave, waveEvery: 150, raidMax: 3, minRaidSize: 2, maxArmy: 5,
  maxTowers: Math.min(1, s.maxTowers), keepHome: Math.min(1, s.keepHome),
- startVillagers: 6, targetVils: 8, targetPref: 'outskirts', think: 4, maxAge: 2, raidWarning: 20
+ targetVils: 8, targetPref: 'outskirts', think: 4, maxAge: 2, raidWarning: 20
 })
 const EASY_STYLES = Object.fromEntries(AI_STYLE_ORDER.map(k => [k, easy(AI_STYLES[k])])) as Record<AiStyle, AiStyleSpec>
 export const aiSpec = (style: AiStyle = 'balanced', level: AiLevel = 'normal') => (level === 'easy' ? EASY_STYLES : AI_STYLES)[style]

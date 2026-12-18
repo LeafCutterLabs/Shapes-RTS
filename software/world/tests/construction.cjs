@@ -1,23 +1,28 @@
 const { chromium } = require('playwright-core'), assert = require('node:assert/strict')
+const { useVillage } = require('./village')
 ;(async () => {
  const browser = await chromium.launch({ channel: 'chrome' })
  try {
   const p = await browser.newPage({ viewport: { width: 1060, height: 660 }, hasTouch: true })
   const errors = []
   p.on('pageerror', e => errors.push(e.message))
+  await useVillage(p)
   await p.addInitScript(() => {
    let clock = 0
    window.requestAnimationFrame = cb => setTimeout(() => cb(clock += 90), 6)
   })
   await p.goto('http://127.0.0.1:8788/')
   await p.waitForSelector('#hint:text("Select villagers")')
+  // No enemies, so nobody raids the village while it is being built.
+  await p.click('#soloBtn'); await p.click('#soloCountBar button[data-n="0"]')
+  await p.selectOption('#soloMap', 'custom'); await p.click('#startSoloBtn')
   const hint = () => p.innerText('#hint')
   const tap = (x, y) => p.touchscreen.tap(x, y)
   const stock = k => p.evaluate(k => window.__oliveBay.stats[k], k)
-  const waitStock = (k, n) => p.waitForFunction(([k, n]) => window.__oliveBay.stats[k] >= n, [k, n], { timeout: 25000 })
+  const waitStock = (k, n) => p.waitForFunction(([k, n]) => window.__oliveBay.stats[k] >= n, [k, n], { timeout: 75000 })
 
-  // Initial pop 10/20
-  assert.deepEqual(await p.evaluate(() => window.__oliveBay.pop), { used: 10, cap: 20 })
+  // 5 villagers; the Town Center and two Houses hold 20
+  assert.deepEqual(await p.evaluate(() => window.__oliveBay.pop), { used: 5, cap: 20 })
 
   // Unaffordable check
   await p.tap('#all'); await p.tap('#build'); await p.tap('#plan5')
@@ -33,9 +38,10 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   await p.mouse.click(stone.sx, stone.sy - 6, { button: 'right' })
   await waitStock('Stone', 100)
 
-  const plaza = await p.evaluate(() => window.__oliveBay.cellToScreen(36, 41))
-  await p.mouse.click(plaza.x, plaza.y, { button: 'right' })
-  await p.waitForTimeout(800)
+  const town = await p.evaluate(() => window.__oliveBay.cellToScreen(36, 36))
+  // Unload at the Town Center, so no late delivery upsets the cost checks below.
+  await p.mouse.click(town.x, town.y, { button: 'right' })
+  await p.waitForFunction(() => window.__oliveBay.workers.every(w => !w.cargo), null, { timeout: 30000 })
 
   // Build House (2x2 -> raises pop cap 20 -> 25), Farm (3x3), Lumber Camp (2x2), Barracks (4x4)
   for (const [id, name, gx, gy, wood, stoneCost] of [
@@ -57,11 +63,11 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
    await tap(pt.x, pt.y)
    assert.equal(await stock('Wood'), w0 - wood)
    assert.equal(await stock('Stone'), s0 - stoneCost)
-   await p.waitForFunction(() => !window.__oliveBay.objects.some(o => o.site), null, { timeout: 22000 })
+   await p.waitForFunction(() => !window.__oliveBay.objects.some(o => o.site), null, { timeout: 66000 })
   }
 
   // House raised pop cap to 25!
-  assert.deepEqual(await p.evaluate(() => window.__oliveBay.pop), { used: 10, cap: 25 })
+  assert.deepEqual(await p.evaluate(() => window.__oliveBay.pop), { used: 5, cap: 25 })
 
   // Strict AoM Gatehouse check: CANNOT place on open grass!
   await p.tap('#build'); await p.tap('#plan12')
@@ -79,14 +85,14 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   const wEnd = await p.evaluate(() => window.__oliveBay.cellToScreen(48, 49))
   await p.mouse.move(wStart.x, wStart.y); await p.mouse.down()
   await p.mouse.move(wEnd.x, wEnd.y, { steps: 8 }); await p.mouse.up()
-  await p.waitForFunction(() => !window.__oliveBay.objects.some(o => o.site), null, { timeout: 20000 })
+  await p.waitForFunction(() => !window.__oliveBay.objects.some(o => o.site), null, { timeout: 60000 })
 
   await p.tap('#build'); await p.tap('#plan12')
   const midWall = await p.evaluate(() => window.__oliveBay.cellToScreen(45, 49))
   await tap(midWall.x, midWall.y)
   assert.match(await hint(), /convert 5 walls/)
   await tap(midWall.x, midWall.y)
-  await p.waitForFunction(() => !window.__oliveBay.objects.some(o => o.site), null, { timeout: 20000 })
+  await p.waitForFunction(() => !window.__oliveBay.objects.some(o => o.site), null, { timeout: 60000 })
   const convertedGate = await p.evaluate(() => window.__oliveBay.objects.find(o => o.type === 12 && o.x === 43 && o.y === 49))
   assert(convertedGate, 'Gatehouse should cleanly replace the 5 straight wall tiles')
 

@@ -29,7 +29,7 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
 
    // Sample vertical height while depleting until object disappears at 0
    const start = Date.now()
-   while (Date.now() - start < 55000) {
+   while (Date.now() - start < 130000) {
     const cur = await p.evaluate(id => window.__oliveBay.objects.find(o => o.id === id) || null, target.id)
     if (!cur) break
     assert.deepEqual(cur.renderBase, base, name + ' base should stay constant during vertical depletion')

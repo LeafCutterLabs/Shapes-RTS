@@ -15,8 +15,8 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   const tree = await p.evaluate(() => window.__oliveBay.objects.find(o => (o.type === 7 || o.type === 8) && o.x >= 18 && o.x <= 24 && o.y >= 32 && o.y <= 38))
   await p.mouse.click(tree.sx, tree.sy - 6, { button: 'right' })
   console.log(await p.innerText('#hint'))
-  assert.match(await p.innerText('#hint'), /10 logging/)
-  await p.waitForFunction(() => window.__oliveBay.stats.Wood >= 420, null, { timeout: 35000 })
+  assert.match(await p.innerText('#hint'), /5 logging/)
+  await p.waitForFunction(() => window.__oliveBay.stats.Wood >= 420, null, { timeout: 105000 })
   console.log(await p.innerText('#stats'))
   await p.screenshot({ path: process.env.TEMP + '/grove.png' })
 

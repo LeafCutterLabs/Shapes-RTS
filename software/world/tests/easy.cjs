@@ -29,9 +29,9 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   }
 
   const normal = await start('normal', 1), easy = await start('easy', 1)
-  assert.equal(normal.red, 10); assert.equal(easy.red, 6)
+  assert.equal(normal.red, 5); assert.equal(easy.red, 5)
   assert.equal(easy.seats[1].aiLevel, 'easy')
-  assert(easy.timers[1] > 300 && easy.timers[1] > normal.timers[1] * 3, 'Easy raids start much later')
+  assert(easy.timers[1] > 300 && easy.timers[1] > normal.timers[1] * 2, 'Easy raids start much later')
   assert.match(easy.badge, /Easy/); assert.doesNotMatch(normal.badge, /Easy/)
 
   // Blue does nothing at all. The first raid is announced, then comes, and the village is still there afterwards.

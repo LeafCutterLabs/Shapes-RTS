@@ -14,7 +14,7 @@ import {
 import type { Unit, WorldObj } from './state'
 
 type Counts = Record<Resource, number>
-export const noCounts = (): Counts => ({ Food: 0, Wood: 0, Stone: 0, Gold: 0 })
+const noCounts = (): Counts => ({ Food: 0, Wood: 0, Stone: 0, Gold: 0 })
 
 // Seconds until each team's next economy check, defense check and raid. `planned` is the team it has announced a raid on.
 interface Brain { economy: number; defense: number; raid: number; raids: number; trainNext: number; planned: number }
@@ -44,10 +44,18 @@ function findResource(team: Team, res: Resource, tc: WorldObj): WorldObj | null 
 }
 
 const GATHER_ORDER: Resource[] = ['Food', 'Wood', 'Gold', 'Stone']
-/** Sends a villager to whatever this AI style is shortest on. */
-export function assignVillager(u: Unit, spec: AiStyleSpec, tc: WorldObj, counts: Counts) {
+/** What to gather. Every village opens the same way (wood, a farm, stone for the Barracks), then follows its style. */
+function shares(spec: AiStyleSpec, team: Team, own: WorldObj[]): Counts {
+ const has = (type: number) => own.some(o => o.type === type && !o.site)
+ if (!has(T.FARM)) return { Food: 0, Wood: 1, Stone: 0, Gold: 0 }
+ if (own.some(o => o.type === T.BARRACKS)) return spec.ratios
+ return stocks[team].Stone < planFor(T.BARRACKS)!.stone ? { Food: 0.4, Wood: 0.4, Stone: 0.2, Gold: 0 } : { Food: 0.5, Wood: 0.5, Stone: 0, Gold: 0 }
+}
+
+/** Sends a villager to whatever is shortest. */
+function assignVillager(u: Unit, ratios: Counts, tc: WorldObj, counts: Counts) {
  const total = RESOURCES.reduce((n, r) => n + counts[r], 1)
- const shortage = (r: Resource) => spec.ratios[r] - counts[r] / total
+ const shortage = (r: Resource) => ratios[r] - counts[r] / total
  for (const res of GATHER_ORDER.slice().sort((a, b) => shortage(b) - shortage(a))) {
   const found = findResource(u.team, res, tc)
   if (!found) continue
@@ -59,16 +67,28 @@ export function assignVillager(u: Unit, spec: AiStyleSpec, tc: WorldObj, counts:
  }
 }
 
+/** Moves one empty-handed villager at a time from the most crowded job to the most neglected one. */
+function rebalance(villagers: Unit[], ratios: Counts, tc: WorldObj, counts: Counts) {
+ const workers = RESOURCES.reduce((n, r) => n + counts[r], 0)
+ const extra = (r: Resource) => counts[r] - ratios[r] * workers
+ const from = RESOURCES.reduce((a, b) => extra(b) > extra(a) ? b : a)
+ if (extra(from) < 1 || !RESOURCES.some(r => extra(r) <= -1)) return
+ const u = villagers.find(v => !v.cargo && villagerTask(v) === from)
+ if (!u) return
+ counts[from]--
+ assignVillager(u, ratios, tc, counts)
+}
+
 // ---------------------------------------------------------------- Building
-/** Open spot near the Town Center with a 1-cell gap around other buildings, so units never get trapped. */
-function findBuildSpot(tc: WorldObj, w: number, h: number, towardCenter: boolean): number {
- const tcx = tc.x + Math.floor(tc.w / 2), tcy = tc.y + Math.floor(tc.h / 2)
+/** Open spot near a building or tree with a 1-cell gap around other buildings, so units never get trapped. */
+function findBuildSpot(near: WorldObj, w: number, h: number, towardCenter: boolean): number {
+ const tcx = near.x + Math.floor(near.w / 2), tcy = near.y + Math.floor(near.h / 2)
  const crowded = (ax: number, ay: number) => {
   for (let y = ay - 1; y <= ay + h; y++) for (let x = ax - 1; x <= ax + w; x++) if (valid(x, y) && buildings.has(occ[idx(x, y)])) return true
   return false
  }
  let best = -1, bestScore = Infinity
- for (let r = 4; r <= 14; r++) {
+ for (let r = near.w > 1 ? 4 : 1; r <= 14; r++) {
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
    if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue
    const gx = tcx + dx, gy = tcy + dy, ax = gx - Math.floor(w / 2), ay = gy - Math.floor(h / 2)
@@ -81,11 +101,11 @@ function findBuildSpot(tc: WorldObj, w: number, h: number, towardCenter: boolean
  return best
 }
 
-function tryBuild(team: Team, planType: number, tc: WorldObj, own: WorldObj[], villagers: Unit[], towardCenter = false) {
+function tryBuild(team: Team, planType: number, near: WorldObj, own: WorldObj[], villagers: Unit[], towardCenter = false) {
  const plan = planFor(planType)!
  if (!canPay(team, { wood: plan.wood, stone: plan.stone }) || own.some(o => o.site && o.type === planType)) return
  const [w, h] = footprint(planType)
- const spot = findBuildSpot(tc, w, h, towardCenter)
+ const spot = findBuildSpot(near, w, h, towardCenter)
  if (spot < 0) return
  const builder = villagers.find(v => villagerTask(v) === 'idle')
   ?? villagers.find(v => !v.cargo && villagerTask(v) === 'Wood')
@@ -108,20 +128,27 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
  }
  const own = [...buildings.values()].filter(o => o.team === team)
 
+ const ratios = shares(spec, team, own)
+
  // 1. Idle villagers finish sites, then repair, then gather.
  const site = own.find(o => o.site), damaged = own.find(o => !o.site && o.hp < o.maxHp * 0.72)
  for (const u of idle) {
   if (site && villagers.filter(v => v.goalObj === site.id).length < 2 && goObj(u, site)) { u.goalObj = site.id; u.goalAnchor = -1; continue }
   if (damaged && !villagers.some(v => v.repairObj === damaged.id) && goObj(u, damaged)) { u.repairObj = damaged.id; u.goalObj = -1; continue }
-  assignVillager(u, spec, tc, counts)
+  assignVillager(u, ratios, tc, counts)
  }
+ if (!idle.length) rebalance(villagers, ratios, tc, counts)
 
  // 2. Build whatever is needed most: room to grow, food, an army, defenses.
  const cap = popCap(team), farms = own.filter(o => o.type === T.FARM).length
  const barracks = own.find(o => o.type === T.BARRACKS), towers = own.filter(o => o.type === T.TOWER).length
+ const tree = own.filter(o => o.type === T.LUMBER_CAMP).length < 3 ? findResource(team, 'Wood', tc) : null
+ // Woodcutters walk too far when the nearest tree is a long way from anywhere to unload.
+ const farTree = tree && !own.some(o => (o === tc || o.type === T.LUMBER_CAMP) && Math.hypot(o.cx - tree.cx, o.cy - tree.cy) < 7 * CELL) ? tree : null
  if (popUsed(team) >= cap - 2 && cap < MAX_POP) tryBuild(team, T.HOUSE, tc, own, villagers)
  else if (farms < 1 || (farms < 3 && counts.Food >= farms * 4 && st.Wood >= 90)) tryBuild(team, T.FARM, tc, own, villagers)
  else if (!barracks) tryBuild(team, T.BARRACKS, tc, own, villagers)
+ else if (farTree) tryBuild(team, T.LUMBER_CAMP, farTree, own, villagers)
  else if (towers < spec.maxTowers && !barracks.site) tryBuild(team, T.TOWER, tc, own, villagers, true)
 
  // 3. Advance an Age, or save up for it.

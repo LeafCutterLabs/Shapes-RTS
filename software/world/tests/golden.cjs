@@ -113,7 +113,7 @@ function installFakes() {
       if (step < 4 || step % 3 === 0) for (const t of [6, 10, 7, 9]) {
        const r = pick(res.filter(o => o.type === t)); if (r) cmds.push({ t: 'gather', team, ids: some(vils, 3), objId: r.id })
       }
-      if (step % 4 === 1) cmds.push({ t: 'build', team, ids: some(vils, 3), planType: pick(barracks ? [5, 5, 6, 11, 15] : [14, 5]), cell: spot.ci, axis: 0 })
+      if (step % 4 === 1) cmds.push({ t: 'build', team, ids: some(vils, 3), planType: own.some(o => o.type === 6) ? pick(barracks ? [5, 5, 6, 11, 15] : [14, 5]) : 6, cell: spot.ci, axis: 0 })
       if (step % 9 === 2) {
        const x = tc.x - 4 + Math.floor(rnd() * 8), y = tc.y - 6
        cmds.push({ t: 'wallLine', team, ids: some(vils, 2), cells: [0, 1, 2, 3, 4, 5, 6].map(k => y * N + x + k) })

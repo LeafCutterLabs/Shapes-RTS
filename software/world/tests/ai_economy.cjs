@@ -33,9 +33,9 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
    goldTowers: window.__oliveBay.objects.filter(o => o.team === 2 && o.type === 15).length,
    purpleHouses: window.__oliveBay.objects.filter(o => o.team === 3 && o.type === 5).length
   }))
-  assert.equal(initCounts.redVils, 10, 'Red AI should start fairly with 10 villagers')
-  assert.equal(initCounts.goldVils, 10, 'Gold AI should start fairly with 10 villagers')
-  assert.equal(initCounts.purpleVils, 10, 'Purple AI should start fairly with 10 villagers')
+  assert.equal(initCounts.redVils, 5, 'Red AI should start with 5 villagers')
+  assert.equal(initCounts.goldVils, 5, 'Gold AI should start with 5 villagers')
+  assert.equal(initCounts.purpleVils, 5, 'Purple AI should start with 5 villagers')
   assert.equal(initCounts.initSoldiers, 0, 'AIs should start with 0 free soldiers (equal to human)')
 
   // Let AIs gather, build, and train through real queues!
@@ -45,7 +45,7 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
    const goldGathered = s[2].Food + s[2].Wood + s[2].Stone + s[2].Gold > 0
    const purpleGathered = s[3].Food + s[3].Wood + s[3].Gold > 0
    return redGathered && goldGathered && purpleGathered
-  }, null, { timeout: 20000 })
+  }, null, { timeout: 60000 })
   console.log('1. All 3 AIs actively harvested real resources into stocks!')
 
   // Wait for real AI production & construction (Conqueror trains extra villagers, Defender builds Watch Tower or House!)
@@ -55,7 +55,7 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
    const gBlds = b.objects.filter(o => o.team === 2 && (o.type === 5 || o.type === 15)).length
    const anyQueue = b.objects.some(o => o.team > 0 && o.queue.length > 0)
    return pVils > initP && (gBlds > initGH || anyQueue)
-  }, [initCounts.purpleVils, 2], { timeout: 30000 })
+  }, [initCounts.purpleVils, 0], { timeout: 90000 })
 
   const mid = await p.evaluate(() => {
    const b = window.__oliveBay
@@ -72,7 +72,9 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   assert.ok(mid.vils[2] > initCounts.purpleVils, 'Conqueror AI trained additional villagers using its own Food!')
 
   // Verify Defender AI actually builds Watch Towers with its mined Stone & Wood
-  await p.waitForFunction(() => window.__oliveBay.objects.some(o => o.team === 2 && o.type === 15), null, { timeout: 25000 })
+  await p.waitForFunction(() => window.__oliveBay.objects.some(o => o.team === 2 && o.type === 15), null, { timeout: 75000 })
+  // The Rusher wants no Stone at all once it is going, but still has to find enough for its Barracks.
+  await p.waitForFunction(() => [1, 2, 3].every(t => window.__oliveBay.objects.some(o => o.team === t && o.type === 14)), null, { timeout: 60000 })
   console.log('3. Defender AI mined Stone + Wood and constructed a Watch Tower!')
 
   assert.deepEqual(errors, [], 'Zero page errors expected')

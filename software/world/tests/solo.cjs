@@ -70,14 +70,13 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
    const b = window.__oliveBay
    const tcs = b.objects.filter(o => o.type === 4).map(o => o.team).sort()
    const byTeam = t => ({
-    walls: b.objects.filter(o => o.team === t && o.type === 13).length,
-    houses: b.objects.filter(o => o.team === t && o.type === 5).length,
-    farms: b.objects.filter(o => o.team === t && o.type === 6).length,
-    barracks: b.objects.filter(o => o.team === t && o.type === 14).length,
     units: b.units.filter(u => u.team === t).map(u => u.kind)
    })
    return {
     tcs,
+    buildings: b.objects.filter(o => o.type < 7 || o.type > 10).map(o => o.type),
+    blueVillagers: b.workers.length,
+    stocks: b.allStocks,
     seats: b.seats,
     timers: b.aiTimers,
     badge: document.getElementById('teamBadge').textContent,
@@ -92,18 +91,17 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   assert.deepEqual(fiveAi.tcs, [0, 1, 2, 3, 4, 5], 'All 6 Town Centers should spawn on Six Shores')
   assert.equal(fiveAi.seats.filter(s => s.kind === 'ai').length, 5, 'Should have 5 AI seats')
   assert.equal(new Set(fiveAi.seats.map(s => s.allyGroup)).size, 6, 'FFA should put all 6 teams in distinct allyGroups')
-  // Style-specific & fair equal-start verification (every AI starts with 10 villagers & 0 free combat units!):
+  // Style-specific & fair equal-start verification (everyone starts with 5 villagers, a Town Center and nothing else):
   for (const [label, info] of [['Red', fiveAi.red], ['Gold', fiveAi.gold], ['Purple', fiveAi.purple], ['Teal', fiveAi.teal], ['Orange', fiveAi.orange]]) {
-   assert.equal(info.units.filter(k => k === 'villager').length, 10, `${label} AI should start fairly with 10 villagers`)
+   assert.equal(info.units.filter(k => k === 'villager').length, 5, `${label} AI should start with 5 villagers`)
    assert.equal(info.units.filter(k => k !== 'villager').length, 0, `${label} AI should start with 0 free soldiers`)
   }
-  assert.ok(fiveAi.gold.walls >= 10, 'Defender (Gold) should start walled')
-  assert.ok(fiveAi.teal.houses >= 3 && fiveAi.teal.farms >= 2, 'Conqueror (Teal) should start with extra house & farm')
+  assert.deepEqual(fiveAi.buildings, [4, 4, 4, 4, 4, 4], 'Every team, Blue included, should own only its Town Center')
+  assert.equal(fiveAi.blueVillagers, 5)
+  assert.ok(fiveAi.stocks.every(s => Object.values(s).every(n => n === 0)), 'Nobody starts with resources')
   assert.ok(fiveAi.timers[1] < fiveAi.timers[3] && fiveAi.timers[3] < fiveAi.timers[4], 'Rusher wave should come before Marksman and Conqueror')
   console.log('2. 5-AI equal-start & distinct styles verified:', {
    badge: fiveAi.badge,
-   goldWalls: fiveAi.gold.walls,
-   tealHouses: fiveAi.teal.houses,
    firstWaveTimers: fiveAi.timers.slice(1)
   })
 
@@ -114,9 +112,9 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   await p.waitForTimeout(250)
   await p.screenshot({ path: process.env.TEMP + '/six-shores-5ai.png' })
 
-  // 3. Accelerate sim just until Rusher launches wave 1 (~45s game time) and verify Conqueror is still quiet
+  // 3. Accelerate sim just until Rusher launches wave 1 (~2 min game time) and verify Conqueror is still quiet
   await p.evaluate(() => { window.__fast = 10 })
-  await p.waitForFunction(() => window.__oliveBay.aiWaves[1] >= 1, null, { timeout: 10000 })
+  await p.waitForFunction(() => window.__oliveBay.aiWaves[1] >= 1, null, { timeout: 30000 })
   await p.evaluate(() => { window.__fast = 1 })
   const waveCheck = await p.evaluate(() => ({
    waves: window.__oliveBay.aiWaves.slice(1),

@@ -1,5 +1,5 @@
 // Built-in maps and the saved-map format.
-import { footprint, names, T, WATER } from './config'
+import { footprint, names, STARTING_VILLAGERS, T, WATER } from './config'
 import type { Axis, Team } from './config'
 import { count, idx, N, valid, X, Y } from './grid'
 import type { SeatInfo } from './state'
@@ -13,7 +13,9 @@ const CENTER = 36
 
 // Blue's Town Center and starting villagers on Olive Bay. The map editor keeps these clear.
 export const TC_X = 34, TC_Y = 34
-export const spawn = Array.from({ length: 10 }, (_, j) => idx(34 + (j % 5), 40 + Math.floor(j / 5)))
+/** Villagers start in a row in front of their Town Center. */
+export const startCells = (x: number, y: number) => Array.from({ length: STARTING_VILLAGERS }, (_, j) => idx(x + j, y + 6))
+export const spawn = startCells(TC_X, TC_Y)
 
 const makeTerrain = (at: (x: number, y: number) => number) => Array.from({ length: count }, (_, i) => at(X(i), Y(i)))
 
@@ -70,19 +72,7 @@ export function oliveBayLayout(): MapLayout {
  const b = mapBuilder(terrain)
 
  b.put(T.TOWN_CENTER, [TC_X, TC_Y])
- b.put(T.HOUSE, [27, 35])
- b.put(T.HOUSE, [42, 30])
- b.put(T.FARM, [26, 42])
- b.put(T.FARM, [56, 46])
- b.put(T.LUMBER_CAMP, [23, 47])
- b.put(T.GATE, [34, 49])
- for (const x of [31, 32, 33, 39, 40, 41]) b.put(T.WALL, [x, 49])
-
  b.put(T.TOWN_CENTER, [56, 12], 1)
- b.put(T.BARRACKS, [51, 15], 1)
- b.put(T.HOUSE, [61, 18], 1)
- b.put(T.FARM, [62, 12], 1)
- for (const x of [50, 51, 52, 53, 59, 60, 61]) b.put(T.WALL, [x, 21], 1)
 
  for (const at of [[49, 34], [14, 43], [30, 30], [45, 21], [51, 7]] as Spot[]) b.put(T.GOLD, at)
  for (const at of [[45, 26], [19, 27]] as Spot[]) b.put(T.STONE, at)
@@ -103,28 +93,14 @@ export function oliveBayLayout(): MapLayout {
 }
 
 // ---------------------------------------------------------------- Symmetric multi-base maps
-interface Base {
- tc: Spot; h1: Spot; h2: Spot; farm: Spot; camp: Spot; bar: Spot; gold: Spot; stone: Spot
- h3?: Spot; farm2?: Spot; walls?: Spot[]   // extras for the Conqueror and Defender AI
-}
+interface Base { tc: Spot; gold: Spot; stone: Spot }
 
 function buildArena(seats: SeatInfo[], bases: Partial<Record<Team, Base>>, terrain: number[], groves: Grove[]): MapLayout {
  const b = mapBuilder(terrain)
- for (const { team, kind, aiStyle } of seats) {
+ for (const { team, kind } of seats) {
   const base = bases[team]
   if (!base) continue
-  if (kind !== 'empty') {
-   b.put(T.TOWN_CENTER, base.tc, team)
-   b.put(T.HOUSE, base.h1, team)
-   b.put(T.HOUSE, base.h2, team)
-   b.put(T.FARM, base.farm, team)
-   b.put(T.LUMBER_CAMP, base.camp, team)
-  }
-  if (kind === 'ai') {
-   b.put(T.BARRACKS, base.bar, team)
-   if (aiStyle === 'turtle') for (const at of base.walls ?? []) b.put(T.WALL, at, team)
-   if (aiStyle === 'boomer' && base.h3 && base.farm2) { b.put(T.HOUSE, base.h3, team); b.put(T.FARM, base.farm2, team) }
-  }
+  if (kind !== 'empty') b.put(T.TOWN_CENTER, base.tc, team)
   b.put(T.GOLD, base.gold)
   b.put(T.STONE, base.stone)
  }
@@ -152,10 +128,10 @@ const inPlaza = ([bx, by]: Spot, x: number, y: number, before: number, after: nu
  x >= bx - before && x <= bx + after && y >= by - before && y <= by + after
 
 const TWIN_BASES: Partial<Record<Team, Base>> = {
- 0: { tc: [18, 48], h1: [13, 49], h2: [14, 54], farm: [24, 52], camp: [11, 45], bar: [25, 45], gold: [26, 56], stone: [11, 56] },
- 1: { tc: [49, 18], h1: [56, 18], h2: [55, 13], farm: [44, 15], camp: [55, 24], bar: [43, 22], gold: [44, 10], stone: [58, 12] },
- 2: { tc: [18, 18], h1: [13, 18], h2: [14, 13], farm: [24, 15], camp: [14, 24], bar: [25, 22], gold: [26, 10], stone: [11, 12] },
- 3: { tc: [49, 48], h1: [56, 49], h2: [55, 54], farm: [44, 52], camp: [55, 44], bar: [43, 45], gold: [44, 56], stone: [58, 56] }
+ 0: { tc: [18, 48], gold: [26, 56], stone: [11, 56] },
+ 1: { tc: [49, 18], gold: [44, 10], stone: [58, 12] },
+ 2: { tc: [18, 18], gold: [26, 10], stone: [11, 12] },
+ 3: { tc: [49, 48], gold: [44, 56], stone: [58, 56] }
 }
 
 /** Four corner bases for LAN play. */
@@ -172,30 +148,12 @@ export function twinShoresLayout(seats: SeatInfo[]): MapLayout {
 }
 
 const SIX_BASES: Record<Team, Base> = {
- 0: {
-  tc: [13, 47], h1: [9, 48], h2: [10, 53], h3: [15, 54], farm: [19, 51], farm2: [15, 54], camp: [9, 43], bar: [20, 44], gold: [21, 56], stone: [8, 56],
-  walls: [[13, 42], [14, 42], [15, 42], [16, 42], [19, 42], [20, 42], [21, 42], [22, 42], [25, 43], [25, 44], [25, 45], [25, 46], [25, 49], [25, 50]]
- },
- 1: {
-  tc: [53, 19], h1: [60, 20], h2: [59, 15], h3: [55, 14], farm: [49, 16], farm2: [54, 13], camp: [60, 25], bar: [47, 22], gold: [49, 11], stone: [62, 13],
-  walls: [[48, 27], [49, 27], [50, 27], [51, 27], [54, 27], [55, 27], [56, 27], [57, 27], [45, 19], [45, 20], [45, 21], [45, 24], [45, 25], [45, 26]]
- },
- 2: {
-  tc: [13, 19], h1: [9, 20], h2: [10, 15], h3: [15, 14], farm: [19, 16], farm2: [14, 13], camp: [9, 25], bar: [20, 22], gold: [21, 11], stone: [8, 13],
-  walls: [[13, 27], [14, 27], [15, 27], [16, 27], [19, 27], [20, 27], [21, 27], [22, 27], [25, 19], [25, 20], [25, 21], [25, 24], [25, 25], [25, 26]]
- },
- 3: {
-  tc: [53, 47], h1: [60, 48], h2: [59, 53], h3: [55, 54], farm: [49, 51], farm2: [54, 55], camp: [60, 43], bar: [47, 44], gold: [49, 56], stone: [62, 56],
-  walls: [[48, 42], [49, 42], [50, 42], [51, 42], [54, 42], [55, 42], [56, 42], [57, 42], [45, 43], [45, 44], [45, 45], [45, 48], [45, 49], [45, 50]]
- },
- 4: {
-  tc: [33, 10], h1: [29, 10], h2: [40, 10], h3: [39, 7], farm: [28, 14], farm2: [31, 6], camp: [40, 14], bar: [34, 17], gold: [27, 7], stone: [42, 7],
-  walls: [[30, 22], [31, 22], [32, 22], [33, 22], [34, 22], [37, 22], [38, 22], [39, 22], [40, 22], [41, 22]]
- },
- 5: {
-  tc: [33, 56], h1: [29, 58], h2: [40, 58], h3: [39, 62], farm: [28, 53], farm2: [31, 62], camp: [40, 54], bar: [34, 50], gold: [27, 61], stone: [42, 62],
-  walls: [[30, 48], [31, 48], [32, 48], [33, 48], [34, 48], [37, 48], [38, 48], [39, 48], [40, 48], [41, 48]]
- }
+ 0: { tc: [13, 47], gold: [21, 56], stone: [8, 56] },
+ 1: { tc: [53, 19], gold: [49, 11], stone: [62, 13] },
+ 2: { tc: [13, 19], gold: [21, 11], stone: [8, 13] },
+ 3: { tc: [53, 47], gold: [49, 56], stone: [62, 56] },
+ 4: { tc: [33, 10], gold: [27, 7], stone: [42, 7] },
+ 5: { tc: [33, 56], gold: [27, 61], stone: [42, 62] }
 }
 
 /** Ring of six bases for solo skirmishes. */
@@ -206,7 +164,8 @@ export function sixShoresLayout(seats: SeatInfo[]): MapLayout {
   return Object.values(SIX_BASES).some(b => inPlaza(b.tc, x, y, 2, 6)) ? DIRT : GRASS
  })
  return buildArena(seats, SIX_BASES, terrain, [
-  [9, 35, 4.8, 9], [63, 35, 4.8, 9], [24, 32, 4.2, 4.2], [48, 32, 4.2, 4.2], [24, 40, 4.2, 4.2], [48, 40, 4.2, 4.2]
+  [9, 35, 4.8, 9], [63, 35, 4.8, 9], [24, 32, 4.2, 4.2], [48, 32, 4.2, 4.2], [24, 40, 4.2, 4.2], [48, 40, 4.2, 4.2],
+  [46, 13, 4, 4.5], [46, 59, 4, 4.5]   // the top and bottom bases are far from the other groves
  ])
 }
 
