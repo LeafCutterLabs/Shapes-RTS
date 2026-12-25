@@ -50,6 +50,9 @@ const { useVillage } = require('./village')
   assert.deepEqual(tcAutoOff, [], 'Right-clicking unit button should toggle Auto-queue OFF')
   console.log('2. Right-click toggle OFF verified!')
 
+  // Ensure at least 50 Food is banked for the Barracks Hoplite before reassigning villagers from the Farm.
+  await p.waitForFunction(() => window.__oliveBay.stats.Food >= 50, null, { timeout: 60000 })
+
   // 2. Gather Wood, Stone, Gold, build a Barracks, and Auto-queue Hoplite + Toxotes rotation!
   await p.click('#all')
   const tree = await p.evaluate(() => window.__oliveBay.objects.find(o => (o.type === 7 || o.type === 8) && o.x >= 20 && o.x <= 30 && o.y >= 25 && o.y <= 40))
