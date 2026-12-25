@@ -18,6 +18,11 @@ export function distToObj(u: Unit, o: WorldObj) {
  const nx = Math.max(o.x, Math.min(o.x + o.w - 1, gx)), ny = Math.max(o.y, Math.min(o.y + o.h - 1, gy))
  return Math.hypot(gx - nx, gy - ny)
 }
+export function distObjs(a: WorldObj, b: WorldObj) {
+ const dx = Math.max(0, Math.max(a.x - (b.x + b.w - 1), b.x - (a.x + a.w - 1)))
+ const dy = Math.max(0, Math.max(a.y - (b.y + b.h - 1), b.y - (a.y + a.h - 1)))
+ return Math.hypot(dx, dy)
+}
 
 // Grid distances are at least the offset along either axis, so far targets are skipped without a square root.
 export function nearestEnemyUnit(u: Unit, maxCells: number): Unit | null {
@@ -53,6 +58,15 @@ export function nearestEnemyTo(o: WorldObj, maxCells: number): Unit | null {
  }
  return best
 }
+export function nearestEnemyBuildingTo(o: WorldObj, maxCells: number): WorldObj | null {
+ let best: WorldObj | null = null, bestD = maxCells
+ for (const b of buildings.values()) {
+  if (!isEnemy(o.team, b.team)) continue
+  const d = distObjs(o, b)
+  if (d <= bestD && (best === null || d < bestD)) { bestD = d; best = b }
+ }
+ return best
+}
 
 // ---------------------------------------------------------------- Damage
 export const withBonus = (dmg: number, bonusVs: UnitKind | undefined, target: Unit) =>
@@ -64,6 +78,7 @@ export function damageUnit(target: Unit, dmg: number) {
  spawnBurst(target.x, target.y, `hsl(${TEAM_HUE[target.team]} 76% 58%)`, 8)
  removeUnit(target)
  for (const u of units) if (u.attackUnit === target.id) u.attackUnit = -1
+ for (const b of buildings.values()) if (b.targetUnit === target.id) delete b.targetUnit
  emit.changed()
 }
 
@@ -77,6 +92,7 @@ export function damageObj(target: WorldObj, dmg: number) {
   if (u.goalObj === target.id) u.goalObj = -1
   if (u.repairObj === target.id) u.repairObj = -1
  }
+ for (const b of buildings.values()) if (b.targetObj === target.id) delete b.targetObj
  if (target.type === T.TOWN_CENTER) {
   emit.hint(`${game.seats[target.team].name || TEAM_NAME[target.team]} Town Center destroyed!`)
   checkMatchEnd()

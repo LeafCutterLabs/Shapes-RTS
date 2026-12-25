@@ -4,12 +4,13 @@ import type { Resource } from './config'
 import { particles, pings, shockwaves } from './effects'
 import { CELL, gxToPx, gyToPy, idx, px, py, valid, X, Y } from './grid'
 import { anchorFor, canPlace, footprintOpen, wallMask } from './placement'
+import { ARROWS } from './production'
 import { spriteFor, visibleItems } from './scene'
 import type { Item } from './scene'
 import { drawDelay } from './smooth'
 import { drawFuelSprite, resourcePrism, structure, unitSprite } from './sprites'
 import type { Sprite } from './sprites'
-import { canPay, game, healSprings, meteors, myStock, projectiles } from './state'
+import { canPay, game, healSprings, meteors, myStock, objs, projectiles, unitById } from './state'
 import type { Unit, WorldObj } from './state'
 import { drawTerrain } from './terrain'
 import { placementAxis, selected, ui } from './ui'
@@ -152,6 +153,29 @@ function drawMeteors() {
 }
 
 // ---------------------------------------------------------------- Placement and rally previews
+function drawBuildingTarget() {
+ const o = ui.building
+ if (!o || o.site) return
+ const arrows = ARROWS[o.type]
+ if (!arrows) return
+ const r = (arrows.range + (o.w + o.h) / 4) * CELL * Math.SQRT2
+ ctx.strokeStyle = '#fffac648'; ctx.lineWidth = 1.4; ctx.setLineDash([6, 5])
+ ring(o.cx, o.cy, r, r * 0.5)
+ ctx.setLineDash([])
+ const tObj = o.targetObj !== undefined ? objs.get(o.targetObj) : undefined
+ const tUnit = o.targetUnit !== undefined ? unitById.get(o.targetUnit) : undefined
+ if (tObj) {
+  diamond(tObj.x, tObj.y, tObj.w, tObj.h, '#ff4d4d24', '#ff6b6b')
+  ctx.strokeStyle = '#ff6b6baa'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 4])
+  ctx.beginPath(); ctx.moveTo(o.cx, o.cy - 26); ctx.lineTo(tObj.cx, tObj.cy - 18); ctx.stroke()
+  ctx.setLineDash([])
+ } else if (tUnit) {
+  ctx.strokeStyle = '#ff6b6baa'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 4])
+  ctx.beginPath(); ctx.moveTo(o.cx, o.cy - 26); ctx.lineTo(tUnit.shown.x, tUnit.shown.y - 12); ctx.stroke()
+  ctx.setLineDash([])
+ }
+}
+
 function drawRallyFlag() {
  const o = ui.building
  if (!o?.rally) return
@@ -218,6 +242,7 @@ export function drawFrame(now: number, marquee: { x: number; y: number; w: numbe
  drawParticles()
  drawMeteors()
  drawRallyFlag()
+ drawBuildingTarget()
  drawPlacement()
  ctx.restore()
  if (marquee) {

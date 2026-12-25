@@ -90,7 +90,7 @@ export function cycleVillagers(job: Job, all = false) {
  const u = list[next], at = `${next + 1}/${n}`
  lastShown.set(job, u.id)
  selected.add(u); lookAt(u.x, u.y)
- hint(idle ? `Idle villager (${at}) · Click flag or press . for next, Shift+click for all`
+ hint(idle ? `Idle villager (${at}) · Click flag or press . for next, double-click or Shift+click for all`
   : building ? `Builder (${at}) · Click again for next`
   : `${job} gatherer (${at}) · Click again for next, Shift+click for all`)
 }

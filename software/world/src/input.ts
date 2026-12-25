@@ -8,6 +8,7 @@ import { closeBuild, closeMenus, showTrainMenu, turnGate } from './menus'
 import { issueCmd } from './net'
 import { walkable } from './paths'
 import { canPlace, footprintOpen, wallLineCells } from './placement'
+import { canFire } from './production'
 import { objectAt } from './scene'
 import { playSfx, unlockSfx } from './sfx'
 import { game, isAlly, isEnemy, myStock, resourceLabel, teamLabel, units } from './state'
@@ -38,9 +39,9 @@ function tap(e: PointerEvent) {
  if (t.right && ui.menu === 'build') { closeBuild(); return selectText() }
  if (ui.plan) return tapPlan(t)
  if (game.editing) return paint(at)
- if (tapRally(t) || (!t.right && tapOwnUnit(t)) || tapEnemyUnit(t)) return
+ if (tapBuildingTarget(t) || tapRally(t) || (!t.right && tapOwnUnit(t)) || tapEnemyUnit(t)) return
  const o = objectAt(p.x, p.y)
- if (t.touch ? !selected.size && o && isOwn(o) && canTrain(o.type) && !o.site : !t.right) return inspect(o)
+ if (t.touch ? !selected.size && o && isOwn(o) && (canTrain(o.type) || canFire(o.type)) && !o.site : !t.right) return inspect(o)
  command(t, o)
 }
 const isOwn = (o: WorldObj) => o.team === game.myTeam
@@ -71,6 +72,25 @@ function tapPlan({ at, shift, touch }: Tap) {
  if (!ok) return hint(gate ? 'Place Gatehouse onto a straight 5-tile wall segment.' : 'Choose empty open land.')
  issueCmd({ t: 'build', team, ids: selectedIds(), planType: plan.type, cell: at, axis })
  if (!shift) closeBuild()
+}
+
+/** With a Watch Tower or Town Center selected, right-clicking an enemy building or unit targets it. */
+function tapBuildingTarget({ p, right, touch }: Tap) {
+ const o = ui.building, team = game.myTeam
+ if (!o || !isOwn(o) || o.site || !canFire(o.type) || !(right || (touch && !selected.size))) return false
+ const foe = closestUnit(units.filter(u => isEnemy(team, u.team)), p, Math.max(15, 13 / view.zoom))
+ if (foe) {
+  addPing(foe.shown.x, foe.shown.y, RED)
+  issueCmd({ t: 'buildingTarget', team, objId: o.id, targetUnitId: foe.id })
+  return true
+ }
+ const target = objectAt(p.x, p.y)
+ if (target && building(target.type) && isEnemy(team, target.team)) {
+  ping(target, RED)
+  issueCmd({ t: 'buildingTarget', team, objId: o.id, targetObjId: target.id })
+  return true
+ }
+ return false
 }
 
 /** With a Town Center or Barracks selected, sets where new units go. */
@@ -121,15 +141,23 @@ function tapEnemyUnit({ p, right, touch }: Tap) {
  return true
 }
 
-/** Left-click: open a Train menu, describe what was clicked, or deselect. */
+/** Left-click: open a Train menu, select a Watch Tower, describe what was clicked, or deselect. */
 function inspect(o: WorldObj | null) {
  const had = selected.size
  selected.clear()
  if (o && isOwn(o) && !o.site && canTrain(o.type)) {
   showTrainMenu(o)
-  return hint(`${names[o.type]} · Train units below or right-click to set rally point`)
+  return hint(canFire(o.type)
+   ? `${names[o.type]} · Train units below, or right-click to set rally or target enemy buildings`
+   : `${names[o.type]} · Train units below or right-click to set rally point`)
  }
  closeMenus()
+ if (o && isOwn(o) && !o.site && canFire(o.type)) {
+  ui.building = o
+  playSfx('select')
+  const act = navigator.maxTouchPoints > 0 ? 'Tap' : 'Right-click'
+  return hint(`${names[o.type]} (${o.w}×${o.h}) · ${Math.ceil(o.hp)}/${o.maxHp} HP · ${act} an enemy building or unit in range to target`)
+ }
  if (!o) { if (had) selectText() }
  else if (o.site) hint(`${names[o.type]} · Under construction (${Math.round(o.site.progress * 100)}%)`)
  else if (item[o.type]) hint(resourceLabel(o))

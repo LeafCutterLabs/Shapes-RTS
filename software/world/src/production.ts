@@ -1,13 +1,13 @@
 // Town Centers, Barracks and Watch Towers: training, ageing up and defensive fire.
 import { AGE_SPEC, buildingMaxHp, item, T, UNIT_SPECS } from './config'
 import type { NextAge, Team } from './config'
-import { nearestEnemyTo, shoot } from './combat'
+import { distObjs, distToObj, nearestEnemyBuildingTo, nearestEnemyTo, shoot } from './combat'
 import { spawnBurst } from './effects'
 import { emit } from './events'
 import { cell, idx, N } from './grid'
 import { borderCells, goCell, sendToGather } from './paths'
 import {
- damageMult, ageHpMult, buildings, canPay, game, nextRand, objs, pay, popCap, popUsed, spawnUnit, teamAge, townCenter, units
+ damageMult, ageHpMult, buildings, canPay, game, isEnemy, nextRand, objs, pay, popCap, popUsed, spawnUnit, teamAge, townCenter, unitById, units
 } from './state'
 import type { WorldObj } from './state'
 
@@ -34,8 +34,13 @@ function finishTraining(o: WorldObj) {
  const u = spawnUnit(kind, o.team, at)
  if (o.rally) {
   const target = o.rally.objId ? objs.get(o.rally.objId) : undefined
-  if (kind === 'villager' && target && item[target.type]) sendToGather(u, target)
-  else goCell(u, cell(o.rally.x, o.rally.y))
+  if (kind === 'villager' && target && item[target.type]) {
+   u.seekResource = item[target.type]!
+   if (!sendToGather(u, target)) goCell(u, cell(o.rally.x, o.rally.y))
+  } else {
+   if (kind === 'villager' && o.rally.resource) u.seekResource = o.rally.resource
+   goCell(u, cell(o.rally.x, o.rally.y))
+  }
  }
  tryAutoQueue(o)
  if (o.team === game.myTeam) { emit.sound('train'); emit.changed() }
@@ -62,16 +67,32 @@ function reachAge(team: Team, age: NextAge) {
  emit.ageReached(team, age)
 }
 
-const ARROWS: Record<number, { range: number; reload: number; dmg: number }> = {
+export const ARROWS: Record<number, { range: number; reload: number; dmg: number }> = {
  [T.TOWN_CENTER]: { range: 6.5, reload: 1.25, dmg: 12 },
  [T.TOWER]: { range: 7.5, reload: 1.05, dmg: 14 }
 }
+export const canFire = (type: number) => type in ARROWS
+
+function pickBuildingTarget(o: WorldObj, range: number) {
+ if (o.targetObj !== undefined) {
+  const b = objs.get(o.targetObj)
+  if (b && isEnemy(o.team, b.team) && distObjs(o, b) <= range) return b
+  delete o.targetObj
+ }
+ if (o.targetUnit !== undefined) {
+  const u = unitById.get(o.targetUnit)
+  if (u && u.hp > 0 && isEnemy(o.team, u.team) && distToObj(u, o) <= range) return u
+  delete o.targetUnit
+ }
+ return nearestEnemyTo(o, range) ?? nearestEnemyBuildingTo(o, range)
+}
+
 function defend(o: WorldObj, dt: number) {
  const arrows = ARROWS[o.type]
  if (!arrows) return
  if (o.fireCd > 0) o.fireCd -= dt
  if (o.fireCd > 0) return
- const target = nearestEnemyTo(o, arrows.range)
+ const target = pickBuildingTarget(o, arrows.range)
  if (!target) return
  o.fireCd = arrows.reload
  const height = o.type === T.TOWER ? 46 : 56 + (teamAge[o.team] - 1) * 14

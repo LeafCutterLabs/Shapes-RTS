@@ -4,15 +4,15 @@
 // `mine` only decides who sees messages.
 import { AGE_SPEC, building, item, MAX_QUEUE, names, planFor, T, TEAM_NAME, trainableAt, UNIT_SPECS } from './config'
 import type { Axis, GodPower, NextAge, Team, UnitKind } from './config'
-import { castGodPower, GOD_POWERS } from './combat'
+import { castGodPower, distObjs, distToObj, GOD_POWERS } from './combat'
 import { emit } from './events'
 import { idx, px, py, valid, X, Y } from './grid'
 import { canReach, cellOf, forestEdge, goCell, goObj, homeCell, repairRoute, sendToGather, stepUnitsOff, walkable } from './paths'
 import { anchorFor, canPlace, footprintOpen, wallsUnderGate } from './placement'
-import { tryAutoQueue } from './production'
+import { ARROWS, tryAutoQueue } from './production'
 import {
  addObj, canPay, game, gpCooldown, isAlly, isEnemy, objs, pay, placeObj, popCap, popUsed, removeObj, resourceLabel,
- setOrder, stocks, teamAge, unitById, units
+ setOrder, stocks, teamAge, teamLabel, unitById, units
 } from './state'
 import type { Unit, WorldObj } from './state'
 
@@ -31,6 +31,7 @@ interface Commands {
  ageUp: { objId: number }
  godPower: { power: GodPower; wx: number; wy: number }
  rally: { objId: number; x: number; y: number; targetObjId?: number }
+ buildingTarget: { objId: number; targetObjId?: number; targetUnitId?: number }
 }
 export type GameCmd = { [K in keyof Commands]: { t: K; team: Team } & Commands[K] }[keyof Commands]
 
@@ -91,9 +92,36 @@ const handlers: Handlers = {
  rally({ team, objId, x, y, targetObjId }, mine) {
   const o = objs.get(objId)
   if (!o || o.team !== team) return
-  o.rally = targetObjId ? { x, y, objId: targetObjId } : { x, y }
   const target = targetObjId ? objs.get(targetObjId) : undefined
+  const resource = target && item[target.type] || undefined
+  o.rally = targetObjId ? { x, y, objId: targetObjId, resource } : { x, y }
   tell(mine, target ? `Rally point set to ${names[target.type]} (new villagers will auto-gather)` : `${names[o.type]} rally point set`)
+ },
+
+ buildingTarget({ team, objId, targetObjId, targetUnitId }, mine) {
+  const o = ownBuilding(team, objId), arrows = o ? ARROWS[o.type] : undefined
+  if (!o || !arrows) return
+  if (targetObjId !== undefined) {
+   const target = objs.get(targetObjId)
+   if (!target || !building(target.type) || !isEnemy(team, target.team)) return
+   if (distObjs(o, target) > arrows.range) {
+    return tell(mine, `${names[o.type]} target is out of range (max ${arrows.range} tiles)`)
+   }
+   o.targetObj = target.id
+   delete o.targetUnit
+   if (mine) emit.sound('cmd')
+   tell(mine, `${names[o.type]} targeting ${teamLabel(target.team)} ${names[target.type]}`)
+  } else if (targetUnitId !== undefined) {
+   const target = unitById.get(targetUnitId)
+   if (!target || target.hp <= 0 || !isEnemy(team, target.team)) return
+   if (distToObj(target, o) > arrows.range) {
+    return tell(mine, `${names[o.type]} target is out of range (max ${arrows.range} tiles)`)
+   }
+   o.targetUnit = target.id
+   delete o.targetObj
+   if (mine) emit.sound('cmd')
+   tell(mine, `${names[o.type]} targeting ${teamLabel(target.team)} ${UNIT_SPECS[target.kind].name}`)
+  }
  },
 
  godPower({ team, power, wx, wy }, mine) {
@@ -160,7 +188,7 @@ const handlers: Handlers = {
   let assigned = 0
   builders.forEach((u, k) => {
    const target = walls[Math.floor(k * walls.length / builders.length)]
-   u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1
+   u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1; u.seekResource = ''
    if (u.cargo || goObj(u, target)) { u.goalObj = target.id; u.goalAnchor = -1; assigned++ }
   })
   if (mine) emit.changed()
@@ -203,7 +231,7 @@ const handlers: Handlers = {
   if (resource !== 'Wood' && !canReach(homeCell(team, villagers[0]), o, team)) return tell(mine, 'No route back to the town center')
   let sent = 0
   for (const u of villagers) {
-   u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1
+   u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1; u.seekResource = ''
    if (!u.cargo) { if (sendToGather(u, o)) sent++; continue }
    // Already carrying something: deliver it first, then go.
    const target: WorldObj | null = resource === 'Wood' ? forestEdge(u, idx(o.x, o.y)) : o

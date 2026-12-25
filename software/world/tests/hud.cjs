@@ -17,9 +17,10 @@ const { useVillage } = require('./village')
   assert.doesNotMatch(statsText, /Food|Wood|Stone|Gold|Pop/i, 'Top bar must use colored boxes instead of resource words')
   assert.equal(await p.innerText('#idleCount'), '5', 'All 5 starting villagers should show on the idle flag')
 
-  // 2. Click Idle Flag repeatedly -> rotates through distinct idle villagers!
+  // 2. Click Idle Flag repeatedly (spaced out) -> rotates through distinct idle villagers!
   const seenIds = []
   for (let i = 0; i < 4; i++) {
+   if (i > 0) await p.waitForTimeout(550)
    await p.click('#idleFlag')
    const sel = await p.evaluate(() => window.__oliveBay.workers.filter(w => w.selected).map(w => w.id))
    assert.equal(sel.length, 1, 'Clicking idle flag should select 1 idle villager')
@@ -27,6 +28,13 @@ const { useVillage } = require('./village')
   }
   assert.equal(new Set(seenIds).size, 4, 'Clicking idle flag 4 times should rotate through 4 different villagers')
   console.log('1. Idle flag rotation verified:', seenIds)
+
+  // 2b. Double-click Idle Flag -> selects all 5 idle villagers!
+  await p.dblclick('#idleFlag')
+  const allIdle = await p.evaluate(() => window.__oliveBay.workers.filter(w => w.selected).length)
+  assert.equal(allIdle, 5, 'Double-clicking idle flag should select all idle villagers')
+  console.log('1b. Idle flag double-click select-all verified:', allIdle)
+  await p.waitForTimeout(550)
 
   // 3. Assign villagers across Food, Wood, Stone, Gold and verify live per-resource villager counters + idle flag drop!
   const assignOne = async (filterFn) => {

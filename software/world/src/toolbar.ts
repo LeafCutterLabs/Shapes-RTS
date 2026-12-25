@@ -19,6 +19,17 @@ function jobButton(id: string, job: Parameters<typeof cycleVillagers>[0]) {
  $(id).oncontextmenu = e => { e.preventDefault(); cycleVillagers(job, true) }
 }
 jobButton('idleFlag', 'idle')
+let lastIdleClick = 0
+window.addEventListener('pointerdown', e => {
+ if (!$('idleFlag').contains(e.target as Node)) lastIdleClick = 0
+}, true)
+$('idleFlag').onclick = e => {
+ const now = performance.now()
+ const all = e.shiftKey || e.detail >= 2 || now - lastIdleClick < 350
+ lastIdleClick = all ? 0 : now
+ cycleVillagers('idle', all)
+}
+$('idleFlag').ondblclick = () => { lastIdleClick = 0; cycleVillagers('idle', true) }
 jobButton('buildChip', 'build')
 for (const r of RESOURCES) jobButton('res_' + r, r)
 

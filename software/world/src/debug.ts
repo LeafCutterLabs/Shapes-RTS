@@ -20,6 +20,7 @@ const describeUnit = (u: Unit) => ({
 const describeObj = (o: WorldObj) => ({
  id: o.id, type: o.type, team: o.team, name: names[o.type], x: o.x, y: o.y, w: o.w, h: o.h, axis: o.axis,
  left: o.left, maxLeft: o.maxLeft, hp: o.hp, maxHp: o.maxHp, site: !!o.site, queue: o.queue.slice(), autoQueue: o.autoQueue.slice(),
+ targetObj: o.targetObj ?? -1,
  ...screen(o.cx, o.cy),
  wallMask: o.type === T.WALL ? wallMask(o.x, o.y, o.team) : 0,
  renderH: building(o.type) ? 0 : resourceHeight(o),

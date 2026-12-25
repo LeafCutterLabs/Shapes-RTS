@@ -64,6 +64,11 @@ const { useVillage } = require('./village')
    assert.equal(await stock('Wood'), w0 - wood)
    assert.equal(await stock('Stone'), s0 - stoneCost)
    await p.waitForFunction(() => !window.__oliveBay.objects.some(o => o.site), null, { timeout: 66000 })
+   if (id === 11) {
+    // Builders auto-chop after finishing a Lumber Camp; step them onto open ground so late wood drops don't skew the Barracks cost check.
+    const open = await p.evaluate(() => window.__oliveBay.cellToScreen(40, 40))
+    await p.mouse.click(open.x, open.y, { button: 'right' })
+   }
   }
 
   // House raised pop cap to 25!

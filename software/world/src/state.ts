@@ -22,7 +22,8 @@ export interface WorldObj {
  hp: number; maxHp: number; flash: number; fireCd: number
  site?: { plan: Plan; progress: number }       // present while under construction
  queue: UnitKind[]; trainProg: number; autoQueue: UnitKind[]; autoIdx: number
- rally?: { x: number; y: number; objId?: number }
+ rally?: { x: number; y: number; objId?: number; resource?: Resource }
+ targetObj?: number; targetUnit?: number       // manual focus-fire target for defensive buildings
  ageUp?: { target: NextAge; prog: number }
  // Render-only caches.
  spr?: Sprite; sprKey?: number; wallMask?: number; wallVersion?: number
@@ -30,7 +31,7 @@ export interface WorldObj {
 export interface Unit {
  id: number; team: Team; kind: UnitKind; i: number
  x: number; y: number; dx: number; dy: number
- route: number[]; goalObj: number; goalAnchor: number
+ route: number[]; goalObj: number; goalAnchor: number; seekResource: '' | Resource
  attackUnit: number; attackObj: number; repairObj: number
  time: number; atkCd: number; cargo: '' | Resource; amount: number
  hp: number; maxHp: number; flash: number; frame: number
@@ -182,7 +183,7 @@ export function spawnUnit(kind: UnitKind, team: Team, i: number, jitter = true):
  const u: Unit = {
   id, team, kind, i, x, y, shown: { x, y, bob: 0 },
   dx: 0, dy: 0, route: [],
-  goalObj: -1, goalAnchor: -1, attackUnit: -1, attackObj: -1, repairObj: -1,
+  goalObj: -1, goalAnchor: -1, seekResource: '', attackUnit: -1, attackObj: -1, repairObj: -1,
   time: 0, atkCd: 0, cargo: '', amount: 0,
   hp, maxHp: hp, flash: 0, frame: 0
  }
@@ -202,6 +203,7 @@ export function setOrder(u: Unit, order: { goalObj?: number; attackUnit?: number
  u.attackUnit = order.attackUnit ?? -1
  u.attackObj = order.attackObj ?? -1
  u.repairObj = order.repairObj ?? -1
+ u.seekResource = ''
 }
 
 export type VillagerTask = Resource | 'build' | 'idle' | 'other'
@@ -213,7 +215,7 @@ export function villagerTask(u: Unit): VillagerTask {
  const resource = o && item[o.type]
  if (resource) return resource
  if (u.goalAnchor >= 0) return 'Wood'
- return u.attackUnit >= 0 || u.attackObj >= 0 || u.route.length ? 'other' : 'idle'
+ return u.attackUnit >= 0 || u.attackObj >= 0 || u.route.length || u.seekResource ? 'other' : 'idle'
 }
 
 // ---------------------------------------------------------------- Starting over

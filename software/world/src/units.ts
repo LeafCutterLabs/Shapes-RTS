@@ -1,15 +1,16 @@
 // What each unit does every step: fight, repair, build, gather and walk.
 import { item, names, SIEGE_DAMAGE, T, UNIT_SPECS } from './config'
+import type { Resource } from './config'
 import { damageObj, damageUnit, distToObj, distUnits, nearestEnemyBuilding, nearestEnemyUnit, nearestEnemyWall, shoot, withBonus } from './combat'
 import { emit } from './events'
-import { cell, idx, px, py, X, Y } from './grid'
-import { canReach, cellOf, clearLine, forestEdge, goCell, goObj, pathToObj, walkable } from './paths'
+import { cell, idx, N, px, py, X, Y } from './grid'
+import { canReach, cellOf, clearLine, forestEdge, goCell, goObj, homeCell, pathToObj, sendToGather, walkable } from './paths'
 import {
- damageMult, buildings, game, isAlly, isEnemy, isTree, objs, removeObj, stocks, townCenter, unitById, units
+ damageMult, buildings, game, isAlly, isEnemy, isTree, nextRand, objs, removeObj, stocks, townCenter, unitById, units
 } from './state'
 import type { Unit, WorldObj } from './state'
 
-const GATHER_TIME = 1.8, LOAD = 10, REPAIR_PER_SECOND = 26
+const GATHER_TIME = 1.8, LOAD = 10, REPAIR_PER_SECOND = 26, SEEK_SIGHT = 8
 
 // ---------------------------------------------------------------- Walking
 function step(u: Unit, dt: number) {
@@ -114,6 +115,27 @@ function nextSite(u: Unit, near: WorldObj): WorldObj | null {
  return best
 }
 
+function postBuildTask(v: Unit, o: WorldObj) {
+ if (v.cargo) return false
+ if (o.type === T.FARM) return sendToGather(v, o)
+ if (o.type === T.LUMBER_CAMP) {
+  const tree = forestEdge(v, idx(o.x, o.y))
+  if (tree && goObj(v, tree)) { v.goalObj = tree.id; v.goalAnchor = idx(tree.x, tree.y); return true }
+ }
+ if (o.type === T.TOWN_CENTER) {
+  const from = cellOf(v)
+  let best: WorldObj | null = null, bestD = 10
+  for (const r of objs.values()) {
+   const res = item[r.type]
+   if (!res || (r.type === T.FARM && (r.team !== v.team || r.site))) continue
+   const d = distToObj(v, r)
+   if (d < bestD && canReach(from, r, v.team)) { bestD = d; best = r }
+  }
+  if (best) return sendToGather(v, best)
+ }
+ return false
+}
+
 function construct(u: Unit, o: WorldObj, site: NonNullable<WorldObj['site']>, dt: number) {
  u.time += dt
  site.progress = Math.min(1, site.progress + dt / site.plan.work)
@@ -127,7 +149,7 @@ function construct(u: Unit, o: WorldObj, site: NonNullable<WorldObj['site']>, dt
   v.time = 0
   const next = nextSite(v, o)
   if (next && !v.cargo && goObj(v, next)) v.goalObj = next.id
-  else { v.goalObj = -1; if (!v.cargo) v.route = [] }
+  else if (!postBuildTask(v, o)) { v.goalObj = -1; if (!v.cargo) v.route = [] }
  }
  if (o.team !== game.myTeam) return
  emit.sound('build')
@@ -188,6 +210,56 @@ function work(u: Unit, dt: number) {
  if (isTree(goal)) u.goalAnchor = idx(goal.x, goal.y)
 }
 
+function validSeekTarget(u: Unit, o: WorldObj, res: Resource) {
+ if (item[o.type] !== res) return false
+ if (o.type === T.FARM && (o.team !== u.team || o.site)) return false
+ return true
+}
+
+function nearestSeekTarget(u: Unit, res: Resource, maxDist = Infinity): WorldObj | null {
+ const from = cellOf(u)
+ if (from < 0) return null
+ const home = res === 'Wood' ? -1 : homeCell(u.team, u)
+ let best: WorldObj | null = null, bestD = maxDist
+ for (const o of objs.values()) {
+  if (!validSeekTarget(u, o, res)) continue
+  const d = distToObj(u, o)
+  if (d >= bestD) continue
+  if (!canReach(from, o, u.team)) continue
+  if (home >= 0 && !canReach(home, o, u.team)) continue
+  bestD = d; best = o
+ }
+ return best
+}
+
+/** Meanders outward from an exhausted rally point until spotting another deposit of the same resource. */
+function meanderForResource(u: Unit) {
+ const res = u.seekResource
+ if (!res) return
+ const best = nearestSeekTarget(u, res)
+ if (!best) { u.seekResource = ''; return }
+ if (distToObj(u, best) <= SEEK_SIGHT && sendToGather(u, best)) return
+ const from = cellOf(u)
+ if (from < 0) { u.seekResource = ''; return }
+ const fx = X(from), fy = Y(from)
+ const baseAngle = Math.atan2(best.y + best.h / 2 - fy, best.x + best.w / 2 - fx)
+ let moved = false
+ for (let tries = 0; tries < 4 && !moved; tries++) {
+  const spread = tries === 0 ? 2.4 : 3.2
+  const angle = baseAngle + (nextRand() - 0.5) * spread
+  const dist = 5 + nextRand() * 3.5
+  const tx = Math.max(0, Math.min(N - 1, Math.round(fx + Math.cos(angle) * dist)))
+  const ty = Math.max(0, Math.min(N - 1, Math.round(fy + Math.sin(angle) * dist)))
+  const to = idx(tx, ty)
+  if (to !== from) moved = goCell(u, to)
+ }
+ if (!moved) {
+  const path = pathToObj(from, best, u.team)
+  if (path && path.length) moved = goCell(u, path[Math.min(path.length - 1, 6)])
+ }
+ if (!moved) u.seekResource = ''
+}
+
 // ----------------------------------------------------------------
 export function tickUnit(u: Unit, dt: number) {
  u.flash = Math.max(0, u.flash - dt)
@@ -216,6 +288,15 @@ export function tickUnit(u: Unit, dt: number) {
   if (target) { u.attackObj = target.id; return }
  }
  if (!u.cargo && u.goalObj >= 0 && !objs.has(u.goalObj)) { u.route = []; nextJob(u); return }
- if (u.route.length) step(u, dt)
- else if (u.kind === 'villager') work(u, dt)
+ if (u.route.length) {
+  step(u, dt)
+  if (u.kind === 'villager' && u.seekResource && u.goalObj < 0 && !u.cargo && (u.time += dt) >= 0.4) {
+   u.time = 0
+   const near = nearestSeekTarget(u, u.seekResource, SEEK_SIGHT)
+   if (near) sendToGather(u, near)
+  }
+ } else if (u.kind === 'villager') {
+  if (u.goalObj < 0 && !u.cargo && u.seekResource) meanderForResource(u)
+  else work(u, dt)
+ }
 }
