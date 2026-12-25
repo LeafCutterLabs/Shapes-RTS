@@ -1,10 +1,11 @@
 // The top bar: stockpiles, villager counts, population, Age, God Powers and the idle flag.
-import { AGE_NAME, AGE_ROMAN, RESOURCES, TEAM_CSS, TEAM_NAME } from './config'
+import { abilityHealStats, abilityMeteorStats, AGE_NAME, AGE_ROMAN, RELIC_SPECS, RESOURCES, TEAM_CSS, TEAM_NAME } from './config'
 import type { GodPower, Resource } from './config'
+import { cooldownRate, GOD_POWERS } from './combat'
 import { closeMenus, updateMenu } from './menus'
-import { game, gpCooldown, myStock, popCap, popUsed, teamAge, units, villagerTask } from './state'
+import { game, gpCooldown, myStock, popCap, popUsed, teamAbilities, teamAge, teamRelics, units, villagerTask } from './state'
 import type { VillagerTask } from './state'
-import { hint, selected, setBoxing, ui } from './ui'
+import { controlGroups, hint, selectControlGroup, selected, setBoxing, ui } from './ui'
 import { $, lookAt } from './view'
 
 export function villagerCounts() {
@@ -42,19 +43,49 @@ export function syncHud() {
  }
  badge('vil_Build', counts.build)
  visible('buildChip', !game.editing && counts.build > 0)
+ const relics = teamRelics[team]
+ text('relicVal', String(relics.length))
+ visible('relicChip', !game.editing && relics.length > 0)
+ if (relics.length) {
+  const desc = relics.map(k => { const s = RELIC_SPECS[k] ?? RELIC_SPECS[0]; return `${s.name} (${s.bonus})` }).join(' · ')
+  show('relicChip.title', desc, v => { $('relicChip').title = `Garrisoned Relics: ${v}` })
+ }
  text('idleCount', String(counts.idle))
  visible('idleFlag', !game.editing && counts.idle > 0)
+ visible('atkMove', !game.editing && selected.size > 0)
+ toggle('atkMove', 'active', ui.attackMove)
+ const grpKey = controlGroups.map((g, n) => n > 0 && g.size ? `${n}:${g.size}` : '').filter(Boolean).join(',')
+ show('groups.sig', game.editing ? '' : grpKey, sig => {
+  const box = $('groups')
+  box.hidden = !sig
+  box.replaceChildren()
+  if (!sig) return
+  for (let n = 1; n <= 9; n++) {
+   const g = controlGroups[n]
+   if (!g.size) continue
+   const b = document.createElement('button')
+   b.type = 'button'; b.className = 'grp-btn'; b.id = 'grp_' + n
+   b.textContent = `${n} (${g.size})`
+   b.title = `Control Group ${n} · Click to select, double-click to center camera`
+   b.onclick = () => selectControlGroup(n, false)
+   b.ondblclick = () => selectControlGroup(n, true)
+   box.append(b)
+  }
+ })
  text('ageBadge', AGE_ROMAN[age])
  show('ageBadge.title', `${AGE_NAME[age]} · Click to jump to Town Center`, v => { $('ageBadge').title = v })
- const power = (id: string, kind: GodPower, label: string, icon: string, minAge: number) => {
-  const wait = Math.ceil(gpCooldown[team][kind])
+ const cdRate = cooldownRate(team), ab = teamAbilities[team]
+ const power = (id: string, kind: GodPower, label: string, icon: string, minAge: number, tip: string) => {
+  const wait = Math.ceil(gpCooldown[team][kind] / cdRate)
   visible(id, !game.editing && age >= minAge)
   toggle(id, 'cooling', wait > 0)
   toggle(id, 'active', ui.power === kind)
   text(id, wait > 0 ? `${icon} ${wait}s` : `${icon} ${label}`)
+  show(id + '.title', tip, v => { $(id).title = v })
  }
- power('gpHeal', 'heal', 'Heal', '✨', 2)
- power('gpMeteor', 'meteor', 'Meteor', '☄', 3)
+ const hs = abilityHealStats(ab.heal), ms = abilityMeteorStats(ab.meteor)
+ power('gpHeal', 'heal', 'Heal', '✨', 2, `Healing Spring (Lv ${ab.heal + 1}) · ${hs.rate} HP/s, ${hs.duration}s · ${Math.round(GOD_POWERS.heal.cooldown / cdRate)}s cooldown`)
+ power('gpMeteor', 'meteor', 'Meteor', '☄', 3, `Meteor Strike (Lv ${ab.meteor + 1}) · ${ms.unitDmg}/${ms.buildingDmg} dmg · ${Math.round(GOD_POWERS.meteor.cooldown / cdRate)}s cooldown`)
  updateMenu()
 }
 

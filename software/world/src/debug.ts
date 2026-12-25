@@ -1,25 +1,27 @@
 // window.__oliveBay: read-only game state for the automated tests.
 import { brains } from './ai'
 import { building, names, resourceBox, T } from './config'
-import { CELL, gxToPx, gyToPy, N } from './grid'
+import { powerRadius } from './combat'
+import { fog } from './fog'
+import { CELL, gxToPx, gyToPy, idx, N } from './grid'
 import { villagerCounts } from './hud'
 import { lan } from './net'
 import { wallMask } from './placement'
 import { resourceHeight } from './scene'
 import { isMuted } from './sfx'
-import { game, gpCooldown, myStock, objs, popCap, popUsed, stocks, teamAge, units } from './state'
+import { game, gpCooldown, myStock, objs, popCap, popUsed, stocks, teamAbilities, teamAge, teamRelics, units } from './state'
 import type { Unit, WorldObj } from './state'
-import { selected } from './ui'
+import { controlGroups, selected, ui } from './ui'
 import { lookAtCell, toScreen, view } from './view'
 
 const screen = (x: number, y: number) => { const s = toScreen(x, y); return { sx: s.x, sy: s.y } }
 const describeUnit = (u: Unit) => ({
  id: u.id, team: u.team, kind: u.kind, x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp,
- cargo: u.cargo, shown: { ...u.shown }, selected: selected.has(u), ...screen(u.x, u.y - 10)
+ cargo: u.cargo, relic: u.relic, attackMoveCell: u.attackMoveCell, shown: { ...u.shown }, selected: selected.has(u), ...screen(u.x, u.y - 10)
 })
 const describeObj = (o: WorldObj) => ({
  id: o.id, type: o.type, team: o.team, name: names[o.type], x: o.x, y: o.y, w: o.w, h: o.h, axis: o.axis,
- left: o.left, maxLeft: o.maxLeft, hp: o.hp, maxHp: o.maxHp, site: !!o.site, queue: o.queue.slice(), autoQueue: o.autoQueue.slice(),
+ left: o.left, maxLeft: o.maxLeft, hp: o.hp, maxHp: o.maxHp, level: o.level, upgrading: !!o.upgrade, site: !!o.site, queue: o.queue.slice(), autoQueue: o.autoQueue.slice(),
  targetObj: o.targetObj ?? -1,
  ...screen(o.cx, o.cy),
  wallMask: o.type === T.WALL ? wallMask(o.x, o.y, o.team) : 0,
@@ -31,7 +33,13 @@ const describeObj = (o: WorldObj) => ({
  get stats() { return { ...myStock() } },
  get allStocks() { return stocks.map(s => ({ ...s })) },
  get age() { return teamAge[game.myTeam] },
+ get relics() { return teamRelics[game.myTeam].slice() },
+ get attackMove() { return ui.attackMove },
+ get controlGroups() { return controlGroups.map((g, n) => ({ group: n, count: g.size })).filter(x => x.group > 0 && x.count > 0) },
+ fogAt: (gx: number, gy: number) => fog[idx(gx, gy)],
  get gpCooldown() { return { ...gpCooldown[game.myTeam] } },
+ get abilities() { return { ...teamAbilities[game.myTeam] } },
+ get powerPreview() { return ui.power ? { power: ui.power, radius: powerRadius(game.myTeam, ui.power), pos: ui.powerPos ? { ...ui.powerPos } : null } : null },
  get muted() { return isMuted() },
  get villagerCounts() { const { other: _, ...counts } = villagerCounts(); return counts },
  get pop() { return { used: popUsed(game.myTeam), cap: popCap(game.myTeam) } },

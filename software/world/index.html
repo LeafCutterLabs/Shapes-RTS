@@ -21,17 +21,19 @@ button,select,label,input{pointer-events:auto;cursor:pointer;background:#fff2cf;
 
 #minimap{inset:auto 12px 12px auto;width:220px;height:110px;cursor:pointer;filter:drop-shadow(0 3px 8px #0a1d2488)}
 footer{right:244px;align-items:flex-end}
-#hint{max-width:max(240px,calc(100% - 330px))}
+#hint{flex:1 1 180px;min-width:160px;padding:8px 12px}
+#play{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#play button{padding:8px 10px}
 @media(max-width:760px){#minimap{width:132px;height:66px;right:6px;bottom:6px}footer{right:6px}#hint{flex:0 0 calc(100% - 140px);max-width:none}#play,#editbar{flex-basis:calc(100% - 140px);max-width:calc(100% - 140px)}}
 
 details{position:relative;pointer-events:auto}
 summary{cursor:pointer;list-style:none}
 #legend{position:absolute;right:0;top:52px;width:240px;max-height:65vh;overflow:auto}#legend div{display:flex;align-items:center;gap:10px;margin:2px 0}#legend img{width:34px;height:38px;object-fit:contain}
 
-#plans{display:flex;gap:4px;flex-wrap:wrap;flex-basis:100%}
-#plans button{display:flex;align-items:center;text-align:left;gap:5px;padding:4px 8px;font-size:13.5px;position:relative}
-#plans img{width:26px;height:30px;object-fit:contain}
-#plans small{display:block;font-size:11px}
+#plans{display:flex;gap:3px;flex-wrap:wrap;flex-basis:100%}
+#plans button{display:flex;align-items:center;text-align:left;gap:3px;padding:3px 5px;font-size:11.5px;position:relative}
+#plans img{width:20px;height:24px;object-fit:contain}
+#plans small{display:block;font-size:10px}
 #plans .short small{color:#9b3a22}
 #plans .qbadge{background:#132f39;color:#ffdb87;border-radius:999px;padding:1px 6px;font-size:11px;margin-left:4px}
 #plans .train-wrap{display:inline-flex;align-items:stretch}
@@ -42,7 +44,24 @@ summary{cursor:pointer;list-style:none}
 #plans .train-wrap.auto-on > button.auto-btn{background:#2db85d;border-color:#1e8c44;color:#ffffff}
 #plans button.ageup-btn{background:linear-gradient(180deg,#ffe499,#f0bc47);border-color:#d1911f;color:#2c1d07;font-weight:700}
 #plans button.ageup-btn:hover{background:linear-gradient(180deg,#ffefbd,#ffcb57)}
+#plans button.upgrade-btn{background:linear-gradient(180deg,#d8f4ff,#8fd3f4);border-color:#2c87b5;color:#0e2e3d;font-weight:700}
+#plans button.upgrade-btn:hover:not(:disabled){background:linear-gradient(180deg,#eaf9ff,#a8e0fa)}
+#plans button.upgrade-btn.maxed{opacity:.72;cursor:default;background:#d8e3e6;border-color:#8da6ad;color:#354a4f}
+#plans button.ability-btn{background:linear-gradient(180deg,#f2e1ff,#cfa3f7);border-color:#7d42b8;color:#27103d;font-weight:700}
+#plans button.ability-btn:hover:not(:disabled){background:linear-gradient(180deg,#f9f0ff,#ddb8ff)}
+#plans button.ability-btn.maxed{opacity:.72;cursor:default;background:#e4dce8;border-color:#9e8da8;color:#3d3247}
+#plans button.ability-btn .act-icon{font-size:18px;width:24px;text-align:center;flex-shrink:0}
+#plans button.destroy-btn{background:#fbe1dc;border-color:#c95b49;color:#5c1910;font-weight:700}
+#plans button.destroy-btn:hover{background:#f7c5bc}
+#plans button.destroy-btn.confirming{background:#d93829;border-color:#ffdb87;color:#fff6db;box-shadow:0 0 0 2px #ffdb8788}
+#plans button.destroy-btn .act-icon{font-size:16px;font-weight:900;width:22px;text-align:center;flex-shrink:0}
 .age-chip{background:#2a4526!important;border-color:#ffdb8788!important;color:#ffdf8d!important;font-family:Georgia,serif!important;font-weight:700!important}
+.relic-chip{background:#341f47!important;border-color:#d89eff99!important;color:#f3d4ff!important}
+#atkMove{background:#ffd2b8;border-color:#c95c34;color:#3d1408;font-weight:700}
+#atkMove.active{background:#ff6b3d;color:#fff;box-shadow:0 0 0 2px #fff,0 0 12px #ff7b47}
+#groups{display:inline-flex;gap:4px;align-items:center}
+.grp-btn{padding:6px 9px;font-size:13px;font-weight:700;background:#193e4c;color:#ffdf8d;border:1px solid #e9cb8c88}
+.grp-btn:hover{background:#2a5c6e}
 #muteBtn{padding:9px 11px;font-size:15px}
 .gp-btn{font-weight:700;transition:transform .1s,box-shadow .12s}
 #gpHeal{background:linear-gradient(180deg,#9df2e6,#42c5b8);border-color:#1e8a80;color:#0a2f2c}
@@ -119,6 +138,7 @@ summary{cursor:pointer;list-style:none}
       <svg class=cube viewBox="0 0 20 20" aria-hidden=true><polygon points="10,2 18,6 10,10 2,6" fill="#ffd98a"/><polygon points="2,6 10,10 10,18 2,14" fill="#e6a93c" opacity=".85"/><polygon points="18,6 10,10 10,18 18,14" fill="#b0791c" opacity=".85"/></svg>
       <span class=res-v id=vil_Build><span class=vdot></span>0</span>
     </button>
+    <button type=button class="hud-chip relic-chip" id=relicChip hidden aria-label="Garrisoned Relics" title="Garrisoned Relics">✦ <span class=res-val id=relicVal>0</span></button>
   </div>
   <button type=button id=idleFlag hidden aria-label="Idle villagers" title="Idle villagers · Click to cycle (or press .), double-click or Shift+click to select all">
     <svg viewBox="0 0 20 20" aria-hidden=true><rect x=3 y=2 width=2.4 height=16 rx=1 fill="#5c390c"/><path d="M5.4 3.2C9 2 12 4.6 17 3.4v7.2c-5 1.2-8-1.4-11.6-.2z" fill="#d93829" stroke="#781910" stroke-width=.8"/></svg>
@@ -139,7 +159,7 @@ summary{cursor:pointer;list-style:none}
 <footer>
   <div id=plans hidden></div>
   <div id=hint class=panel>Loading village…</div>
-  <div id=play><button id=build>Build</button> <button id=all>Select all</button> <button id=box>Box select</button> <button id=clear>Clear</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power · Click map to call a Meteor Strike">☄ Meteor</button></div>
+  <div id=play><button id=build>Build</button> <button id=atkMove hidden aria-label="Attack-Move" title="Attack-Move (Q) · Click map to march and fight enemies on sight">⚔ Attack</button> <span id=groups hidden></span> <button id=all>Select all</button> <button id=box>Box select</button> <button id=clear>Clear</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power · Click map to call a Meteor Strike">☄ Meteor</button></div>
   <div id=editbar hidden><select id=brush aria-label="Map brush"></select><button id=undo>Undo</button><button id=save>Save map</button><button id=exportMap>Export</button><label>Import<input type=file hidden id=upload accept=".json"></label><button id=reset>Original</button></div>
 </footer>
 

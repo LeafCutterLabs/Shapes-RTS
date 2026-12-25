@@ -1,11 +1,11 @@
 // Damage, targeting, projectiles, God Powers and winning.
-import { BONUS_DAMAGE, T, TEAM_HUE, TEAM_NAME } from './config'
+import { abilityCooldownRate, abilityHealStats, abilityMeteorStats, BONUS_DAMAGE, T, TEAM_HUE, TEAM_NAME } from './config'
 import type { GodPower, Team, UnitKind } from './config'
 import { healSparkle, shockwaves, spawnBurst, tickShockwaves } from './effects'
 import { emit } from './events'
-import { toGridX, toGridY } from './grid'
+import { cell, idx, toGridX, toGridY, valid, X, Y } from './grid'
 import {
- buildings, game, gpCooldown, healSprings, isAlly, isEnemy, meteors, objs, projectiles, removeObj, removeUnit, unitById, units
+ addObj, buildings, game, gpCooldown, healSprings, isAlly, isEnemy, meteors, objs, occ, projectiles, removeObj, removeUnit, teamAbilities, unitById, units
 } from './state'
 import type { Unit, WorldObj } from './state'
 
@@ -76,6 +76,21 @@ export function damageUnit(target: Unit, dmg: number) {
  target.hp -= dmg; target.flash = 0.16
  if (target.hp > 0) return
  spawnBurst(target.x, target.y, `hsl(${TEAM_HUE[target.team]} 76% 58%)`, 8)
+ if (target.relic >= 0) {
+  const c = cell(target.x, target.y)
+  const gx = c >= 0 ? X(c) : 36, gy = c >= 0 ? Y(c) : 36
+  let placed = false
+  for (let r = 0; r <= 4 && !placed; r++) {
+   for (let dy = -r; dy <= r && !placed; dy++) for (let dx = -r; dx <= r && !placed; dx++) {
+    const nx = gx + dx, ny = gy + dy
+    if (!valid(nx, ny) || game.terrain[idx(nx, ny)] >= 3 || occ[idx(nx, ny)] >= 0) continue
+    const dropped = addObj(T.RELIC, nx, ny)
+    dropped.relicKind = target.relic
+    placed = true
+   }
+  }
+  target.relic = -1
+ }
  removeUnit(target)
  for (const u of units) if (u.attackUnit === target.id) u.attackUnit = -1
  for (const b of buildings.values()) if (b.targetUnit === target.id) delete b.targetUnit
@@ -87,6 +102,7 @@ export function damageObj(target: WorldObj, dmg: number) {
  if (target.hp > 0) return
  spawnBurst(target.cx, target.cy, `hsl(${TEAM_HUE[target.team]} 76% 52%)`, 14)
  removeObj(target)
+ if (target.type === T.TOWN_CENTER) addObj(T.SETTLEMENT, target.x, target.y)
  for (const u of units) {
   if (u.attackObj === target.id) u.attackObj = -1
   if (u.goalObj === target.id) u.goalObj = -1
@@ -140,32 +156,46 @@ export function tickProjectiles(dt: number) {
 }
 
 // ---------------------------------------------------------------- God Powers
-export const GOD_POWERS: Record<GodPower, { name: string; age: number; cooldown: number }> = {
- heal: { name: 'Healing Spring', age: 2, cooldown: 75 },
- meteor: { name: 'Meteor Strike', age: 3, cooldown: 90 }
+export const GOD_POWERS: Record<GodPower, { name: string; age: number; cooldown: number; radius: number; buildingRadius: number }> = {
+ heal: { name: 'Healing Spring', age: 2, cooldown: 75, radius: 95, buildingRadius: 0 },
+ meteor: { name: 'Meteor Strike', age: 3, cooldown: 90, radius: 115, buildingRadius: 125 }
 }
+export const cooldownRate = (team: Team) => abilityCooldownRate(teamAbilities[team].cooldown)
+export const powerRadius = (team: Team, power: GodPower) =>
+ power === 'heal' ? abilityHealStats(teamAbilities[team].heal).radius : abilityMeteorStats(teamAbilities[team].meteor).radius
+export const powerBuildingRadius = (team: Team, power: GodPower) =>
+ power === 'meteor' ? abilityMeteorStats(teamAbilities[team].meteor).buildingRadius : 0
 
 export function castGodPower(team: Team, power: GodPower, x: number, y: number) {
  gpCooldown[team][power] = GOD_POWERS[power].cooldown
  if (power === 'heal') {
-  healSprings.push({ x, y, team, left: 25, pulse: 0 })
+  const s = abilityHealStats(teamAbilities[team].heal)
+  healSprings.push({ x, y, team, left: s.duration, pulse: 0, radius: s.radius, rate: s.rate })
   spawnBurst(x, y, '#73fff0', 14)
- } else meteors.push({ sx: x - 150, sy: y - 340, tx: x, ty: y, t: 0, dur: 0.65, team })
+ } else {
+  const s = abilityMeteorStats(teamAbilities[team].meteor)
+  meteors.push({ sx: x - 150, sy: y - 340, tx: x, ty: y, t: 0, dur: 0.65, team, radius: s.radius, buildingRadius: s.buildingRadius, unitDmg: s.unitDmg, buildingDmg: s.buildingDmg })
+ }
  emit.sound(power)
 }
 
 // Areas of effect are squashed vertically to match the isometric ground.
-const areaDistance = (x: number, y: number, ax: number, ay: number) => Math.hypot(x - ax, (y - ay) * 1.45)
+export const AREA_SQUASH = 1.45
+export const areaDistance = (x: number, y: number, ax: number, ay: number) => Math.hypot(x - ax, (y - ay) * AREA_SQUASH)
 
 export function tickGodPowers(dt: number) {
- for (const cd of gpCooldown) { cd.heal = Math.max(0, cd.heal - dt); cd.meteor = Math.max(0, cd.meteor - dt) }
+ for (let t = 0; t < gpCooldown.length; t++) {
+  const step = dt * cooldownRate(t as Team)
+  gpCooldown[t].heal = Math.max(0, gpCooldown[t].heal - step)
+  gpCooldown[t].meteor = Math.max(0, gpCooldown[t].meteor - step)
+ }
 
  for (let k = healSprings.length - 1; k >= 0; k--) {
   const hs = healSprings[k]
   hs.left -= dt; hs.pulse += dt
   if (hs.left <= 0) { healSprings.splice(k, 1); continue }
   for (const u of units) {
-   if (u.hp < u.maxHp && isAlly(hs.team, u.team) && areaDistance(u.x, u.y, hs.x, hs.y) <= 95) u.hp = Math.min(u.maxHp, u.hp + 24 * dt)
+   if (u.hp < u.maxHp && isAlly(hs.team, u.team) && areaDistance(u.x, u.y, hs.x, hs.y) <= hs.radius) u.hp = Math.min(u.maxHp, u.hp + hs.rate * dt)
   }
   if (Math.random() < dt * 7) healSparkle(hs.x, hs.y)
  }
@@ -174,16 +204,16 @@ export function tickGodPowers(dt: number) {
   const m = meteors[k]
   if ((m.t += dt) < m.dur) continue
   meteors.splice(k, 1)
-  shockwaves.push({ x: m.tx, y: m.ty, age: 0, dur: 0.55, maxR: 120, color: '#ff7a33' })
+  shockwaves.push({ x: m.tx, y: m.ty, age: 0, dur: 0.55, maxR: Math.round(m.radius * 1.05), color: '#ff7a33' })
   spawnBurst(m.tx, m.ty, '#ff9d3b', 22)
   spawnBurst(m.tx, m.ty, '#ff4522', 14)
   for (const u of units.slice()) {
    const d = areaDistance(u.x, u.y, m.tx, m.ty)
-   if (d <= 115 && isEnemy(m.team, u.team)) damageUnit(u, Math.round(160 * (1 - 0.35 * d / 115)))
+   if (d <= m.radius && isEnemy(m.team, u.team)) damageUnit(u, Math.round(m.unitDmg * (1 - 0.35 * d / m.radius)))
   }
   for (const o of [...buildings.values()]) {
    const d = areaDistance(o.cx, o.cy, m.tx, m.ty)
-   if (d <= 125 && isEnemy(m.team, o.team)) damageObj(o, Math.round(220 * (1 - 0.3 * d / 125)))
+   if (d <= m.buildingRadius && isEnemy(m.team, o.team)) damageObj(o, Math.round(m.buildingDmg * (1 - 0.3 * d / m.buildingRadius)))
   }
  }
  tickShockwaves(dt)

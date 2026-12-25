@@ -1,12 +1,13 @@
 // What each unit does every step: fight, repair, build, gather and walk.
-import { item, names, SIEGE_DAMAGE, T, UNIT_SPECS } from './config'
+import { farmFoodLoad, item, lumberCampBonus, names, RELIC_SPECS, SIEGE_DAMAGE, T, UNIT_SPECS } from './config'
 import type { Resource } from './config'
 import { damageObj, damageUnit, distToObj, distUnits, nearestEnemyBuilding, nearestEnemyUnit, nearestEnemyWall, shoot, withBonus } from './combat'
+import { spawnBurst } from './effects'
 import { emit } from './events'
 import { cell, idx, N, px, py, X, Y } from './grid'
 import { canReach, cellOf, clearLine, forestEdge, goCell, goObj, homeCell, pathToObj, sendToGather, walkable } from './paths'
 import {
- damageMult, buildings, game, isAlly, isEnemy, isTree, nextRand, objs, removeObj, stocks, townCenter, unitById, units
+ damageMult, buildings, game, isAlly, isEnemy, isTree, nextRand, objs, relicGatherMult, removeObj, stocks, teamRelics, townCenter, townCenters, unitById, units
 } from './state'
 import type { Unit, WorldObj } from './state'
 
@@ -170,25 +171,51 @@ function nextJob(u: Unit) {
  else u.goalObj = -1
 }
 
-/** Heads for the Town Center, or for wood the closest of it and the Lumber Camps. */
+/** Heads for the closest Town Center, or for wood the closest Town Center or Lumber Camp. */
 function returnLoad(u: Unit, wood: boolean) {
- const tc = townCenter(u.team)
- if (!tc) return false
- if (!wood) return goObj(u, tc)
+ const tcs = townCenters(u.team, true)
+ if (!tcs.length) {
+  const tc = townCenter(u.team)
+  return !!tc && goObj(u, tc)
+ }
+ if (!wood && tcs.length === 1) return goObj(u, tcs[0])
  const from = cellOf(u)
  let drop: WorldObj | null = null, best = Infinity
  for (const o of buildings.values()) {
-  if (o.team !== u.team || (o !== tc && (o.type !== T.LUMBER_CAMP || o.site))) continue
+  if (o.team !== u.team || o.site) continue
+  if (o.type !== T.TOWN_CENTER && (!wood || o.type !== T.LUMBER_CAMP)) continue
   const length = pathToObj(from, o, u.team)?.length ?? Infinity
   if (length < best) { best = length; drop = o }
  }
  return !!drop && goObj(u, drop)
 }
 
+function nearestFriendlyTc(u: Unit): WorldObj | null {
+ const tcs = townCenters(u.team, true)
+ if (!tcs.length) return null
+ if (tcs.length === 1) return tcs[0]
+ let best = tcs[0], bestD = distToObj(u, best)
+ for (let k = 1; k < tcs.length; k++) {
+  const d = distToObj(u, tcs[k])
+  if (d < bestD) { bestD = d; best = tcs[k] }
+ }
+ return best
+}
+
 function work(u: Unit, dt: number) {
  const goal = objs.get(u.goalObj)
  if (u.cargo) {
-  stocks[u.team][u.cargo] += u.amount
+  let delivered = u.amount
+  if (u.cargo === 'Wood') {
+   let bestMult = 1
+   for (const b of buildings.values()) {
+    if (b.team === u.team && !b.site && b.type === T.LUMBER_CAMP && b.level > 1 && distToObj(u, b) <= 2.2) {
+     bestMult = Math.max(bestMult, lumberCampBonus(b.level))
+    }
+   }
+   if (bestMult > 1) delivered = Math.round(delivered * bestMult)
+  }
+  stocks[u.team][u.cargo] += delivered
   u.cargo = ''
   if (u.team === game.myTeam) { emit.sound('drop'); emit.changed() }
   if (goal && (goal.site || item[goal.type])) { if (!goObj(u, goal)) u.goalObj = -1 }
@@ -199,10 +226,10 @@ function work(u: Unit, dt: number) {
  if (goal.site) { construct(u, goal, goal.site, dt); return }
  const resource = item[goal.type]
  if (!resource) { u.goalObj = -1; return }
- if ((u.time += dt) < GATHER_TIME) return
+ if ((u.time += dt * relicGatherMult(u.team)) < GATHER_TIME) return
  if (!returnLoad(u, isTree(goal))) { u.goalObj = -1; return }
  u.cargo = resource
- if (goal.type === T.FARM) { u.amount = LOAD; return }
+ if (goal.type === T.FARM) { u.amount = farmFoodLoad(goal.level); return }
  u.amount = Math.min(LOAD, goal.left)
  goal.left -= u.amount
  if (goal.left > 0) return
@@ -269,23 +296,66 @@ export function tickUnit(u: Unit, dt: number) {
   const foe = unitById.get(u.attackUnit)
   if (foe && isEnemy(u.team, foe.team)) { fightUnit(u, foe, dt); return }
   u.attackUnit = -1
+  if (u.attackMoveCell >= 0) goCell(u, u.attackMoveCell)
  }
  if (u.attackObj >= 0) {
   const target = objs.get(u.attackObj)
   if (target && isEnemy(u.team, target.team)) { fightBuilding(u, target, dt); return }
   u.attackObj = -1
+  if (u.attackMoveCell >= 0) goCell(u, u.attackMoveCell)
  }
  if (u.repairObj >= 0) {
   const o = objs.get(u.repairObj)
   if (o && !o.site && o.hp < o.maxHp && isAlly(o.team, u.team)) { repair(u, o, dt); return }
   u.repairObj = -1; u.time = 0
  }
- // Idle soldiers pick their own fights.
- if (u.kind !== 'villager' && !u.route.length) {
-  const foe = nearestEnemyUnit(u, 5.5)
+ // Relic pickup & garrisoning at a friendly Town Center.
+ if (u.relic >= 0) {
+  const tc = nearestFriendlyTc(u)
+  if (tc && distToObj(u, tc) <= 1.8) {
+   const kind = u.relic
+   teamRelics[u.team].push(kind)
+   u.relic = -1; u.goalObj = -1; u.route = []
+   spawnBurst(tc.cx, tc.cy - 26, '#e08cff', 16)
+   if (u.team === game.myTeam) {
+    const spec = RELIC_SPECS[kind] ?? RELIC_SPECS[0]
+    emit.sound('ageUp'); emit.changed()
+    emit.hint(`Relic garrisoned! ${spec.name} (${spec.bonus})`)
+   }
+   return
+  }
+  if (!u.route.length && tc) goObj(u, tc)
+ } else if (u.kind !== 'villager' && u.goalObj >= 0) {
+  const target = objs.get(u.goalObj)
+  if (target?.type === T.RELIC) {
+   if (distToObj(u, target) <= 1.65) {
+    const kind = target.relicKind ?? 0
+    u.relic = kind
+    removeObj(target)
+    u.goalObj = -1; u.route = []
+    const tc = nearestFriendlyTc(u)
+    if (tc) goObj(u, tc)
+    if (u.team === game.myTeam) {
+     const spec = RELIC_SPECS[kind] ?? RELIC_SPECS[0]
+     emit.sound('drop')
+     emit.hint(`Picked up ${spec.name} (${spec.bonus}) · Carrying to Town Center!`)
+    }
+    return
+   }
+  } else u.goalObj = -1
+ }
+ // Attack-moving soldiers engage enemies spotted along the way; idle soldiers also pick fights.
+ if (u.kind !== 'villager' && u.relic < 0 && (!u.route.length || u.attackMoveCell >= 0)) {
+  const foe = nearestEnemyUnit(u, u.attackMoveCell >= 0 ? 6.0 : 5.5)
   if (foe) { u.attackUnit = foe.id; return }
-  const target = nearestEnemyBuilding(u, 4.2)
+  const target = nearestEnemyBuilding(u, u.attackMoveCell >= 0 ? 4.5 : 4.2)
   if (target) { u.attackObj = target.id; return }
+  if (!u.route.length && u.attackMoveCell >= 0) {
+   const at = cellOf(u)
+   if (at < 0 || Math.hypot(X(at) - X(u.attackMoveCell), Y(at) - Y(u.attackMoveCell)) <= 2.5 || !goCell(u, u.attackMoveCell)) {
+    u.attackMoveCell = -1
+   }
+  }
  }
  if (!u.cargo && u.goalObj >= 0 && !objs.has(u.goalObj)) { u.route = []; nextJob(u); return }
  if (u.route.length) {

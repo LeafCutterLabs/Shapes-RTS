@@ -7,8 +7,27 @@ import type { WorldObj } from './state'
 
 const at = (x: number, y: number) => valid(x, y) ? objs.get(occ[idx(x, y)]) : undefined
 
+/** Neutral Settlement near `center` (snaps within 2 cells so placing a Town Center is effortless). */
+export function settlementAt(center: number): WorldObj | null {
+ if (center < 0) return null
+ const cx = X(center), cy = Y(center)
+ const direct = at(cx, cy)
+ if (direct?.type === T.SETTLEMENT) return direct
+ for (let r = 1; r <= 2; r++) {
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+   const o = at(cx + dx, cy + dy)
+   if (o?.type === T.SETTLEMENT) return o
+  }
+ }
+ return null
+}
+
 /** Top-left cell of a building whose middle is at `center`. */
 export function anchorFor(center: number, t: number, axis: Axis): [number, number] {
+ if (t === T.TOWN_CENTER) {
+  const s = settlementAt(center)
+  if (s) return [s.x, s.y]
+ }
  const [w, h] = footprint(t, axis)
  return [X(center) - Math.floor(w / 2), Y(center) - Math.floor(h / 2)]
 }
@@ -38,6 +57,7 @@ export function wallsUnderGate(center: number, axis: Axis, team: Team): WorldObj
 
 export function canPlace(type: number, center: number, axis: Axis, team: Team) {
  if (type === T.GATE) return !!wallsUnderGate(center, axis, team)
+ if (type === T.TOWN_CENTER) return !!settlementAt(center)
  return footprintOpen(...anchorFor(center, type, axis), ...footprint(type, axis))
 }
 

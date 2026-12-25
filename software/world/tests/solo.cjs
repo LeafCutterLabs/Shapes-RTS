@@ -74,7 +74,7 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
    })
    return {
     tcs,
-    buildings: b.objects.filter(o => o.type < 7 || o.type > 10).map(o => o.type),
+    buildings: b.objects.filter(o => (o.type < 7 || o.type > 10) && o.type !== 16 && o.type !== 17).map(o => o.type),
     blueVillagers: b.workers.length,
     stocks: b.allStocks,
     seats: b.seats,

@@ -4,9 +4,10 @@
 // so their overlaps are worked out once, when they appear, and kept as a graph. Each frame adds only the
 // moving units to that graph and walks it from back to front.
 import { building, colors, isTreeType, resourceBox, T, TEAM_HUE } from './config'
+import { isObjExplored, isUnitVisible } from './fog'
 import { cell, N, toGridX, toGridY } from './grid'
 import { wallMask } from './placement'
-import { gateParts, resourcePrism, structure } from './sprites'
+import { gateParts, relicSprite, resourcePrism, settlementSprite, structure } from './sprites'
 import type { Sprite } from './sprites'
 import { game, objs, occ, teamAge, units } from './state'
 import type { Unit, WorldObj } from './state'
@@ -83,7 +84,7 @@ function itemsFor(o: WorldObj): Item[] {
   if (o.axis === 0) { arch.y1 += 0.55; arch.y2 += 0.1 } else { arch.x1 += 0.55; arch.x2 += 0.1 }
   return [slice('back', -16, 0, 1), arch, slice('front', 18, 4, 5)]
  }
- if (building(o.type)) {
+ if (building(o.type) || o.type === T.SETTLEMENT || o.type === T.RELIC) {
   const sp = spriteFor(o)
   bound(it, sp.ox, sp.w - sp.ox, sp.oy, sp.h - sp.oy)
  } else {
@@ -162,9 +163,11 @@ export function visibleItems(): Item[] {
  visible.length = moving.length = sorted.length = 0
  for (const it of statics) {
   it.order = -1
+  if (it.o && !isObjExplored(it.o)) continue
   if (it.sx2 >= L && it.sx1 <= R && it.sy2 >= U && it.sy1 <= D) visible.push(it)
  }
  if (!game.editing) units.forEach((u, k) => {
+  if (!isUnitVisible(u)) return
   const it = unitItems[k] ??= newItem()
   it.u = u
   // Covers the sprite, its weapon, carried cargo, shadow and selection ring.
@@ -226,6 +229,8 @@ export function resourceHeight(o: WorldObj) {
 export function spriteFor(o: WorldObj, part: Item['part'] = null): Sprite {
  const hue = TEAM_HUE[o.team]
  if (part) return gateParts(hue, o.axis)[part]
+ if (o.type === T.SETTLEMENT) return settlementSprite()
+ if (o.type === T.RELIC) return relicSprite(o.relicKind ?? 0)
  if (o.type === T.WALL) {
   if (o.wallVersion !== game.mapVersion) { o.wallVersion = game.mapVersion; o.wallMask = wallMask(o.x, o.y, o.team) }
   return structure(o.type, hue, o.wallMask)

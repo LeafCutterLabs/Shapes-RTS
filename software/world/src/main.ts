@@ -6,6 +6,7 @@ import './toolbar'
 import { AGE_SPEC, T } from './config'
 import { tickParticles, tickPings } from './effects'
 import { emit } from './events'
+import { updateFog } from './fog'
 import { syncHud } from './hud'
 import { marquee, tickInput } from './input'
 import { openLobby } from './lobby'
@@ -17,13 +18,13 @@ import { playSfx } from './sfx'
 import { simStep } from './sim'
 import { tickSmooth } from './smooth'
 import { game } from './state'
-import { hint, selected, ui } from './ui'
+import { hint, removeUnitFromGroups, selected, ui } from './ui'
 import { $, resize } from './view'
 
 emit.hint = hint
 emit.sound = playSfx
 emit.changed = () => { ui.hudDirty = true }
-emit.unitDied = u => { selected.delete(u) }
+emit.unitDied = u => { selected.delete(u); removeUnitFromGroups(u) }
 emit.objRemoved = o => { if (ui.building === o) closeMenus() }
 emit.gameOver = showResult
 emit.ageReached = (team, age) => {
@@ -35,7 +36,8 @@ emit.ageReached = (team, age) => {
 }
 
 const HUD_MS = 180 // cooldowns and queues tick, so refresh the HUD this often even without events
-let then = performance.now(), hudAt = 0, fpsAt = then, frames = 0
+const FOG_MS = 110
+let then = performance.now(), hudAt = 0, fogAt = 0, fpsAt = then, frames = 0
 
 function frame(now: number) {
  // The first frame's timestamp can be slightly before the page finished loading, so never step backwards.
@@ -48,6 +50,7 @@ function frame(now: number) {
  tickSmooth(dt, game.mode === 'lan')
  tickParticles(dt)
  tickPings(dt)
+ if (now - fogAt > FOG_MS) { fogAt = now; updateFog() }
  if (ui.hudDirty || now - hudAt > HUD_MS) { hudAt = now; syncHud() }
  drawFrame(now, marquee())
  drawMinimap(now)

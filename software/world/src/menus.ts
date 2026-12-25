@@ -1,14 +1,14 @@
 // The Build and Train menus at the bottom of the screen.
 import {
- AGE_SPEC, footprint, MAX_QUEUE, names, plans, T, TEAM_HUE, trainableAt, UNIT_SPECS
+ ABILITY_UPGRADE_ORDER, ABILITY_UPGRADES, AGE_SPEC, BUILDING_UPGRADES, buildingUpgradeSpec, destroyRefund, footprint, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, plans, T, TEAM_HUE, trainableAt, UNIT_SPECS
 } from './config'
-import type { NextAge, Plan, UnitKind } from './config'
+import type { AbilityUpgrade, NextAge, Plan, UnitKind } from './config'
 import { issueCmd } from './net'
 import { structure, unitSprite } from './sprites'
 import type { Sprite } from './sprites'
-import { canPay, game, popCap, popUsed, teamAge, villagerTask } from './state'
+import { canPay, game, objs, popCap, popUsed, teamAbilities, teamAge, villagerTask } from './state'
 import type { WorldObj } from './state'
-import { hasSelectedVillagers, hint, myUnits, selected, setBoxing, ui } from './ui'
+import { hasSelectedVillagers, hint, myUnits, selected, setBoxing, setPower, ui } from './ui'
 import { $ } from './view'
 
 const panel = $('plans')
@@ -25,8 +25,16 @@ function iconButton(sprite: Sprite, label: string, cost: string) {
 
 // Refreshes the open menu in place, so buttons are never rebuilt under the player's finger.
 let updaters: (() => void)[] = []
+let shownSite = false, shownLevel = 1, shownAge = 1, shownAbSig = ''
+const abSig = () => { const a = teamAbilities[game.myTeam]; return `${a.cooldown},${a.heal},${a.meteor}` }
 export function updateMenu() {
- if (ui.menu === 'train' && (!ui.building || ui.building.site)) closeMenus()
+ if (ui.menu === 'train') {
+  const b = ui.building
+  if (!b || !objs.has(b.id)) { closeMenus(); return }
+  if (shownSite !== !!b.site || shownLevel !== b.level || (b.type === T.TOWN_CENTER && (shownAge !== teamAge[game.myTeam] || shownAbSig !== abSig()))) {
+   showTrainMenu(b); return
+  }
+ }
  updaters.forEach(update => update())
 }
 
@@ -113,22 +121,126 @@ function ageUpButton(o: WorldObj, target: NextAge) {
  return b
 }
 
+function upgradeButton(o: WorldObj) {
+ const team = game.myTeam
+ const variant = o.type === T.WALL ? 3 : o.type === T.GATE ? o.axis : 0
+ const sprite = structure(o.type, TEAM_HUE[team], variant)
+ if (o.level >= MAX_BUILDING_LEVEL) {
+  const { b } = iconButton(sprite, `Lv ${o.level} · Max`, 'Fully upgraded')
+  b.id = 'upgradeBtn'; b.className = 'upgrade-btn maxed'; b.type = 'button'; b.disabled = true
+  return b
+ }
+ const target = o.level + 1, spec = buildingUpgradeSpec(o.type, target)!
+ const cost = { wood: spec.wood, stone: spec.stone, gold: spec.gold }
+ const costStr = costText([[spec.wood, 'w'], [spec.stone, 's'], [spec.gold, 'g']])
+ const { b, title } = iconButton(sprite, '', `${costStr} · ${spec.desc}`)
+ const label = document.createElement('b')
+ label.className = 'age-lbl'
+ title.prepend(label)
+ b.id = 'upgradeBtn'; b.className = 'upgrade-btn'; b.type = 'button'
+ b.title = `Upgrade ${names[o.type]} to Lv ${target}: ${spec.desc}`
+ const percent = () => `${Math.round((o.upgrade?.prog ?? 0) * 100)}%`
+ b.onclick = () => {
+  if (o.upgrade) return hint(`Upgrading ${names[o.type]} to Lv ${target} (${percent()})…`)
+  if (!canPay(team, cost)) {
+   return hint(`Gather ${costText([[spec.wood, ' wood'], [spec.stone, ' stone'], [spec.gold, ' gold']])} to upgrade ${names[o.type]}.`)
+  }
+  issueCmd({ t: 'upgradeBuilding', team, objId: o.id })
+ }
+ updaters.push(() => {
+  b.classList.toggle('short', !o.upgrade && !canPay(team, cost))
+  b.classList.toggle('active', !!o.upgrade)
+  label.textContent = o.upgrade ? `Upgrading · ${percent()}` : `Upgrade · Lv ${target}`
+ })
+ return b
+}
+
+function destroyButton(o: WorldObj) {
+ const team = game.myTeam, refund = destroyRefund(o.type)
+ const refundText = costText([[refund.wood, 'w'], [refund.stone, 's']])
+ const baseLabel = o.site ? 'Cancel build' : 'Destroy'
+ const baseSub = refundText ? `Refund +${refundText}` : 'Remove building'
+ const b = document.createElement('button'), icon = document.createElement('span'), title = document.createElement('span'), small = document.createElement('small')
+ const label = document.createElement('b')
+ b.id = 'destroyBtn'; b.className = 'destroy-btn'; b.type = 'button'
+ icon.className = 'act-icon'; icon.textContent = '✕'
+ label.textContent = baseLabel; small.textContent = baseSub
+ title.append(label, small); b.append(icon, title)
+ b.title = `${baseLabel} ${names[o.type]} (click twice to confirm)`
+ let confirming = false, timer = 0
+ const reset = () => {
+  confirming = false; clearTimeout(timer)
+  b.classList.remove('confirming')
+  label.textContent = baseLabel; small.textContent = baseSub
+ }
+ b.onclick = () => {
+  if (!confirming) {
+   confirming = true
+   b.classList.add('confirming')
+   label.textContent = o.site ? 'Confirm cancel?' : 'Confirm destroy?'
+   small.textContent = 'Click again to confirm'
+   hint(`Click "${label.textContent}" again to remove ${names[o.type]}.`)
+   timer = window.setTimeout(reset, 4000)
+   return
+  }
+  reset()
+  issueCmd({ t: 'destroyBuilding', team, objId: o.id })
+ }
+ return b
+}
+
+function abilityUpgradeButton(ability: AbilityUpgrade) {
+ const team = game.myTeam, spec = ABILITY_UPGRADES[ability], cur = teamAbilities[team][ability]
+ const b = document.createElement('button'), icon = document.createElement('span'), title = document.createElement('span'), small = document.createElement('small')
+ const label = document.createElement('b')
+ b.id = 'ab_' + ability; b.className = 'ability-btn'; b.type = 'button'
+ icon.className = 'act-icon'; icon.textContent = spec.icon
+ title.append(label, small); b.append(icon, title)
+ if (cur >= MAX_ABILITY_LEVEL) {
+  b.classList.add('maxed'); b.disabled = true
+  label.textContent = `${spec.name} · Max`
+  small.textContent = spec.levels[MAX_ABILITY_LEVEL - 1].desc
+  return b
+ }
+ const lvSpec = spec.levels[cur], cost = { food: lvSpec.food, gold: lvSpec.gold }
+ label.textContent = `${spec.name} Lv ${cur + 1}`
+ small.textContent = `${lvSpec.food}f + ${lvSpec.gold}g · ${lvSpec.desc}`
+ b.title = `Upgrade ${spec.name} to Lv ${cur + 1}: ${lvSpec.desc}`
+ b.onclick = () => {
+  if (!canPay(team, cost)) return hint(`Gather ${lvSpec.food} food + ${lvSpec.gold} gold to upgrade ${spec.name}.`)
+  issueCmd({ t: 'upgradeAbility', team, ability })
+ }
+ updaters.push(() => { b.classList.toggle('short', !canPay(team, cost)) })
+ return b
+}
+
 export function showTrainMenu(o: WorldObj) {
  stopPlacing()
- ui.power = null
+ setPower(null)
  ui.building = o
+ shownSite = !!o.site
+ shownLevel = o.level
+ shownAge = teamAge[game.myTeam]
+ shownAbSig = abSig()
  open('train')
  const age = teamAge[game.myTeam]
- panel.append(...trainableAt(o.type, age).map(kind => trainButton(o, kind)))
- if (o.type === T.TOWN_CENTER && age < 3) panel.append(ageUpButton(o, (age + 1) as NextAge))
+ if (!o.site) {
+  panel.append(...trainableAt(o.type, age).map(kind => trainButton(o, kind)))
+  if (o.type === T.TOWN_CENTER && age < 3) panel.append(ageUpButton(o, (age + 1) as NextAge))
+  else if (o.type !== T.TOWN_CENTER && BUILDING_UPGRADES[o.type]) panel.append(upgradeButton(o))
+  if (o.type === T.TOWN_CENTER) {
+   for (const ab of ABILITY_UPGRADE_ORDER) if (age >= ABILITY_UPGRADES[ab].age) panel.append(abilityUpgradeButton(ab))
+  }
+ }
+ if (o.type !== T.TOWN_CENTER) panel.append(destroyButton(o))
  updateMenu()
 }
 
 // ---------------------------------------------------------------- Building
 function planButton(p: Plan) {
- const gate = p.type === T.GATE, wall = p.type === T.WALL, axis = gate ? ui.gateAxis : 0
+ const gate = p.type === T.GATE, wall = p.type === T.WALL, tc = p.type === T.TOWN_CENTER, axis = gate ? ui.gateAxis : 0
  const name = names[p.type], [w, h] = footprint(p.type, axis), price = { wood: p.wood, stone: p.stone }
- const cost = costText([[p.wood, ' wood'], [p.stone, ' stone']]) + (wall ? ' / tile' : gate ? ' on wall' : '')
+ const cost = costText([[p.wood, 'w'], [p.stone, 's']]) + (wall ? '/tile' : gate ? ' · wall' : tc ? ' · site' : '')
  const { b } = iconButton(structure(p.type, TEAM_HUE[game.myTeam], wall ? 3 : axis), `${name} (${w}×${h})`, cost)
  b.id = 'plan' + p.type; b.dataset.planType = String(p.type)
  b.onclick = () => {
@@ -144,6 +256,7 @@ function planButton(p: Plan) {
   updateMenu()
   hint(wall ? 'Wall · Left-drag to snap a wall line (right-click to cancel).'
    : gate ? 'Gatehouse · Click onto a straight 5-tile wall to convert it into a gate.'
+   : tc ? 'Town Center · Click onto a neutral Settlement foundation to expand (+10 pop).'
    : `${name} · Left-click open land to build, Shift+click to chain.`)
  }
  updaters.push(() => {
@@ -154,6 +267,7 @@ function planButton(p: Plan) {
 }
 
 export function openBuildMenu() {
+ setPower(null)
  ui.building = null
  open('build')
  panel.append(...plans.map(planButton))

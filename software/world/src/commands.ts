@@ -2,22 +2,27 @@
 // In solo play commands run immediately. On a LAN they go through the server, which hands every device
 // the same commands on the same turn, so each handler must behave identically everywhere.
 // `mine` only decides who sees messages.
-import { AGE_SPEC, building, item, MAX_QUEUE, names, planFor, T, TEAM_NAME, trainableAt, UNIT_SPECS } from './config'
-import type { Axis, GodPower, NextAge, Team, UnitKind } from './config'
+import {
+ ABILITY_UPGRADES, AGE_SPEC, building, buildingUpgradeSpec, destroyRefund, item, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, planFor, T, TEAM_HUE, TEAM_NAME, trainableAt, UNIT_SPECS
+} from './config'
+import type { AbilityUpgrade, Axis, GodPower, NextAge, Team, UnitKind } from './config'
 import { castGodPower, distObjs, distToObj, GOD_POWERS } from './combat'
+import { spawnBurst } from './effects'
 import { emit } from './events'
 import { idx, px, py, valid, X, Y } from './grid'
 import { canReach, cellOf, forestEdge, goCell, goObj, homeCell, repairRoute, sendToGather, stepUnitsOff, walkable } from './paths'
-import { anchorFor, canPlace, footprintOpen, wallsUnderGate } from './placement'
-import { ARROWS, tryAutoQueue } from './production'
+import { anchorFor, canPlace, footprintOpen, settlementAt, wallsUnderGate } from './placement'
+import { buildingArrowStats, tryAutoQueue } from './production'
 import {
- addObj, canPay, game, gpCooldown, isAlly, isEnemy, objs, pay, placeObj, popCap, popUsed, removeObj, resourceLabel,
- setOrder, stocks, teamAge, teamLabel, unitById, units
+ addObj, buildings, canPay, game, gpCooldown, isAlly, isEnemy, objs, pay, placeObj, popCap, popUsed, removeObj, resourceLabel,
+ setOrder, stocks, teamAbilities, teamAge, teamLabel, unitById, units
 } from './state'
 import type { Unit, WorldObj } from './state'
 
 interface Commands {
  move: { ids: number[]; ci: number; wx: number; wy: number }
+ attackMove: { ids: number[]; ci: number; wx: number; wy: number }
+ pickupRelic: { ids: number[]; objId: number }
  gather: { ids: number[]; objId: number }
  attackUnit: { ids: number[]; targetId: number }
  attackObj: { ids: number[]; objId: number }
@@ -30,8 +35,11 @@ interface Commands {
  toggleAuto: { objId: number; kind: UnitKind }
  ageUp: { objId: number }
  godPower: { power: GodPower; wx: number; wy: number }
+ upgradeAbility: { ability: AbilityUpgrade }
  rally: { objId: number; x: number; y: number; targetObjId?: number }
  buildingTarget: { objId: number; targetObjId?: number; targetUnitId?: number }
+ upgradeBuilding: { objId: number }
+ destroyBuilding: { objId: number }
 }
 export type GameCmd = { [K in keyof Commands]: { t: K; team: Team } & Commands[K] }[keyof Commands]
 
@@ -99,7 +107,7 @@ const handlers: Handlers = {
  },
 
  buildingTarget({ team, objId, targetObjId, targetUnitId }, mine) {
-  const o = ownBuilding(team, objId), arrows = o ? ARROWS[o.type] : undefined
+  const o = ownBuilding(team, objId), arrows = o ? buildingArrowStats(o) : undefined
   if (!o || !arrows) return
   if (targetObjId !== undefined) {
    const target = objs.get(targetObjId)
@@ -131,19 +139,76 @@ const handlers: Handlers = {
   tell(mine, power === 'heal' ? 'Healing Spring summoned! Allied units inside recover health rapidly.' : 'Meteor Strike incoming!')
  },
 
+ upgradeAbility({ team, ability }, mine) {
+  const spec = ABILITY_UPGRADES[ability], cur = teamAbilities[team][ability]
+  if (teamAge[team] < spec.age || cur >= MAX_ABILITY_LEVEL) return
+  const lvSpec = spec.levels[cur]
+  if (!canPay(team, { food: lvSpec.food, gold: lvSpec.gold })) return
+  pay(team, { food: lvSpec.food, gold: lvSpec.gold })
+  teamAbilities[team][ability] = cur + 1
+  if (mine) { emit.sound('ageUp'); emit.changed() }
+  tell(mine, `${spec.name} upgraded to Lv ${cur + 1}! (${lvSpec.desc})`)
+ },
+
+ upgradeBuilding({ team, objId }, mine) {
+  const o = ownBuilding(team, objId)
+  if (!o || o.upgrade || o.level >= MAX_BUILDING_LEVEL) return
+  const target = o.level + 1, spec = buildingUpgradeSpec(o.type, target)
+  if (!spec) return
+  if (!canPay(team, spec)) return
+  pay(team, spec)
+  o.upgrade = { target, prog: 0 }
+  if (mine) { emit.sound('cmd'); emit.changed() }
+  tell(mine, `Upgrading ${names[o.type]} to Lv ${target}…`)
+ },
+
+ destroyBuilding({ team, objId }, mine) {
+  const o = objs.get(objId)
+  if (!o || !building(o.type) || o.team !== team || o.type === T.TOWN_CENTER) return
+  const refund = destroyRefund(o.type)
+  const st = stocks[team]
+  st.Wood += refund.wood
+  st.Stone += refund.stone
+  for (const kind of o.queue) {
+   const spec = UNIT_SPECS[kind]
+   st.Food += spec.food; st.Wood += spec.wood; st.Gold += spec.gold
+  }
+  if (o.upgrade) {
+   const up = buildingUpgradeSpec(o.type, o.upgrade.target)
+   if (up) { st.Wood += up.wood; st.Stone += up.stone; st.Gold += up.gold }
+  }
+  const wasSite = !!o.site
+  spawnBurst(o.cx, o.cy, `hsl(${TEAM_HUE[o.team]} 76% 52%)`, 14)
+  removeObj(o)
+  for (const u of units) {
+   if (u.attackObj === o.id) u.attackObj = -1
+   if (u.goalObj === o.id) u.goalObj = -1
+   if (u.repairObj === o.id) u.repairObj = -1
+  }
+  for (const b of buildings.values()) if (b.targetObj === o.id) delete b.targetObj
+  if (mine) { emit.sound('hit'); emit.changed() }
+  const parts = [refund.wood ? `+${refund.wood} wood` : '', refund.stone ? `+${refund.stone} stone` : ''].filter(Boolean).join(', ')
+  tell(mine, `${wasSite ? 'Cancelled' : 'Destroyed'} ${names[o.type]}${parts ? ` (${parts})` : ''}`)
+ },
+
  // ---------------------------------------------------------------- Building
  build({ team, ids, planType, cell: at, axis }, mine) {
   const plan = planFor(planType)
   if (!plan || at < 0) return
-  const isGate = planType === T.GATE
-  if (!canPlace(planType, at, axis, team)) return tell(mine, isGate ? 'Place Gatehouse onto a straight 5-tile wall segment.' : 'Choose empty open land.')
+  const isGate = planType === T.GATE, isTc = planType === T.TOWN_CENTER
+  if (!canPlace(planType, at, axis, team)) {
+   return tell(mine, isGate ? 'Place Gatehouse onto a straight 5-tile wall segment.'
+    : isTc ? 'Place Town Center onto a neutral Settlement foundation.'
+    : 'Choose empty open land.')
+  }
   const builders = pickVillagers(team, ids)
   if (!builders.length) return tell(mine, 'Select at least one villager first.')
   if (!canPay(team, { wood: plan.wood, stone: plan.stone })) return tell(mine, 'Not enough materials.')
 
-  const replaced = isGate ? wallsUnderGate(at, axis, team)! : []
+  const replaced = isGate ? wallsUnderGate(at, axis, team)! : isTc ? [settlementAt(at)!] : []
+  const [ax, ay] = anchorFor(at, planType, axis)
   replaced.forEach(removeObj)
-  const site = addObj(planType, ...anchorFor(at, planType, axis), axis, team, { plan, progress: 0 })
+  const site = addObj(planType, ax, ay, axis, team, { plan, progress: 0 })
   stepUnitsOff(site)
   const home = homeCell(team, builders[0])
   const crew = builders.filter(u => canReach(cellOf(u), site, team))
@@ -167,7 +232,9 @@ const handlers: Handlers = {
    if (!u.cargo) goObj(u, site)
   }
   if (mine) emit.changed()
-  tell(mine, isGate ? `${crew.length} converting wall to Gatehouse` : `${crew.length} building · ${names[planType]}`)
+  tell(mine, isGate ? `${crew.length} converting wall to Gatehouse`
+   : isTc ? `${crew.length} claiming Settlement for a new Town Center!`
+   : `${crew.length} building · ${names[planType]}`)
  },
 
  wallLine({ team, ids, cells }, mine) {
@@ -265,7 +332,6 @@ const handlers: Handlers = {
   if (!walkable(ci, team)) return
   const group = pickUnits(team, ids).sort((a, b) => Math.hypot(a.x - wx, a.y - wy) - Math.hypot(b.x - wx, b.y - wy))
   if (!group.length) return
-  // Spread over growing square rings around the target so everyone gets a cell.
   const spots: number[] = [], gx = X(ci), gy = Y(ci)
   for (let r = 0; r <= 6 && spots.length < group.length * 2; r++) {
    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
@@ -281,6 +347,39 @@ const handlers: Handlers = {
    if (spot !== undefined && goCell(u, spot)) { setOrder(u); u.goalAnchor = -1; sent++ }
   }
   tell(mine, sent ? `${sent} moving` : 'No route')
+ },
+
+ attackMove({ team, ids, ci, wx, wy }, mine) {
+  if (!walkable(ci, team)) return
+  const group = pickUnits(team, ids).sort((a, b) => Math.hypot(a.x - wx, a.y - wy) - Math.hypot(b.x - wx, b.y - wy))
+  if (!group.length) return
+  const spots: number[] = [], gx = X(ci), gy = Y(ci)
+  for (let r = 0; r <= 6 && spots.length < group.length * 2; r++) {
+   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !valid(gx + dx, gy + dy)) continue
+    const i = idx(gx + dx, gy + dy)
+    if (walkable(i, team)) spots.push(i)
+   }
+  }
+  let sent = 0
+  const far = (u: Unit, i: number) => Math.hypot(px(i) - u.x, py(i) - u.y)
+  for (const u of group) {
+   const spot = spots.sort((a, b) => far(u, a) - far(u, b)).shift()
+   if (spot !== undefined && goCell(u, spot)) { setOrder(u, { attackMoveCell: spot }); u.goalAnchor = -1; sent++ }
+  }
+  tell(mine, sent ? `${sent} attack-moving (will engage enemies on sight)` : 'No route')
+ },
+
+ pickupRelic({ team, ids, objId }, mine) {
+  const relic = objs.get(objId)
+  if (!relic || relic.type !== T.RELIC) return
+  const carriers = pickUnits(team, ids).filter(u => u.kind !== 'villager' && u.relic < 0)
+  if (!carriers.length) return tell(mine, 'Send a soldier (Hoplite, Toxotes, Hippeus, or Colossus) to pick up this Relic!')
+  const carrier = carriers.sort((a, b) => distToObj(a, relic) - distToObj(b, relic))[0]
+  if (!goObj(carrier, relic)) return tell(mine, 'No route to Relic')
+  setOrder(carrier, { goalObj: relic.id }); carrier.goalAnchor = -1
+  if (mine) emit.sound('cmd')
+  tell(mine, `${UNIT_SPECS[carrier.kind].name} heading to pick up Relic`)
  }
 }
 

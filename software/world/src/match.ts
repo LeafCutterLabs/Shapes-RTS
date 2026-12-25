@@ -3,6 +3,7 @@ import { aiSpec, AI_STYLE_ORDER, AI_STYLES, STARTING_VILLAGERS, TEAM_NAME, TEAMS
 import type { AiLevel, AiStyle, Team } from './config'
 import { resetAI } from './ai'
 import { clearEffects } from './effects'
+import { resetFog, updateFog } from './fog'
 import { syncHud, updateTeamBadge } from './hud'
 import { cloneLayout, isMine, oliveBayLayout, savedLayout, sixShoresLayout, startCells, twinShoresLayout } from './maps'
 import type { MapLayout } from './maps'
@@ -13,7 +14,7 @@ import { playSfx } from './sfx'
 import { clearMatch, game, loadObjects, seedRng, spawnUnit, townCenter } from './state'
 import type { SeatInfo } from './state'
 import { paintTerrain } from './terrain'
-import { hint, selected, selectText, ui } from './ui'
+import { clearControlGroups, hint, selected, selectText, setAttackMove, setPower } from './ui'
 import { $, home } from './view'
 
 export interface SoloConfig {
@@ -58,12 +59,13 @@ interface Setup {
 }
 function begin(s: Setup) {
  game.mode = s.mode; game.myTeam = s.myTeam; game.seats = s.seats
- closeMenus(); selected.clear(); ui.power = null
- clearMatch(); clearEffects(); clearAlerts()
+ closeMenus(); selected.clear(); clearControlGroups(); setPower(null); setAttackMove(false)
+ clearMatch(); clearEffects(); clearAlerts(); resetFog()
  seedRng(s.seed)
  resetAI(s.firstRaid)
  loadObjects(s.layout)
  s.seats.forEach(spawnVillagers)
+ updateFog()
  for (const id of ['banner', 'lobby', 'soloModal']) $(id).hidden = true
  $('edit').hidden = s.mode === 'lan'
  updateTeamBadge(); syncHud(); paintTerrain(); home()

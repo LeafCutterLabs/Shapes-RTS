@@ -1,15 +1,16 @@
 // The buttons around the edge of the screen, and the Block key.
-import { AGE_NAME, building, colors, footprint, item, names, RESOURCES, T, TEAM_HUE, UNIT_KINDS, UNIT_SPECS, resourceBox } from './config'
+import { AGE_NAME, building, colors, footprint, item, names, RELIC_SPECS, RESOURCES, T, TEAM_HUE, UNIT_KINDS, UNIT_SPECS, resourceBox } from './config'
 import type { GodPower } from './config'
+import { cooldownRate } from './combat'
 import { cycleVillagers } from './hud'
 import { isHost, lobbyAction } from './lobby'
 import { soloConfig, startClassic, startSolo } from './match'
 import { closeBuild, closeMenus, openBuildMenu, showTrainMenu } from './menus'
 import { isMuted, toggleMute, unlockSfx } from './sfx'
-import { resourcePrism, structure, unitSprite } from './sprites'
+import { relicSprite, resourcePrism, settlementSprite, structure, unitSprite } from './sprites'
 import type { Sprite } from './sprites'
-import { game, gpCooldown, teamAge, townCenter } from './state'
-import { hasSelectedVillagers, hint, myUnits, selected, selectText, setBoxing, ui } from './ui'
+import { game, gpCooldown, teamAge, teamRelics, townCenter } from './state'
+import { hasSelectedVillagers, hint, myUnits, selected, selectText, setAttackMove, setBoxing, setPower, ui } from './ui'
 import { $, home, view, zoomTo } from './view'
 
 // ---------------------------------------------------------------- Top bar
@@ -41,6 +42,12 @@ function jumpToTownCenter() {
  hint(`Town Center (${AGE_NAME[teamAge[game.myTeam]]}) · Train units or advance Age below`)
 }
 $('popChip').onclick = $('ageBadge').onclick = jumpToTownCenter
+$('relicChip').onclick = () => {
+ const list = teamRelics[game.myTeam]
+ if (!list.length) return
+ const text = list.map(k => { const s = RELIC_SPECS[k] ?? RELIC_SPECS[0]; return `${s.name} (${s.bonus})` }).join(' · ')
+ hint(`Garrisoned Relics (${list.length}): ${text}`)
+}
 
 const showMute = () => { $('muteBtn').textContent = isMuted() ? '🔇' : '🔊' }
 $('muteBtn').onclick = () => { toggleMute(); showMute() }
@@ -51,10 +58,9 @@ function powerButton(id: string, power: GodPower, minAge: number, name: string, 
   unlockSfx()
   if (teamAge[game.myTeam] < minAge) return
   const wait = gpCooldown[game.myTeam][power]
-  if (wait > 0) return hint(`${name} recharging (${Math.ceil(wait)}s).`)
+  if (wait > 0) return hint(`${name} recharging (${Math.ceil(wait / cooldownRate(game.myTeam))}s).`)
   closeBuild()
-  ui.power = ui.power === power ? null : power
-  ui.hudDirty = true
+  setPower(ui.power === power ? null : power)
   hint(ui.power ? `${name} · ${how} (right-click or Esc to cancel)` : 'God Power cancelled')
  }
 }
@@ -66,6 +72,11 @@ $('build').onclick = () => {
  if (ui.menu === 'build') { closeBuild(); return selectText() }
  openBuildMenu()
  hint(hasSelectedVillagers() ? 'Choose a building' : 'Choose a building (auto-assigns a villager if none selected)')
+}
+$('atkMove').onclick = () => {
+ if (!selected.size) return hint('Select units first, then click Attack-Move (or press Q).')
+ setAttackMove(!ui.attackMove)
+ hint(ui.attackMove ? 'Attack-Move · Click anywhere on the map (right-click or Esc to cancel)' : 'Attack-Move cancelled')
 }
 $('plus').onclick = () => zoomTo(view.zoom * 1.25)
 $('minus').onclick = () => zoomTo(view.zoom / 1.25)
@@ -94,8 +105,9 @@ function legend(sprite: Sprite, text: string) {
  $('legend').append(entry)
 }
 for (const k of UNIT_KINDS) legend(unitSprite(k, TEAM_HUE[0]), `${UNIT_SPECS[k].name} (${UNIT_SPECS[k].role})`)
-for (const t of [T.OLIVE, T.STONE, T.GOLD, T.FARM, T.TOWN_CENTER, T.HOUSE, T.LUMBER_CAMP, T.BARRACKS, T.TOWER, T.GATE, T.WALL]) {
+for (const t of [T.OLIVE, T.STONE, T.GOLD, T.FARM, T.TOWN_CENTER, T.HOUSE, T.LUMBER_CAMP, T.BARRACKS, T.TOWER, T.GATE, T.WALL, T.SETTLEMENT, T.RELIC]) {
  const [w, h] = footprint(t), name = t === T.FARM ? 'Farm / Food' : item[t] === 'Wood' ? 'Wood' : names[t]
  const prism = () => { const [a, b, tall] = resourceBox(t, 1); return resourcePrism(a, b, tall, colors[t]) }
- legend(building(t) ? structure(t, TEAM_HUE[0], t === T.WALL ? 3 : 0) : prism(), `${name} (${w}×${h})`)
+ const sp = t === T.SETTLEMENT ? settlementSprite() : t === T.RELIC ? relicSprite(0) : building(t) ? structure(t, TEAM_HUE[0], t === T.WALL ? 3 : 0) : prism()
+ legend(sp, `${name} (${w}×${h})`)
 }

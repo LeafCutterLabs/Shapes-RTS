@@ -95,13 +95,29 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   assert.ok(twAge2.maxHp > 340, 'Classical Age should boost Watch Tower maxHp (+20%)')
   console.log('3. Classical Age II reached! Tower HP boosted:', twAge1.maxHp, '->', twAge2.maxHp)
 
-  // Cast Healing Spring near our TC!
+  // Cast Healing Spring near our TC — verify hover preview & cancel before casting!
   await p.click('#home')
   await p.click('#gpHeal')
   const healSpot = await p.evaluate(() => window.__oliveBay.cellToScreen(16, 49))
+  await p.mouse.move(healSpot.x, healSpot.y)
+  await p.waitForTimeout(40)
+  const healPreview = await p.evaluate(() => ({ preview: window.__oliveBay.powerPreview, cd: window.__oliveBay.gpCooldown.heal }))
+  assert.equal(healPreview.preview?.power, 'heal', 'Healing Spring preview should be active on hover')
+  assert.ok(healPreview.preview?.pos, 'Healing Spring preview should have world coordinates before clicking')
+  assert.equal(healPreview.cd, 0, 'Healing Spring must not cast on hover alone')
+  // Right-click cancels without casting
+  await p.mouse.click(healSpot.x, healSpot.y, { button: 'right' })
+  await p.waitForTimeout(30)
+  assert.equal(await p.evaluate(() => window.__oliveBay.powerPreview), null, 'Right-click should cancel God Power preview')
+  assert.equal(await p.evaluate(() => window.__oliveBay.gpCooldown.heal), 0, 'Cancelled Healing Spring must not go on cooldown')
+  // Re-arm, hover, and left-click to cast
+  await p.click('#gpHeal')
+  await p.mouse.move(healSpot.x, healSpot.y)
+  await p.waitForTimeout(30)
   await p.mouse.click(healSpot.x, healSpot.y)
   await p.waitForFunction(() => window.__oliveBay.gpCooldown.heal > 0, null, { timeout: 5000 })
-  console.log('4. Healing Spring God Power cast!')
+  assert.equal(await p.evaluate(() => window.__oliveBay.powerPreview), null, 'Casting should clear God Power preview')
+  console.log('4. Healing Spring preview, cancel & cast verified!')
 
   // Finish gathering 640 Food + 490 Gold (from safe southern Gold mine) for Heroic Age III + Colossus!
   await p.waitForFunction(() => window.__oliveBay.stats.Food >= 640, null, { timeout: 75000 })
@@ -125,21 +141,48 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   assert.ok(colossus.maxHp >= 500, 'Heroic Age Colossus should have 522 HP')
   console.log('5. Heroic Age III & Colossus Myth Unit verified! Colossus HP:', colossus.maxHp)
 
+  // 4b. Upgrade Power Recharge & Meteor Strike+ at the Town Center!
+  await sendAllToObj(o => o.type === 6 && o.team === 0)
+  await p.waitForFunction(() => window.__oliveBay.stats.Food >= 280, null, { timeout: 75000 })
+  await sendAllToObj(o => o.type === 10 && o.left >= 160 && o.y >= 30)
+  await p.waitForFunction(() => window.__oliveBay.stats.Gold >= 160, null, { timeout: 75000 })
+  await p.click('#ageBadge')
+  await p.waitForSelector('#ab_cooldown')
+  await p.waitForSelector('#ab_meteor')
+  await p.click('#ab_meteor')
+  await p.waitForFunction(() => window.__oliveBay.abilities.meteor === 1, null, { timeout: 5000 })
+  await sendAllToObj(o => o.type === 10 && o.left >= 160 && o.y >= 30)
+  await p.waitForFunction(() => window.__oliveBay.stats.Gold >= 120, null, { timeout: 75000 })
+  await p.click('#ageBadge')
+  await p.waitForSelector('#ab_cooldown')
+  await p.click('#ab_cooldown')
+  await p.waitForFunction(() => window.__oliveBay.abilities.cooldown === 1, null, { timeout: 5000 })
+  console.log('5b. Ability upgrades (Power Recharge Lv 1 & Meteor Strike+ Lv 1) verified!')
+
   await p.screenshot({ path: process.env.TEMP + '/ages-heroic.png' })
 
-  // 5. Cast Meteor Strike on Red Enemy Town Center & verify damage!
+  // 5. Cast upgraded Meteor Strike on Red Enemy Town Center — verify expanded hover preview first, then cast & verify boosted damage!
   const redTcBefore = await p.evaluate(() => window.__oliveBay.objects.find(o => o.type === 4 && o.team === 1))
   await p.evaluate(({ x, y }) => window.__oliveBay.focusCell(x + 2, y + 2), redTcBefore)
   await p.waitForTimeout(80)
   const redTcScreen = await p.evaluate(id => window.__oliveBay.objects.find(o => o.id === id), redTcBefore.id)
   await p.click('#gpMeteor')
+  await p.mouse.move(redTcScreen.sx, redTcScreen.sy - 10)
+  await p.waitForTimeout(40)
+  const meteorPreview = await p.evaluate(() => ({ preview: window.__oliveBay.powerPreview, cd: window.__oliveBay.gpCooldown.meteor }))
+  assert.equal(meteorPreview.preview?.power, 'meteor', 'Meteor Strike preview should be active on hover')
+  assert.equal(meteorPreview.preview?.radius, 138, 'Upgraded Meteor Strike Lv 1 should expand preview radius from 115 to 138')
+  assert.ok(meteorPreview.preview?.pos, 'Meteor Strike preview should have world coordinates before clicking')
+  assert.equal(meteorPreview.cd, 0, 'Meteor Strike must not cast on hover alone')
   await p.mouse.click(redTcScreen.sx, redTcScreen.sy - 10)
   await p.waitForFunction(([id, hpBefore]) => {
    const o = window.__oliveBay.objects.find(x => x.id === id)
    return !o || o.hp < hpBefore
   }, [redTcBefore.id, redTcBefore.hp], { timeout: 10000 })
   const redTcAfter = await p.evaluate(id => window.__oliveBay.objects.find(x => x.id === id), redTcBefore.id)
-  console.log('6. Meteor Strike verified! Red TC HP:', redTcBefore.hp, '->', redTcAfter ? redTcAfter.hp : 0)
+  const meteorDmg = redTcBefore.hp - (redTcAfter ? redTcAfter.hp : 0)
+  assert.ok(meteorDmg > 220, `Upgraded Meteor Strike Lv 1 should deal > 220 building damage (dealt ${meteorDmg})`)
+  console.log('6. Upgraded Meteor Strike verified! Red TC HP:', redTcBefore.hp, '->', redTcAfter ? redTcAfter.hp : 0, `(dmg ${meteorDmg})`)
 
   assert.deepEqual(errors, [], 'Zero page errors expected')
   console.log('ALL WATCH TOWER, AGE-UP, MYTH UNIT, GOD POWERS & SFX TESTS PASSED!')

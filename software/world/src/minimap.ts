@@ -1,5 +1,6 @@
 // The small map in the corner. Tap or drag on it to move the camera.
 import { building, colors, isTreeType, T, TEAM_CSS } from './config'
+import { fogVersion, getFogCanvas, isObjExplored, isUnitVisible } from './fog'
 import { count, N, CELL, px, py } from './grid'
 import { game, objs, units } from './state'
 import { PALETTE } from './terrain'
@@ -28,14 +29,18 @@ function paintGround() {
   diamond(bg, mx(px(i)), my(py(i)), cell, cell / 2); bg.fill()
  }
  for (const o of objs.values()) {
+  if (!isObjExplored(o)) continue
   const built = building(o.type), half = (o.w + o.h) / 2 * CELL * S
   bg.fillStyle = built ? TEAM_CSS[o.team] : isTreeType(o.type) ? '#3f8a45' : colors[o.type]
-  const grow = built && o.type !== T.WALL ? 1.5 : 0.4
+  const grow = built && o.type !== T.WALL ? 1.5 : o.type === T.RELIC ? 2.6 : 0.4
   diamond(bg, mx(o.cx), my(o.cy), half + grow, half / 2 + grow)
   bg.fill()
   if (o.type === T.TOWN_CENTER) { bg.strokeStyle = '#fff6db'; bg.lineWidth = 2; bg.stroke() }
+  else if (o.type === T.SETTLEMENT) { bg.strokeStyle = '#ffe59e'; bg.lineWidth = 1.6; bg.stroke() }
+  else if (o.type === T.RELIC) { bg.strokeStyle = '#ffffff'; bg.lineWidth = 1.4; bg.stroke() }
  }
 }
+let paintedFog = -1
 
 // ---------------------------------------------------------------- Attack alerts
 const ALERT = 2500
@@ -56,7 +61,10 @@ export function drawMinimap(now: number) {
  const cam = `${view.x} ${view.y} ${view.zoom} ${view.w} ${view.h}`
  if (cam === camera && now - drawnAt < 100) return
  camera = cam; drawnAt = now
- if (groundVersion !== game.mapVersion && now - groundAt > 250) { groundVersion = game.mapVersion; groundAt = now; paintGround() }
+ if ((groundVersion !== game.mapVersion && now - groundAt > 250) || (paintedFog !== fogVersion && now - groundAt > 1200)) {
+  groundVersion = game.mapVersion; paintedFog = fogVersion; groundAt = now
+  paintGround()
+ }
 
  g.clearRect(0, 0, W, H)
  g.save()
@@ -65,7 +73,13 @@ export function drawMinimap(now: number) {
  g.clip()
  g.drawImage(ground, 0, 0)
  if (!game.editing) {
+  g.save()
+  g.transform(CELL * S, CELL * S / 2, -CELL * S, CELL * S / 2, W / 2, H / 2 - N * (CELL * S / 2))
+  g.imageSmoothingEnabled = true
+  g.drawImage(getFogCanvas(), -0.5, -0.5)
+  g.restore()
   for (const u of units) {
+   if (!isUnitVisible(u)) continue
    const r = u.kind === 'villager' ? 2.6 : u.kind === 'myth' ? 5 : 3.6
    g.beginPath(); g.arc(mx(u.shown.x), my(u.shown.y), r, 0, Math.PI * 2)
    g.fillStyle = TEAM_CSS[u.team]; g.fill()

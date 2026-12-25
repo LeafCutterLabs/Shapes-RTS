@@ -5,6 +5,7 @@ export type Axis = 0 | 1
 export type Resource = 'Food' | 'Wood' | 'Stone' | 'Gold'
 export type UnitKind = 'villager' | 'infantry' | 'ranged' | 'cavalry' | 'myth'
 export type GodPower = 'heal' | 'meteor'
+export type AbilityUpgrade = 'cooldown' | 'heal' | 'meteor'
 export type Age = 1 | 2 | 3
 export type NextAge = 2 | 3
 
@@ -15,7 +16,7 @@ export const TEAM_CSS = ['#3482e6', '#e0483e', '#d99e1a', '#9c52e0', '#1da69a', 
 export const RESOURCES: Resource[] = ['Food', 'Wood', 'Stone', 'Gold']
 /** Every player, human or computer, begins with this many villagers, a Town Center and nothing else. */
 export const STARTING_VILLAGERS = 5
-export const MAX_POP = 60
+export const MAX_POP = 80
 export const MAX_QUEUE = 8
 
 // ---------------------------------------------------------------- Tiles, resources and buildings
@@ -23,19 +24,21 @@ export const MAX_QUEUE = 8
 export const WATER = 3
 export const T = {
  TOWN_CENTER: 4, HOUSE: 5, FARM: 6, OLIVE: 7, PINE: 8, STONE: 9, GOLD: 10,
- LUMBER_CAMP: 11, GATE: 12, WALL: 13, BARRACKS: 14, TOWER: 15
+ LUMBER_CAMP: 11, GATE: 12, WALL: 13, BARRACKS: 14, TOWER: 15,
+ SETTLEMENT: 16, RELIC: 17
 } as const
 
 export const names = [
  'Grass', 'Dirt', 'Sand', 'Water',
  'Town Center', 'House', 'Farm', 'Olive', 'Pines', 'Stone', 'Gold',
- 'Lumber Camp', 'Gatehouse', 'Wall', 'Barracks', 'Watch Tower'
+ 'Lumber Camp', 'Gatehouse', 'Wall', 'Barracks', 'Watch Tower',
+ 'Settlement', 'Relic'
 ]
-export const colors: Record<number, string> = { 7: '#329949', 8: '#24823b', 9: '#8996ac', 10: '#ffcb06' }
+export const colors: Record<number, string> = { 7: '#329949', 8: '#24823b', 9: '#8996ac', 10: '#ffcb06', 16: '#c9b48a', 17: '#e08cff' }
 export const cargoColors: Record<Resource, string> = { Food: '#e65c4f', Wood: '#8b5a2b', Stone: '#8996ac', Gold: '#ffcb06' }
 
 // What villagers gather from each tile id ('' = nothing).
-export const item: ('' | Resource)[] = ['', '', '', '', '', '', 'Food', 'Wood', 'Wood', 'Stone', 'Gold', '', '', '', '', '']
+export const item: ('' | Resource)[] = ['', '', '', '', '', '', 'Food', 'Wood', 'Wood', 'Stone', 'Gold', '', '', '', '', '', '', '']
 
 const BUILDING_HP: Record<number, number> = {
  [T.TOWN_CENTER]: 850, [T.HOUSE]: 200, [T.FARM]: 140, [T.LUMBER_CAMP]: 200,
@@ -47,7 +50,8 @@ export const isTreeType = (t: number) => t === T.OLIVE || t === T.PINE
 
 const SIZE: Record<number, [number, number]> = {
  [T.TOWN_CENTER]: [5, 5], [T.HOUSE]: [2, 2], [T.FARM]: [3, 3], [T.LUMBER_CAMP]: [2, 2],
- [T.GATE]: [5, 1], [T.BARRACKS]: [4, 4], [T.TOWER]: [2, 2], [T.STONE]: [2, 2], [T.GOLD]: [2, 3]
+ [T.GATE]: [5, 1], [T.BARRACKS]: [4, 4], [T.TOWER]: [2, 2], [T.STONE]: [2, 2], [T.GOLD]: [2, 3],
+ [T.SETTLEMENT]: [5, 5]
 }
 const GATE_TURNED: [number, number] = [1, 5], ONE_CELL: [number, number] = [1, 1]
 export function footprint(t: number, axis: Axis = 0): readonly [number, number] {
@@ -78,9 +82,76 @@ export const plans: Plan[] = [
  { type: T.BARRACKS, wood: 100, stone: 20, work: 18 },
  { type: T.TOWER, wood: 40, stone: 40, work: 16 },
  { type: T.WALL, wood: 0, stone: 5, work: 3 },
- { type: T.GATE, wood: 30, stone: 15, work: 14 }
+ { type: T.GATE, wood: 30, stone: 15, work: 14 },
+ { type: T.TOWN_CENTER, wood: 200, stone: 100, work: 30 }
 ]
 export const planFor = (type: number) => plans.find(p => p.type === type)
+
+// ---------------------------------------------------------------- Relics & Vision
+export interface RelicSpec { id: number; name: string; bonus: string }
+export const RELIC_SPECS: RelicSpec[] = [
+ { id: 0, name: 'Pelt of Argus', bonus: '+2 vision range' },
+ { id: 1, name: 'Anvil of Hephaestus', bonus: '+15% soldier damage' },
+ { id: 2, name: 'Girdle of Hippolyta', bonus: '+15% villager gather speed' },
+ { id: 3, name: 'Sistrum of Bast', bonus: '+20% tower & TC arrow damage' }
+]
+export const VISION_UNIT: Record<UnitKind, number> = { villager: 7, infantry: 7, ranged: 8, cavalry: 10, myth: 8 }
+export const VISION_BUILDING: Record<number, number> = {
+ [T.TOWN_CENTER]: 13, [T.TOWER]: 14, [T.BARRACKS]: 7, [T.HOUSE]: 6, [T.FARM]: 5, [T.LUMBER_CAMP]: 6, [T.GATE]: 6, [T.WALL]: 4
+}
+
+// ---------------------------------------------------------------- Building upgrades & demolish
+export const MAX_BUILDING_LEVEL = 3
+export interface BuildingUpgradeSpec {
+ wood: number; stone: number; gold: number; time: number; hpMult: number; desc: string
+}
+export const BUILDING_UPGRADES: Partial<Record<number, readonly [BuildingUpgradeSpec, BuildingUpgradeSpec]>> = {
+ [T.HOUSE]: [
+  { wood: 35, stone: 0, gold: 20, time: 8, hpMult: 1.5, desc: '+3 pop · +50% HP' },
+  { wood: 55, stone: 0, gold: 40, time: 10, hpMult: 2.0, desc: '+4 pop · +100% HP' }
+ ],
+ [T.FARM]: [
+  { wood: 45, stone: 0, gold: 25, time: 8, hpMult: 1.5, desc: '14 Food/load · +50% HP' },
+  { wood: 70, stone: 0, gold: 45, time: 10, hpMult: 2.0, desc: '18 Food/load · +100% HP' }
+ ],
+ [T.LUMBER_CAMP]: [
+  { wood: 50, stone: 0, gold: 25, time: 8, hpMult: 1.5, desc: '+30% Wood drop · +50% HP' },
+  { wood: 80, stone: 0, gold: 50, time: 10, hpMult: 2.0, desc: '+60% Wood drop · +100% HP' }
+ ],
+ [T.BARRACKS]: [
+  { wood: 70, stone: 0, gold: 40, time: 10, hpMult: 1.4, desc: '+30% train speed · +40% HP' },
+  { wood: 110, stone: 0, gold: 70, time: 12, hpMult: 1.8, desc: '+60% train speed · +80% HP' }
+ ],
+ [T.TOWER]: [
+  { wood: 40, stone: 35, gold: 30, time: 10, hpMult: 1.45, desc: '+40% dmg · +1 range · +45% HP' },
+  { wood: 60, stone: 50, gold: 60, time: 12, hpMult: 1.9, desc: '+85% dmg · +2 range · +90% HP' }
+ ],
+ [T.WALL]: [
+  { wood: 0, stone: 10, gold: 5, time: 4, hpMult: 2.0, desc: '2× HP' },
+  { wood: 0, stone: 15, gold: 10, time: 5, hpMult: 3.0, desc: '3× HP' }
+ ],
+ [T.GATE]: [
+  { wood: 0, stone: 25, gold: 20, time: 6, hpMult: 1.75, desc: '1.75× HP' },
+  { wood: 0, stone: 40, gold: 35, time: 8, hpMult: 2.5, desc: '2.5× HP' }
+ ]
+}
+export function buildingUpgradeSpec(type: number, targetLevel: number): BuildingUpgradeSpec | undefined {
+ const list = BUILDING_UPGRADES[type]
+ return list && targetLevel >= 2 && targetLevel <= MAX_BUILDING_LEVEL ? list[targetLevel - 2] : undefined
+}
+export function buildingLevelHpMult(type: number, level: number) {
+ return level <= 1 ? 1 : (buildingUpgradeSpec(type, level)?.hpMult ?? 1)
+}
+export const housePopBonus = (level: number) => level >= 3 ? 12 : level === 2 ? 8 : 5
+export const farmFoodLoad = (level: number) => level >= 3 ? 18 : level === 2 ? 14 : 10
+export const lumberCampBonus = (level: number) => level >= 3 ? 1.6 : level === 2 ? 1.3 : 1
+export const barracksTrainMult = (level: number) => level >= 3 ? 1.6 : level === 2 ? 1.3 : 1
+export const towerLevelBonus = (level: number) =>
+ level >= 3 ? { dmgMult: 1.85, rangeAdd: 2 } : level === 2 ? { dmgMult: 1.4, rangeAdd: 1 } : { dmgMult: 1, rangeAdd: 0 }
+export function destroyRefund(type: number) {
+ const plan = planFor(type)
+ return { wood: plan ? Math.floor(plan.wood * 0.5) : 0, stone: plan ? Math.floor(plan.stone * 0.5) : 0 }
+}
 
 // ---------------------------------------------------------------- Ages
 export const AGE_NAME = ['', 'Archaic Age', 'Classical Age', 'Heroic Age']
@@ -181,3 +252,57 @@ const easy = (s: AiStyleSpec): AiStyleSpec => ({
 })
 const EASY_STYLES = Object.fromEntries(AI_STYLE_ORDER.map(k => [k, easy(AI_STYLES[k])])) as Record<AiStyle, AiStyleSpec>
 export const aiSpec = (style: AiStyle = 'balanced', level: AiLevel = 'normal') => (level === 'easy' ? EASY_STYLES : AI_STYLES)[style]
+
+// ---------------------------------------------------------------- Ability upgrades
+export const MAX_ABILITY_LEVEL = 3
+export const ABILITY_UPGRADE_ORDER: readonly AbilityUpgrade[] = ['cooldown', 'heal', 'meteor']
+export interface AbilityUpgradeLevel { food: number; gold: number; desc: string }
+export interface AbilityUpgradeSpec {
+ name: string; icon: string; age: number
+ levels: readonly [AbilityUpgradeLevel, AbilityUpgradeLevel, AbilityUpgradeLevel]
+}
+export const ABILITY_UPGRADES: Record<AbilityUpgrade, AbilityUpgradeSpec> = {
+ cooldown: {
+  name: 'Power Recharge', icon: '⚡', age: 2,
+  levels: [
+   { food: 120, gold: 120, desc: '+30% faster ability cooldowns' },
+   { food: 200, gold: 200, desc: '+65% faster ability cooldowns' },
+   { food: 300, gold: 300, desc: '2× faster ability cooldowns' }
+  ]
+ },
+ heal: {
+  name: 'Healing Spring+', icon: '✨', age: 2,
+  levels: [
+   { food: 120, gold: 100, desc: '+25% heal · +18% area · +5s' },
+   { food: 200, gold: 180, desc: '+55% heal · +35% area · +10s' },
+   { food: 300, gold: 260, desc: '+90% heal · +52% area · +15s' }
+  ]
+ },
+ meteor: {
+  name: 'Meteor Strike+', icon: '☄', age: 3,
+  levels: [
+   { food: 160, gold: 160, desc: '+30% dmg · +20% blast area' },
+   { food: 260, gold: 260, desc: '+65% dmg · +40% blast area' },
+   { food: 380, gold: 380, desc: '+105% dmg · +60% blast area' }
+  ]
+ }
+}
+
+const COOLDOWN_RATES = [1, 1.3, 1.65, 2.0] as const
+const HEAL_TIERS = [
+ { rate: 24, radius: 95, duration: 25 },
+ { rate: 30, radius: 112, duration: 30 },
+ { rate: 37, radius: 128, duration: 35 },
+ { rate: 46, radius: 144, duration: 40 }
+] as const
+const METEOR_TIERS = [
+ { unitDmg: 160, buildingDmg: 220, radius: 115, buildingRadius: 125 },
+ { unitDmg: 208, buildingDmg: 286, radius: 138, buildingRadius: 150 },
+ { unitDmg: 264, buildingDmg: 363, radius: 161, buildingRadius: 175 },
+ { unitDmg: 328, buildingDmg: 451, radius: 184, buildingRadius: 200 }
+] as const
+
+const clampLv = (lv: number) => Math.max(0, Math.min(MAX_ABILITY_LEVEL, lv))
+export const abilityCooldownRate = (lv: number) => COOLDOWN_RATES[clampLv(lv)]
+export const abilityHealStats = (lv: number) => HEAL_TIERS[clampLv(lv)]
+export const abilityMeteorStats = (lv: number) => METEOR_TIERS[clampLv(lv)]

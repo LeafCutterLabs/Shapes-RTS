@@ -76,6 +76,9 @@ export function oliveBayLayout(): MapLayout {
 
  for (const at of [[49, 34], [14, 43], [30, 30], [45, 21], [51, 7]] as Spot[]) b.put(T.GOLD, at)
  for (const at of [[45, 26], [19, 27]] as Spot[]) b.put(T.STONE, at)
+ // Neutral Settlements (expandable Town Center sites) & Relics
+ for (const at of [[20, 46], [38, 17]] as Spot[]) b.put(T.SETTLEMENT, at)
+ for (const at of [[25, 36], [51, 40]] as Spot[]) b.put(T.RELIC, at)
 
  const blocked = b.treeFree(1)
  for (const s of spawn) blocked[s] = 1
@@ -104,9 +107,11 @@ function buildArena(seats: SeatInfo[], bases: Partial<Record<Team, Base>>, terra
   b.put(T.GOLD, base.gold)
   b.put(T.STONE, base.stone)
  }
- // Rich contested central deposits
+ // Rich contested central deposits, neutral Settlements, and Relics
  b.put(T.GOLD, [34, 34]); b.put(T.GOLD, [38, 35])
  b.put(T.STONE, [32, 38]); b.put(T.STONE, [38, 31])
+ for (const at of [[33, 23], [33, 44]] as Spot[]) b.put(T.SETTLEMENT, at)
+ for (const at of [[35, 30], [35, 41], [29, 35], [42, 35]] as Spot[]) b.put(T.RELIC, at)
 
  const blocked = b.treeFree(2)
  for (let y = 7; y < 65; y++) for (let x = 7; x < 65; x++) {

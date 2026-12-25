@@ -537,3 +537,55 @@ export function drawFuelSprite(
  ctx.drawImage(sp.image, dx, dy, sp.w, sp.h)
  ctx.restore()
 }
+
+// Neutral Settlement foundation (5x5): ancient stone plaza with 4 corner plinths and golden center emblem.
+let settlementCache: Sprite | null = null
+export function settlementSprite(): Sprite {
+ if (settlementCache) return settlementCache
+ return settlementCache = new Sprite(178, 120, 89, 72, (c, ghost) => {
+  const stone = isoHelpers(c, 36, ghost)
+  const gold = isoHelpers(c, 44, ghost)
+  stone.slab(80, 0, 3.5)
+  stone.slab(64, 3.5, 2.5)
+  // Four ancient corner boundary pillars
+  for (const [x, y] of [[-35, -35], [27, -35], [-35, 27], [27, 27]]) {
+   stone.box(x, y, 3.5, 8, 8, 12)
+   gold.box(x + 1, y + 1, 15.5, 6, 6, 3)
+  }
+  // Central settlement foundation ring
+  gold.slab(22, 6, 2.5)
+  stone.slab(14, 8.5, 2)
+ })
+}
+
+// Collectible Relic (1x1): stone pedestal with floating golden-violet sacred artifact.
+const relicCache = new Map<number, Sprite>()
+export function relicSprite(kind = 0): Sprite {
+ const k = kind & 3
+ const saved = relicCache.get(k)
+ if (saved) return saved
+ const gemHue = [195, 28, 145, 290][k]
+ const sp = new Sprite(42, 54, 21, 40, (c, ghost) => {
+  const stone = isoHelpers(c, 38, ghost)
+  const gold = isoHelpers(c, 46, ghost)
+  const gem = isoHelpers(c, gemHue, ghost)
+  stone.slab(14, 0, 5)
+  gold.slab(10, 5, 3)
+  // Floating glowing crystal/artifact above pedestal
+  gem.box(-3.6, -3.6, 13, 7.2, 7.2, 11)
+  gold.box(-2.2, -2.2, 24, 4.4, 4.4, 3.5)
+ })
+ relicCache.set(k, sp)
+ return sp
+}
+
+let carriedRelicCache: Sprite | null = null
+export function carriedRelicSprite(): Sprite {
+ if (carriedRelicCache) return carriedRelicCache
+ return carriedRelicCache = new Sprite(22, 24, 11, 18, (c, ghost) => {
+  const gold = isoHelpers(c, 46, ghost)
+  const gem = isoHelpers(c, 290, ghost)
+  gold.box(-3, -3, 0, 6, 6, 4)
+  gem.box(-2.4, -2.4, 4, 4.8, 4.8, 6)
+ })
+}

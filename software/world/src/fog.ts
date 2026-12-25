@@ -1,0 +1,109 @@
+// Fog of War & Scouting: tracks unexplored (0), explored (1), and live visible (2) cells for the local player's alliance.
+// Visual/UI layer only — never affects simulation determinism.
+import { building, VISION_BUILDING, VISION_UNIT } from './config'
+import { cell, count, idx, N, toGridX, toGridY } from './grid'
+import { buildings, game, healSprings, isAlly, relicVisionBonus, units } from './state'
+import type { Unit, WorldObj } from './state'
+
+export const FOG_UNEXPLORED = 0
+export const FOG_EXPLORED = 1
+export const FOG_VISIBLE = 2
+
+export const fog = new Uint8Array(count)
+const prevFog = new Uint8Array(count)
+export let fogVersion = 0
+
+// Shared 72x72 fog texture updated via ImageData in ~0.01 ms and drawn with an isometric GPU transform.
+const fogCanvas = document.createElement('canvas')
+fogCanvas.width = N; fogCanvas.height = N
+const fogCtx = fogCanvas.getContext('2d')!
+const fogImg = fogCtx.createImageData(N, N)
+const fogData = fogImg.data
+let canvasVersion = -1
+
+export function getFogCanvas() {
+ if (canvasVersion !== fogVersion) {
+  canvasVersion = fogVersion
+  for (let i = 0; i < count; i++) {
+   const s = fog[i], k = i * 4
+   fogData[k] = 9; fogData[k + 1] = 22; fogData[k + 2] = 30
+   fogData[k + 3] = s === FOG_UNEXPLORED ? 222 : s === FOG_EXPLORED ? 105 : 0
+  }
+  fogCtx.putImageData(fogImg, 0, 0)
+ }
+ return fogCanvas
+}
+
+export function resetFog() {
+ fog.fill(FOG_UNEXPLORED)
+ prevFog.fill(FOG_UNEXPLORED)
+ fogVersion++
+}
+
+function reveal(cx: number, cy: number, radius: number) {
+ const r2 = radius * radius
+ const x0 = Math.max(0, Math.floor(cx - radius)), x1 = Math.min(N - 1, Math.ceil(cx + radius))
+ const y0 = Math.max(0, Math.floor(cy - radius)), y1 = Math.min(N - 1, Math.ceil(cy + radius))
+ for (let y = y0; y <= y1; y++) {
+  const dy = y - cy, dy2 = dy * dy
+  const row = y * N
+  for (let x = x0; x <= x1; x++) {
+   const dx = x - cx
+   if (dx * dx + dy2 <= r2) fog[row + x] = FOG_VISIBLE
+  }
+ }
+}
+
+/** Recomputes live vision for the local player's alliance. */
+export function updateFog() {
+ if (game.editing) return
+ prevFog.set(fog)
+ for (let i = 0; i < count; i++) if (fog[i] === FOG_VISIBLE) fog[i] = FOG_EXPLORED
+
+ const my = game.myTeam
+ for (const u of units) {
+  if (!isAlly(my, u.team)) continue
+  const r = VISION_UNIT[u.kind] + relicVisionBonus(u.team)
+  reveal(toGridX(u.x, u.y), toGridY(u.x, u.y), r)
+ }
+ for (const o of buildings.values()) {
+  if (!isAlly(my, o.team)) continue
+  const base = o.site ? 4 : (VISION_BUILDING[o.type] ?? 6) + relicVisionBonus(o.team)
+  reveal(o.x + (o.w - 1) / 2, o.y + (o.h - 1) / 2, base + (o.w + o.h) / 4)
+ }
+ for (const hs of healSprings) {
+  if (!isAlly(my, hs.team)) continue
+  reveal(toGridX(hs.x, hs.y), toGridY(hs.x, hs.y), 6)
+ }
+
+ for (let i = 0; i < count; i++) {
+  if (fog[i] !== prevFog[i]) { fogVersion++; break }
+ }
+}
+
+export const isCellVisible = (i: number) => game.editing || (i >= 0 && i < count && fog[i] === FOG_VISIBLE)
+export const isCellExplored = (i: number) => game.editing || (i >= 0 && i < count && fog[i] >= FOG_EXPLORED)
+
+export function isUnitVisible(u: Unit) {
+ if (game.editing || isAlly(game.myTeam, u.team)) return true
+ const c = cell(u.x, u.y)
+ return c >= 0 && fog[c] === FOG_VISIBLE
+}
+
+export function isObjExplored(o: WorldObj) {
+ if (game.editing) return true
+ if (building(o.type) && isAlly(game.myTeam, o.team)) return true
+ for (let dy = 0; dy < o.h; dy++) for (let dx = 0; dx < o.w; dx++) {
+  if (fog[idx(o.x + dx, o.y + dy)] >= FOG_EXPLORED) return true
+ }
+ return false
+}
+
+export function isObjVisible(o: WorldObj) {
+ if (game.editing) return true
+ if (building(o.type) && isAlly(game.myTeam, o.team)) return true
+ for (let dy = 0; dy < o.h; dy++) for (let dx = 0; dx < o.w; dx++) {
+  if (fog[idx(o.x + dx, o.y + dy)] === FOG_VISIBLE) return true
+ }
+ return false
+}
