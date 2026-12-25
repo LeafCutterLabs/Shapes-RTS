@@ -9,7 +9,7 @@ import { lan } from './net'
 import { wallMask } from './placement'
 import { resourceHeight } from './scene'
 import { isMuted } from './sfx'
-import { game, gpCooldown, myStock, objs, popCap, popUsed, stocks, teamAbilities, teamAge, teamRelics, units } from './state'
+import { game, gpCooldown, isIdleMilitary, isMilitary, myStock, objs, popCap, popUsed, stocks, teamAbilities, teamAge, teamRelics, units } from './state'
 import type { Unit, WorldObj } from './state'
 import { controlGroups, selected, ui } from './ui'
 import { lookAtCell, toScreen, view } from './view'
@@ -17,7 +17,7 @@ import { lookAtCell, toScreen, view } from './view'
 const screen = (x: number, y: number) => { const s = toScreen(x, y); return { sx: s.x, sy: s.y } }
 const describeUnit = (u: Unit) => ({
  id: u.id, team: u.team, kind: u.kind, x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp,
- cargo: u.cargo, relic: u.relic, attackMoveCell: u.attackMoveCell, shown: { ...u.shown }, selected: selected.has(u), ...screen(u.x, u.y - 10)
+ cargo: u.cargo, relic: u.relic, attackMoveCell: u.attackMoveCell, stance: u.stance, guardCell: u.guardCell, shown: { ...u.shown }, selected: selected.has(u), ...screen(u.x, u.y - 10)
 })
 const describeObj = (o: WorldObj) => ({
  id: o.id, type: o.type, team: o.team, name: names[o.type], x: o.x, y: o.y, w: o.w, h: o.h, axis: o.axis,
@@ -42,6 +42,10 @@ const describeObj = (o: WorldObj) => ({
  get powerPreview() { return ui.power ? { power: ui.power, radius: powerRadius(game.myTeam, ui.power), pos: ui.powerPos ? { ...ui.powerPos } : null } : null },
  get muted() { return isMuted() },
  get villagerCounts() { const { other: _, ...counts } = villagerCounts(); return counts },
+ get militaryCounts() {
+  const mine = units.filter(u => u.team === game.myTeam && isMilitary(u))
+  return { total: mine.length, idle: mine.filter(isIdleMilitary).length }
+ },
  get pop() { return { used: popUsed(game.myTeam), cap: popCap(game.myTeam) } },
  get myTeam() { return game.myTeam },
  get inMultiplayer() { return game.mode === 'lan' },

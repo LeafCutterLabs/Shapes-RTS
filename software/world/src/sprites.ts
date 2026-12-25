@@ -203,28 +203,17 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    box(6, 6, 5, 14, 14, 7)
   })
  } else if (t === T.TEMPLE) {
-  // Temple: 3x3 Greek stepped sanctuary with 4 marble columns, gabled pediment, and glowing sacred altar
-  sp = new Sprite(116, 118, 58, 86, (c, ghost) => {
+  // Temple: 3x3 clean geometric sanctuary (stepped plinth, inner block, 4 corner pillars, flat roof)
+  sp = new Sprite(116, 112, 58, 80, (c, ghost) => {
    const team = isoHelpers(c, hue, ghost)
    const gold = isoHelpers(c, 45, ghost)
-   const glow = isoHelpers(c, 190, ghost)
-   // Stepped foundation
-   team.slab(46, 0, 4)
-   team.slab(40, 4, 3.5)
-   // Inner cella sanctuary & glowing cyan-gold altar
-   team.box(-12, -12, 7.5, 24, 24, 20)
-   glow.box(-5.5, 9, 7.5, 11, 5, 11)
-   gold.box(-4, 9.5, 18.5, 8, 4, 2.5)
-   // Four corner columns
+   team.slab(46, 0, 4.5)
+   team.box(-11, -11, 4.5, 22, 22, 22)
    for (const [x, y] of [[-18, -18], [13, -18], [-18, 13], [13, 13]]) {
-    team.box(x, y, 7.5, 5, 5, 22)
-    gold.box(x - 0.6, y - 0.6, 29.5, 6.2, 6.2, 2.5)
+    team.box(x, y, 4.5, 5, 5, 22)
    }
-   // Entablature & stepped golden pediment roof
-   team.slab(42, 32, 4)
-   gold.slab(36, 36, 3)
-   team.slab(26, 39, 3.5)
-   gold.slab(14, 42.5, 3)
+   team.slab(42, 26.5, 4)
+   gold.slab(26, 30.5, 3.5)
   })
  } else if (t === T.GATE) {
   // Gatehouse: 5x1 along X (variant=0) or 1x5 along Y (variant=1)
@@ -396,68 +385,7 @@ function drawCylinder(c: CanvasRenderingContext2D, hue: number, ghost: boolean, 
  }
 }
 
-function drawUnitWeapon(c: CanvasRenderingContext2D, kind: UnitKind, hue: number, ghost: boolean) {
- if (kind === 'villager') return
- const monoDark = ghost ? `hsla(${hue} 76% 78% / 0.6)` : `hsl(${hue} 76% 24%)`
- const monoMid = ghost ? `hsla(${hue} 70% 62% / 0.14)` : `hsl(${hue} 74% 56%)`
- const monoHi = ghost ? `hsla(${hue} 70% 74% / 0.16)` : `hsl(${hue} 78% 76%)`
- const outline = ghost ? monoDark : '#231c15'
- const wood = ghost ? monoMid : '#8b5a2b'
- const metal = ghost ? monoHi : '#d5dde8'
-
- c.save()
- c.lineJoin = 'round'; c.lineCap = 'round'
- if (kind === 'infantry') {
-  // Option A spear (wood shaft + silver diamond tip) + Option C monochrome team-colored shield
-  c.strokeStyle = outline; c.lineWidth = ghost ? 1.1 : 2.8
-  c.beginPath(); c.moveTo(6.5, -2); c.lineTo(12.5, -26); c.stroke()
-  if (!ghost) {
-   c.strokeStyle = wood; c.lineWidth = 1.6
-   c.beginPath(); c.moveTo(6.5, -2); c.lineTo(12.5, -26); c.stroke()
-  }
-  c.fillStyle = metal; c.strokeStyle = outline; c.lineWidth = 0.9
-  c.beginPath(); c.moveTo(13.8, -31.5); c.lineTo(10.5, -25.5); c.lineTo(12.5, -24.2); c.lineTo(14.5, -25.0); c.closePath()
-  c.fill(); c.stroke()
-  // Monochrome team-colored oval shield on front-left
-  c.save(); c.translate(-6.2, -9.5); c.rotate(-0.22)
-  c.beginPath(); c.ellipse(0, 0, 4.4, 5.8, 0, 0, Math.PI * 2)
-  c.fillStyle = monoHi; c.fill(); c.lineWidth = 1.1; c.strokeStyle = monoDark; c.stroke()
-  if (!ghost) {
-   c.beginPath(); c.ellipse(0, 0, 1.5, 2.0, 0, 0, Math.PI * 2)
-   c.fillStyle = monoMid; c.fill()
-  }
-  c.restore()
- } else if (kind === 'ranged') {
-  // Option A wooden bow + bowstring + Option B nocked arrow line
-  c.save(); c.translate(6.2, -11.5); c.rotate(0.18)
-  c.strokeStyle = ghost ? monoDark : '#f4ecd8'; c.lineWidth = 0.85
-  c.beginPath(); c.moveTo(0, -8); c.lineTo(0, 8); c.stroke()
-  c.strokeStyle = outline; c.lineWidth = ghost ? 1.2 : 3.1
-  c.beginPath(); c.arc(-1.5, 0, 8.2, -Math.PI * 0.44, Math.PI * 0.44); c.stroke()
-  if (!ghost) {
-   c.strokeStyle = wood; c.lineWidth = 1.8
-   c.beginPath(); c.arc(-1.5, 0, 8.2, -Math.PI * 0.44, Math.PI * 0.44); c.stroke()
-  }
-  // Nocked arrow line across the bow (from Option B)
-  c.strokeStyle = outline; c.lineWidth = ghost ? 1.0 : 1.45
-  c.beginPath(); c.moveTo(-1.5, 0); c.lineTo(9.5, 0); c.stroke()
-  c.restore()
- } else if (kind === 'cavalry') {
-  // Option A forward-angled wooden lance + silver tip
-  c.strokeStyle = outline; c.lineWidth = ghost ? 1.1 : 3.0
-  c.beginPath(); c.moveTo(-5, -13); c.lineTo(16, -21); c.stroke()
-  if (!ghost) {
-   c.strokeStyle = wood; c.lineWidth = 1.7
-   c.beginPath(); c.moveTo(-5, -13); c.lineTo(16, -21); c.stroke()
-  }
-  c.fillStyle = metal; c.strokeStyle = outline; c.lineWidth = 0.9
-  c.beginPath(); c.moveTo(21.5, -23.1); c.lineTo(15, -22.5); c.lineTo(16.2, -19.2); c.closePath()
-  c.fill(); c.stroke()
- }
- c.restore()
-}
-
-// Distinct geometric team-colored unit sprites (with matching wireframe shells for fuel-gauge health!).
+// Distinct, simple geometric team-colored unit sprites (with matching wireframe shells for fuel-gauge health).
 const unitCache = new Map<number, Sprite>()
 const UNIT_KIND_INDEX: Record<UnitKind, number> = { villager: 0, infantry: 1, ranged: 2, cavalry: 3, hero: 4, myth: 5 }
 export function unitSprite(kind: UnitKind, hue: number): Sprite {
@@ -467,88 +395,49 @@ export function unitSprite(kind: UnitKind, hue: number): Sprite {
 
  let sp: Sprite
  if (kind === 'villager') {
-  // Smooth team-colored cylinder
+  // Villager: smooth team-colored cylinder
   const r = 5.4, h = 18, ry = r * 0.5, pad = 4
   sp = new Sprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
    drawCylinder(c, hue, ghost, 0, r, h)
   })
  } else if (kind === 'infantry') {
-  // Hoplite: sturdy square pillar + raised crest cap + diagonal spear + monochrome team shield
-  sp = new Sprite(38, 46, 17, 37, (c, ghost) => {
+  // Hoplite: sturdy square pillar with small cap
+  sp = new Sprite(32, 40, 16, 31, (c, ghost) => {
    const { box } = isoHelpers(c, hue, ghost)
-   box(-5.2, -5.2, 0, 10.4, 10.4, 19)
-   box(-3.6, -3.6, 19, 7.2, 7.2, 3.6)
-   drawUnitWeapon(c, 'infantry', hue, ghost)
+   box(-5.4, -5.4, 0, 10.8, 10.8, 19)
+   box(-3.6, -3.6, 19, 7.2, 7.2, 3.4)
   })
  } else if (kind === 'ranged') {
-  // Toxotes: smooth cylinder body + smaller centered cylinder head + wooden bow & nocked arrow
-  const r = 5.2, h = 18, rHead = 3.5, hHead = 4.4
-  sp = new Sprite(38, 36, 14, 29, (c, ghost) => {
-   drawCylinder(c, hue, ghost, 0, r, h)
-   drawCylinder(c, hue, ghost, -h, rHead, hHead)
-   drawUnitWeapon(c, 'ranged', hue, ghost)
+  // Toxotes: tall tapered cone/obelisk silhouette (distinct from cylinder villager & square hoplite)
+  sp = new Sprite(28, 38, 14, 30, (c, ghost) => {
+   const { face } = isoHelpers(c, hue, ghost)
+   const b = 5.6, t = 1.6, h = 23
+   face(41, [-b, b, 0], [b, b, 0], [t, t, h], [-t, t, h])
+   face(53, [b, -b, 0], [b, b, 0], [t, t, h], [t, -t, h])
+   face(69, [-t, -t, h], [t, -t, h], [t, t, h], [-t, t, h])
   })
  } else if (kind === 'cavalry') {
-  // Hippeus (Cavalry): elongated block body + centered upper rider block + angled lance
-  sp = new Sprite(46, 40, 19, 30, (c, ghost) => {
+  // Hippeus (Cavalry): elongated base block + upper rider block
+  sp = new Sprite(38, 36, 19, 27, (c, ghost) => {
    const { box } = isoHelpers(c, hue, ghost)
-   box(-8, -4.5, 0, 16, 9, 12.5)
-   box(-4.3, -3.8, 12.5, 8.6, 7.6, 7.5)
-   drawUnitWeapon(c, 'cavalry', hue, ghost)
+   box(-8.2, -4.4, 0, 16.4, 8.8, 12.5)
+   box(-4.2, -3.8, 12.5, 8.4, 7.6, 7.5)
   })
  } else if (kind === 'hero') {
-  // Hero: tall armored champion with golden shoulder trim, crested plume helm, golden shield & radiant sword
-  sp = new Sprite(46, 54, 22, 44, (c, ghost) => {
+  // Hero: taller team pillar with a clean golden cap
+  sp = new Sprite(34, 46, 17, 36, (c, ghost) => {
    const team = isoHelpers(c, hue, ghost)
    const gold = isoHelpers(c, 45, ghost)
-   team.box(-5.6, -5.6, 0, 11.2, 11.2, 19)
-   gold.box(-6.4, -5.2, 14, 12.8, 10.4, 5.2)
-   team.box(-4, -4, 19.2, 8, 8, 6.2)
-   // Golden heroic helm crest
-   gold.box(-1.8, -4.8, 25.4, 3.6, 9.6, 4.5)
-   // Radiant golden blade & round golden-rimmed shield
-   const outline = ghost ? `hsla(${hue} 76% 78% / 0.6)` : '#231c15'
-   c.save(); c.lineJoin = 'round'; c.lineCap = 'round'
-   c.strokeStyle = outline; c.lineWidth = ghost ? 1.2 : 3.2
-   c.beginPath(); c.moveTo(9, -6); c.lineTo(17, -27); c.stroke()
-   if (!ghost) {
-    c.strokeStyle = '#ffea7a'; c.lineWidth = 1.9
-    c.beginPath(); c.moveTo(9, -6); c.lineTo(17, -27); c.stroke()
-   }
-   c.fillStyle = ghost ? `hsla(45 80% 70% / 0.18)` : `hsl(${hue} 76% 52%)`
-   c.strokeStyle = ghost ? `hsla(45 80% 75% / 0.6)` : '#f2c94c'
-   c.lineWidth = 1.8
-   c.beginPath(); c.ellipse(-8.5, -13, 5.2, 7.2, -0.15, 0, Math.PI * 2); c.fill(); c.stroke()
-   c.restore()
+   team.box(-5.6, -5.6, 0, 11.2, 11.2, 22)
+   gold.box(-4.2, -4.2, 22, 8.4, 8.4, 5.2)
   })
  } else {
-  // Colossus (Heroic Age Myth Unit): towering golden-trimmed geometric titan with war-hammer!
-  sp = new Sprite(54, 64, 26, 52, (c, ghost) => {
+  // Colossus (Myth): large imposing monolith block with golden top slab
+  sp = new Sprite(46, 56, 23, 45, (c, ghost) => {
    const team = isoHelpers(c, hue, ghost)
    const gold = isoHelpers(c, 44, ghost)
-   // Heavy base torso & legs
-   team.box(-7.5, -7.5, 0, 15, 15, 14)
-   // Broad armored shoulders (wider upper chest)
-   team.box(-9.5, -7.5, 14, 19, 15, 12)
-   // Golden chest plate / shoulder pauldrons & helm crown
-   gold.box(-10.5, -6, 20, 4, 12, 6.5)
-   gold.box(6.5, -6, 20, 4, 12, 6.5)
-   team.box(-5.2, -5.2, 26, 10.4, 10.4, 7.5)
-   gold.box(-3.6, -3.6, 33.5, 7.2, 7.2, 3.2)
-   // Massive golden war-hammer on right flank
-   const outline = ghost ? `hsla(${hue} 76% 78% / 0.6)` : '#231c15'
-   c.save(); c.lineJoin = 'round'; c.lineCap = 'round'
-   c.strokeStyle = outline; c.lineWidth = ghost ? 1.2 : 3.6
-   c.beginPath(); c.moveTo(11, -5); c.lineTo(15.5, -34); c.stroke()
-   if (!ghost) {
-    c.strokeStyle = '#7a4b21'; c.lineWidth = 2.1
-    c.beginPath(); c.moveTo(11, -5); c.lineTo(15.5, -34); c.stroke()
-   }
-   c.fillStyle = ghost ? `hsla(44 70% 74% / 0.16)` : '#f0c451'
-   c.strokeStyle = outline; c.lineWidth = 1.1
-   c.save(); c.translate(15.5, -34.5); c.rotate(0.16)
-   c.fillRect(-5.5, -3.5, 11, 6.5); c.strokeRect(-5.5, -3.5, 11, 6.5)
-   c.restore(); c.restore()
+   team.box(-8.5, -8.5, 0, 17, 17, 27)
+   gold.box(-6.2, -6.2, 27, 12.4, 12.4, 6.5)
   })
  }
 
@@ -587,54 +476,49 @@ export function drawFuelSprite(
  ctx.restore()
 }
 
-// Neutral Settlement foundation (5x5): ancient stone plaza with 4 corner plinths and golden center emblem.
+// Neutral Settlement foundation (5x5): simple flat isometric plot outline where Town Centers can be built.
 let settlementCache: Sprite | null = null
 export function settlementSprite(): Sprite {
  if (settlementCache) return settlementCache
- return settlementCache = new Sprite(178, 120, 89, 72, (c, ghost) => {
-  const stone = isoHelpers(c, 36, ghost)
-  const gold = isoHelpers(c, 44, ghost)
-  stone.slab(80, 0, 3.5)
-  stone.slab(64, 3.5, 2.5)
-  // Four ancient corner boundary pillars
-  for (const [x, y] of [[-35, -35], [27, -35], [-35, 27], [27, 27]]) {
-   stone.box(x, y, 3.5, 8, 8, 12)
-   gold.box(x + 1, y + 1, 15.5, 6, 6, 3)
+ const half = 5 * CELL / 2 // 42.5 world units -> isometric diamond rx = 85, ry = 42.5
+ return settlementCache = new Sprite(184, 98, 92, 49, (c, ghost) => {
+  const rx = half * 2, ry = half
+  const diamond = (s: number) => {
+   c.beginPath()
+   c.moveTo(0, -ry * s); c.lineTo(rx * s, 0); c.lineTo(0, ry * s); c.lineTo(-rx * s, 0)
+   c.closePath()
   }
-  // Central settlement foundation ring
-  gold.slab(22, 6, 2.5)
-  stone.slab(14, 8.5, 2)
+  diamond(0.96)
+  c.fillStyle = ghost ? 'rgba(245, 232, 188, 0.08)' : 'rgba(245, 232, 188, 0.14)'
+  c.fill()
+  c.lineWidth = 3.2; c.strokeStyle = 'rgba(35, 30, 20, 0.55)'; c.stroke()
+  c.lineWidth = 1.8; c.strokeStyle = '#f5e4b3'; c.stroke()
+  // Inner dashed plot outline
+  diamond(0.76)
+  c.setLineDash([5, 4])
+  c.lineWidth = 1.2; c.strokeStyle = 'rgba(245, 228, 179, 0.75)'; c.stroke()
+  c.setLineDash([])
  })
 }
 
-// Collectible Relic (1x1): stone pedestal with floating golden-violet sacred artifact.
+// Collectible Relic (1x1): simple gold cylinder.
 const relicCache = new Map<number, Sprite>()
-export function relicSprite(kind = 0): Sprite {
- const k = kind & 3
- const saved = relicCache.get(k)
+export function relicSprite(_kind = 0): Sprite {
+ const saved = relicCache.get(0)
  if (saved) return saved
- const gemHue = [195, 28, 145, 290][k]
- const sp = new Sprite(42, 54, 21, 40, (c, ghost) => {
-  const stone = isoHelpers(c, 38, ghost)
-  const gold = isoHelpers(c, 46, ghost)
-  const gem = isoHelpers(c, gemHue, ghost)
-  stone.slab(14, 0, 5)
-  gold.slab(10, 5, 3)
-  // Floating glowing crystal/artifact above pedestal
-  gem.box(-3.6, -3.6, 13, 7.2, 7.2, 11)
-  gold.box(-2.2, -2.2, 24, 4.4, 4.4, 3.5)
+ const r = 6.2, h = 15, ry = r * 0.5, pad = 4
+ const sp = new Sprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
+  drawCylinder(c, 45, ghost, 0, r, h)
  })
- relicCache.set(k, sp)
+ relicCache.set(0, sp)
  return sp
 }
 
 let carriedRelicCache: Sprite | null = null
 export function carriedRelicSprite(): Sprite {
  if (carriedRelicCache) return carriedRelicCache
- return carriedRelicCache = new Sprite(22, 24, 11, 18, (c, ghost) => {
-  const gold = isoHelpers(c, 46, ghost)
-  const gem = isoHelpers(c, 290, ghost)
-  gold.box(-3, -3, 0, 6, 6, 4)
-  gem.box(-2.4, -2.4, 4, 4.8, 4.8, 6)
+ const r = 3.4, h = 8, ry = r * 0.5, pad = 3
+ return carriedRelicCache = new Sprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
+  drawCylinder(c, 45, ghost, 0, r, h)
  })
 }

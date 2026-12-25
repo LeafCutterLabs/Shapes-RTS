@@ -11,7 +11,18 @@ import {
 } from './state'
 import type { Unit, WorldObj } from './state'
 
-const GATHER_TIME = 1.8, LOAD = 10, REPAIR_PER_SECOND = 26, SEEK_SIGHT = 8
+const GATHER_TIME = 1.8, LOAD = 10, REPAIR_PER_SECOND = 26, SEEK_SIGHT = 8, DEFENSIVE_LEASH = 6.5
+
+function distFromCell(u: Unit, c: number) {
+ const at = cellOf(u)
+ return at < 0 || c < 0 ? 0 : Math.hypot(X(at) - X(c), Y(at) - Y(c))
+}
+function objDistFromCell(o: WorldObj, c: number) {
+ if (c < 0) return 0
+ const gx = X(c), gy = Y(c)
+ const nx = Math.max(o.x, Math.min(o.x + o.w - 1, gx)), ny = Math.max(o.y, Math.min(o.y + o.h - 1, gy))
+ return Math.hypot(gx - nx, gy - ny)
+}
 
 // ---------------------------------------------------------------- Walking
 function step(u: Unit, dt: number) {
@@ -61,6 +72,16 @@ function fightUnit(u: Unit, foe: Unit, dt: number) {
   else { damageUnit(foe, withBonus(dmg, spec.bonusVs, foe, u.kind)); hitSound(u, foe) }
   return
  }
+ if (u.stance === 'stand') { u.attackUnit = -1; u.route = []; return }
+ if (u.stance === 'defensive' && u.attackMoveCell < 0 && u.guardCell >= 0) {
+  const foeCell = cellOf(foe)
+  const foeDist = foeCell >= 0 ? Math.hypot(X(foeCell) - X(u.guardCell), Y(foeCell) - Y(u.guardCell)) : Infinity
+  if (distFromCell(u, u.guardCell) > DEFENSIVE_LEASH || foeDist > DEFENSIVE_LEASH + spec.range) {
+   u.attackUnit = -1
+   goCell(u, u.guardCell)
+   return
+  }
+ }
  const at = cellOf(foe), end = u.route[u.route.length - 1]
  if (!u.route.length || Math.hypot(X(end) - X(at), Y(end) - Y(at)) > 1.5) {
   if (!goCell(u, at)) {
@@ -75,13 +96,20 @@ function fightUnit(u: Unit, foe: Unit, dt: number) {
 
 function fightBuilding(u: Unit, target: WorldObj, dt: number) {
  const spec = UNIT_SPECS[u.kind]
- const defender = u.kind !== 'villager' && nearestEnemyUnit(u, Math.max(3.5, spec.range))
+ const defendRange = u.stance === 'stand' ? spec.range : Math.max(3.5, spec.range)
+ const defender = u.kind !== 'villager' && nearestEnemyUnit(u, defendRange)
  if (defender) { u.attackUnit = defender.id; return }
  if (distToObj(u, target) <= spec.range + 0.35) {
   if (!strike(u)) return
   const dmg = Math.round(spec.dmg * damageMult(u.team) * (u.kind === 'myth' ? SIEGE_DAMAGE : 1))
   if (spec.range > 2) shoot(u, u.x, u.y - 18, target, dmg)
   else { damageObj(target, dmg); hitSound(u, target) }
+  return
+ }
+ if (u.stance === 'stand') { u.attackObj = -1; u.route = []; return }
+ if (u.stance === 'defensive' && u.attackMoveCell < 0 && u.guardCell >= 0 && distFromCell(u, u.guardCell) > DEFENSIVE_LEASH) {
+  u.attackObj = -1
+  goCell(u, u.guardCell)
   return
  }
  if (!u.route.length && !goObj(u, target)) {
@@ -119,16 +147,12 @@ function nextSite(u: Unit, near: WorldObj): WorldObj | null {
 function postBuildTask(v: Unit, o: WorldObj) {
  if (v.cargo) return false
  if (o.type === T.FARM || o.type === T.TEMPLE) return sendToGather(v, o)
- if (o.type === T.LUMBER_CAMP) {
-  const tree = forestEdge(v, idx(o.x, o.y))
-  if (tree && goObj(v, tree)) { v.goalObj = tree.id; v.goalAnchor = idx(tree.x, tree.y); return true }
- }
- if (o.type === T.TOWN_CENTER) {
+ if (o.type === T.LUMBER_CAMP || o.type === T.TOWN_CENTER) {
   const from = cellOf(v)
   let best: WorldObj | null = null, bestD = 10
   for (const r of objs.values()) {
    const res = item[r.type]
-   if (!res || (r.type === T.FARM && (r.team !== v.team || r.site))) continue
+   if (!res || res === 'Favor' || (r.type === T.FARM && (r.team !== v.team || r.site))) continue
    const d = distToObj(v, r)
    if (d < bestD && canReach(from, r, v.team)) { bestD = d; best = r }
   }
@@ -171,23 +195,19 @@ function nextJob(u: Unit) {
  else u.goalObj = -1
 }
 
-/** Heads for the closest Town Center, or for wood the closest Town Center or Lumber Camp. */
-function returnLoad(u: Unit, wood: boolean) {
- const tcs = townCenters(u.team, true)
- if (!tcs.length) {
-  const tc = townCenter(u.team)
-  return !!tc && goObj(u, tc)
- }
- if (!wood && tcs.length === 1) return goObj(u, tcs[0])
+/** Heads for the closest Town Center or Resource Depot (accepts Wood, Stone, Gold, and Food). */
+function returnLoad(u: Unit) {
  const from = cellOf(u)
  let drop: WorldObj | null = null, best = Infinity
  for (const o of buildings.values()) {
   if (o.team !== u.team || o.site) continue
-  if (o.type !== T.TOWN_CENTER && (!wood || o.type !== T.LUMBER_CAMP)) continue
+  if (o.type !== T.TOWN_CENTER && o.type !== T.LUMBER_CAMP) continue
   const length = pathToObj(from, o, u.team)?.length ?? Infinity
   if (length < best) { best = length; drop = o }
  }
- return !!drop && goObj(u, drop)
+ if (drop) return goObj(u, drop)
+ const tc = townCenter(u.team)
+ return !!tc && goObj(u, tc)
 }
 
 function nearestFriendlyTc(u: Unit): WorldObj | null {
@@ -206,15 +226,13 @@ function work(u: Unit, dt: number) {
  const goal = objs.get(u.goalObj)
  if (u.cargo) {
   let delivered = u.amount
-  if (u.cargo === 'Wood') {
-   let bestMult = 1
-   for (const b of buildings.values()) {
-    if (b.team === u.team && !b.site && b.type === T.LUMBER_CAMP && b.level > 1 && distToObj(u, b) <= 2.2) {
-     bestMult = Math.max(bestMult, lumberCampBonus(b.level))
-    }
+  let bestMult = 1
+  for (const b of buildings.values()) {
+   if (b.team === u.team && !b.site && b.type === T.LUMBER_CAMP && b.level > 1 && distToObj(u, b) <= 2.2) {
+    bestMult = Math.max(bestMult, lumberCampBonus(b.level))
    }
-   if (bestMult > 1) delivered = Math.round(delivered * bestMult)
   }
+  if (bestMult > 1) delivered = Math.round(delivered * bestMult)
   stocks[u.team][u.cargo] += delivered
   u.cargo = ''
   if (u.team === game.myTeam) { emit.sound('drop'); emit.changed() }
@@ -233,7 +251,7 @@ function work(u: Unit, dt: number) {
  const resource = item[goal.type]
  if (!resource) { u.goalObj = -1; return }
  if ((u.time += dt * relicGatherMult(u.team)) < GATHER_TIME) return
- if (!returnLoad(u, isTree(goal))) { u.goalObj = -1; return }
+ if (!returnLoad(u)) { u.goalObj = -1; return }
  u.cargo = resource
  if (goal.type === T.FARM) { u.amount = farmFoodLoad(goal.level); return }
  u.amount = Math.min(LOAD, goal.left)
@@ -351,12 +369,24 @@ export function tickUnit(u: Unit, dt: number) {
    }
   } else u.goalObj = -1
  }
- // Attack-moving soldiers engage enemies spotted along the way; idle soldiers also pick fights.
+ // Attack-moving soldiers engage enemies spotted along the way; idle soldiers also pick fights per stance.
  if (u.kind !== 'villager' && u.relic < 0 && (!u.route.length || u.attackMoveCell >= 0)) {
-  const foe = nearestEnemyUnit(u, u.attackMoveCell >= 0 ? 6.0 : 5.5)
-  if (foe) { u.attackUnit = foe.id; return }
-  const target = nearestEnemyBuilding(u, u.attackMoveCell >= 0 ? 4.5 : 4.2)
-  if (target) { u.attackObj = target.id; return }
+  const spec = UNIT_SPECS[u.kind]
+  const unitSight = u.stance === 'stand' ? spec.range : (u.attackMoveCell >= 0 ? 6.0 : 5.5)
+  const bldSight = u.stance === 'stand' ? spec.range + 0.35 : (u.attackMoveCell >= 0 ? 4.5 : 4.2)
+  if (u.stance === 'defensive' && u.guardCell < 0 && !u.route.length) u.guardCell = cellOf(u)
+  const leashed = u.stance === 'defensive' && u.attackMoveCell < 0 && u.guardCell >= 0
+  const foe = nearestEnemyUnit(u, unitSight)
+  if (foe && (!leashed || distFromCell(foe, u.guardCell) <= DEFENSIVE_LEASH + spec.range)) {
+   u.attackUnit = foe.id; return
+  }
+  const target = nearestEnemyBuilding(u, bldSight)
+  if (target && (!leashed || objDistFromCell(target, u.guardCell) <= DEFENSIVE_LEASH + spec.range)) {
+   u.attackObj = target.id; return
+  }
+  if (!u.route.length && leashed && distFromCell(u, u.guardCell) > 1.5) {
+   goCell(u, u.guardCell)
+  }
   if (!u.route.length && u.attackMoveCell >= 0) {
    const at = cellOf(u)
    if (at < 0 || Math.hypot(X(at) - X(u.attackMoveCell), Y(at) - Y(u.attackMoveCell)) <= 2.5 || !goCell(u, u.attackMoveCell)) {

@@ -2,15 +2,17 @@
 import { AGE_NAME, building, colors, footprint, item, names, RELIC_SPECS, RESOURCES, T, TEAM_HUE, UNIT_KINDS, UNIT_SPECS, resourceBox } from './config'
 import type { GodPower } from './config'
 import { cooldownRate } from './combat'
-import { cycleVillagers } from './hud'
+import { cycleIdleMilitary, cycleVillagers, selectAllMilitary, syncHud } from './hud'
 import { isHost, lobbyAction } from './lobby'
 import { soloConfig, startClassic, startSolo } from './match'
 import { closeBuild, closeMenus, openBuildMenu, showTrainMenu } from './menus'
+import { issueCmd } from './net'
 import { isMuted, toggleMute, unlockSfx } from './sfx'
 import { relicSprite, resourcePrism, settlementSprite, structure, unitSprite } from './sprites'
 import type { Sprite } from './sprites'
 import { game, gpCooldown, teamAge, teamRelics, townCenter } from './state'
-import { hasSelectedVillagers, hint, myUnits, selected, selectText, setAttackMove, setBoxing, setPower, ui } from './ui'
+import type { Stance } from './state'
+import { hasSelectedVillagers, hint, myUnits, selected, selectedIds, selectText, setAttackMove, setBoxing, setPower, ui } from './ui'
 import { $, home, view, zoomTo } from './view'
 
 // ---------------------------------------------------------------- Top bar
@@ -20,9 +22,10 @@ function jobButton(id: string, job: Parameters<typeof cycleVillagers>[0]) {
  $(id).oncontextmenu = e => { e.preventDefault(); cycleVillagers(job, true) }
 }
 jobButton('idleFlag', 'idle')
-let lastIdleClick = 0
+let lastIdleClick = 0, lastIdleMilClick = 0
 window.addEventListener('pointerdown', e => {
  if (!$('idleFlag').contains(e.target as Node)) lastIdleClick = 0
+ if (!$('idleMilFlag').contains(e.target as Node)) lastIdleMilClick = 0
 }, true)
 $('idleFlag').onclick = e => {
  const now = performance.now()
@@ -31,6 +34,14 @@ $('idleFlag').onclick = e => {
  cycleVillagers('idle', all)
 }
 $('idleFlag').ondblclick = () => { lastIdleClick = 0; cycleVillagers('idle', true) }
+$('idleMilFlag').onclick = e => {
+ const now = performance.now()
+ const all = e.shiftKey || e.detail >= 2 || now - lastIdleMilClick < 350
+ lastIdleMilClick = all ? 0 : now
+ cycleIdleMilitary(all)
+}
+$('idleMilFlag').ondblclick = () => { lastIdleMilClick = 0; cycleIdleMilitary(true) }
+$('idleMilFlag').oncontextmenu = e => { e.preventDefault(); lastIdleMilClick = 0; cycleIdleMilitary(true) }
 jobButton('buildChip', 'build')
 for (const r of RESOURCES) jobButton('res_' + r, r)
 
@@ -78,6 +89,18 @@ $('atkMove').onclick = () => {
  setAttackMove(!ui.attackMove)
  hint(ui.attackMove ? 'Attack-Move · Click anywhere on the map (right-click or Esc to cancel)' : 'Attack-Move cancelled')
 }
+function stanceButton(id: string, stance: Stance) {
+ $(id).onclick = () => {
+  unlockSfx()
+  const ids = selectedIds()
+  if (!ids.length) return
+  issueCmd({ t: 'setStance', team: game.myTeam, ids, stance })
+  syncHud()
+ }
+}
+stanceButton('stanceAgg', 'aggressive')
+stanceButton('stanceDef', 'defensive')
+stanceButton('stanceHold', 'stand')
 $('plus').onclick = () => zoomTo(view.zoom * 1.25)
 $('minus').onclick = () => zoomTo(view.zoom / 1.25)
 $('home').onclick = home
@@ -88,6 +111,8 @@ $('all').onclick = () => {
  myUnits().forEach(u => selected.add(u))
  setBoxing(false); selectText()
 }
+$('allMil').onclick = () => selectAllMilitary(false)
+$('allMil').ondblclick = () => selectAllMilitary(true)
 $('clear').onclick = () => { selected.clear(); closeMenus(); setBoxing(false); selectText() }
 $('restartBtn').onclick = () => {
  if (game.mode === 'solo') return startSolo(soloConfig)

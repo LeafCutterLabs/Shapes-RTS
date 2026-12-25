@@ -5,8 +5,8 @@ import { addPing } from './effects'
 import { paint } from './editor'
 import { isObjExplored, isUnitVisible } from './fog'
 import { cell, X, Y } from './grid'
-import { cycleVillagers } from './hud'
-import { closeBuild, closeMenus, showTrainMenu, turnGate } from './menus'
+import { cycleIdleMilitary, cycleVillagers, selectAllMilitary } from './hud'
+import { closeBuild, closeMenus, selectPlanByKey, showTrainMenu, turnGate } from './menus'
 import { issueCmd } from './net'
 import { walkable } from './paths'
 import { canPlace, footprintOpen, wallLineCells } from './placement'
@@ -209,8 +209,8 @@ function command({ p, at, ctrl }: Tap, o: WorldObj | null) {
   if (built && isEnemy(team, o.team) && ids.length) { ping(o, RED); return issueCmd({ t: 'attackObj', ...order }) }
   if (o.site && isOwn(o)) { ping(o, ORANGE); return issueCmd({ t: 'resume', ...order }) }
   if (built && !o.site && isAlly(team, o.team) && o.hp < o.maxHp && hasSelectedVillagers()) { ping(o, ORANGE); return issueCmd({ t: 'repair', ...order }) }
-  const takesAll = o.type === T.TOWN_CENTER
-  if (!o.site && isOwn(o) && (takesAll || o.type === T.LUMBER_CAMP) && [...selected].some(u => u.cargo && (takesAll || u.cargo === 'Wood'))) {
+  const takesAll = o.type === T.TOWN_CENTER || o.type === T.LUMBER_CAMP
+  if (!o.site && isOwn(o) && takesAll && [...selected].some(u => u.cargo)) {
    ping(o, BLUE); return issueCmd({ t: 'dropOff', ...order })
   }
   const resource = item[o.type]
@@ -372,12 +372,13 @@ function updateCursor(s: Point) {
 
 // ---------------------------------------------------------------- Keyboard
 const held = new Set<string>()
-let lastGroupKey = { n: 0, time: 0 }
+let lastGroupKey = { n: 0, time: 0 }, lastMilKey = 0
 const PAN_KEYS: Record<string, [number, number]> = {
  arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0], arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1]
 }
 
 window.addEventListener('keydown', e => {
+ if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
  const k = e.key.toLowerCase()
  if (!$('soloModal').hidden) { if (k === 'escape') $('soloModal').hidden = true; return }
  if (!$('lobby').hidden) return
@@ -394,6 +395,14 @@ window.addEventListener('keydown', e => {
    selectControlGroup(digit, dbl)
   }
   return
+ }
+ if (!game.editing && !e.ctrlKey && !e.metaKey && !e.altKey && (ui.menu === 'build' || hasSelectedVillagers())) {
+  if (selectPlanByKey(k)) {
+   e.preventDefault()
+   held.delete(k)
+   if (lastMouse) previewPlan(lastMouse)
+   return
+  }
  }
  if (k === 'q' && !game.editing && selected.size) {
   setAttackMove(!ui.attackMove)
@@ -415,6 +424,13 @@ window.addEventListener('keydown', e => {
  }
  else if (k === 'h' || k === 'home') home()
  else if (k === '.' || k === '>') cycleVillagers('idle', e.shiftKey)
+ else if (k === ',' || k === '<') cycleIdleMilitary(e.shiftKey)
+ else if (k === 'm' && !game.editing) {
+  const now = performance.now()
+  const dbl = now - lastMilKey < 350
+  lastMilKey = now
+  selectAllMilitary(dbl)
+ }
 })
 window.addEventListener('keyup', e => held.delete(e.key.toLowerCase()))
 window.addEventListener('blur', () => held.clear())

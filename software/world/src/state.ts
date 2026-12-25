@@ -31,11 +31,13 @@ export interface WorldObj {
  // Render-only caches.
  spr?: Sprite; sprKey?: number; wallMask?: number; wallVersion?: number
 }
+export type Stance = 'aggressive' | 'defensive' | 'stand'
 export interface Unit {
  id: number; team: Team; kind: UnitKind; i: number
  x: number; y: number; dx: number; dy: number
  route: number[]; goalObj: number; goalAnchor: number; seekResource: '' | Resource
  attackUnit: number; attackObj: number; repairObj: number; attackMoveCell: number
+ stance: Stance; guardCell: number
  relic: number                                 // -1 if none, else RELIC_SPECS id
  time: number; atkCd: number; cargo: '' | Resource; amount: number
  hp: number; maxHp: number; flash: number; frame: number
@@ -219,6 +221,7 @@ export function spawnUnit(kind: UnitKind, team: Team, i: number, jitter = true):
   id, team, kind, i, x, y, shown: { x, y, bob: 0 },
   dx: 0, dy: 0, route: [],
   goalObj: -1, goalAnchor: -1, seekResource: '', attackUnit: -1, attackObj: -1, repairObj: -1, attackMoveCell: -1,
+  stance: 'aggressive', guardCell: -1,
   relic: -1,
   time: 0, atkCd: 0, cargo: '', amount: 0,
   hp, maxHp: hp, flash: 0, frame: 0
@@ -242,6 +245,10 @@ export function setOrder(u: Unit, order: { goalObj?: number; attackUnit?: number
  u.attackMoveCell = order.attackMoveCell ?? -1
  u.seekResource = ''
 }
+
+export const isMilitary = (u: Unit) => u.kind !== 'villager'
+export const isIdleMilitary = (u: Unit) =>
+ u.kind !== 'villager' && u.attackUnit < 0 && u.attackObj < 0 && !u.route.length && u.attackMoveCell < 0 && u.goalObj < 0 && u.relic < 0
 
 export type VillagerTask = Resource | 'build' | 'idle' | 'other'
 export function villagerTask(u: Unit): VillagerTask {

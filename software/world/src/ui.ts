@@ -73,6 +73,7 @@ export function selectControlGroup(n: number, center = false) {
 
 /** Puts back the default instructions for the current selection. */
 export function selectText() {
+ ui.hudDirty = true
  const touch = navigator.maxTouchPoints > 0
  if (selected.size) hint(`${selected.size} selected · ${touch ? 'Tap a target, resource, or open ground' : 'Right-click to move, gather, attack, or build'}`)
  else hint(touch ? 'Select villagers by dragging from one. Drag terrain to pan.' : 'Select villagers by dragging. Right-click to command, right/middle-drag to pan.')

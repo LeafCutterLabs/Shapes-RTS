@@ -15,8 +15,11 @@ button,select,label,input{pointer-events:auto;cursor:pointer;background:#fff2cf;
 .hud-chip .vdot{width:5px;height:8px;border-radius:2px;background:currentColor;display:inline-block;opacity:.9}
 #idleFlag{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border-radius:10px;background:linear-gradient(180deg,#ffe07d,#f2b830);border:2px solid #fff3c4;color:#2c1d07;font:800 14px system-ui;box-shadow:0 2px 10px #00000044;animation:flagPulse 1.8s ease-in-out infinite;touch-action:manipulation}
 #idleFlag:hover{background:linear-gradient(180deg,#ffeb9e,#ffca47)}
-#idleFlag svg{width:18px;height:18px;display:block;flex-shrink:0}
+#idleFlag svg,#idleMilFlag svg{width:18px;height:18px;display:block;flex-shrink:0}
+#idleMilFlag{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border-radius:10px;background:linear-gradient(180deg,#7ec8f2,#3a7bb8);border:2px solid #d8f0ff;color:#ffffff;font:800 14px system-ui;box-shadow:0 2px 10px #00000044;animation:milFlagPulse 1.8s ease-in-out infinite;touch-action:manipulation}
+#idleMilFlag:hover{background:linear-gradient(180deg,#9bd7fa,#4b8ecc)}
 @keyframes flagPulse{0%,100%{box-shadow:0 0 0 0 #ffcf4d88,0 2px 10px #00000044}50%{box-shadow:0 0 0 5px #ffcf4d00,0 2px 12px #00000055}}
+@keyframes milFlagPulse{0%,100%{box-shadow:0 0 0 0 #64b8ff88,0 2px 10px #00000044}50%{box-shadow:0 0 0 5px #64b8ff00,0 2px 12px #00000055}}
 @media(max-width:760px){body{font-size:13px}button,select,label,input,.panel{padding:8px}strong{font-size:16px}#fps{display:none}header,footer{left:6px;right:6px}header{top:6px}footer{bottom:6px}#stats{padding:4px 6px;gap:4px}.hud-chip{padding:3px 6px;font-size:12px}}
 
 #minimap{inset:auto 12px 12px auto;width:220px;height:110px;cursor:pointer;filter:drop-shadow(0 3px 8px #0a1d2488)}
@@ -34,6 +37,9 @@ summary{cursor:pointer;list-style:none}
 #plans button{display:flex;align-items:center;text-align:left;gap:3px;padding:3px 5px;font-size:11.5px;position:relative}
 #plans img{width:20px;height:24px;object-fit:contain}
 #plans small{display:block;font-size:10px}
+#plans button[data-plan-type]{padding-right:20px}
+#plans .hk{position:absolute;top:2px;right:3px;padding:0 4px;border-radius:4px;background:#132f39cc;color:#ffdb87;font:700 9.5px/14px ui-monospace,monospace;pointer-events:none}
+#plans button.active .hk{background:#132f39;color:#fff6db}
 #plans .short small{color:#9b3a22}
 #plans .qbadge{background:#132f39;color:#ffdb87;border-radius:999px;padding:1px 6px;font-size:11px;margin-left:4px}
 #plans .train-wrap{display:inline-flex;align-items:stretch}
@@ -59,6 +65,14 @@ summary{cursor:pointer;list-style:none}
 .relic-chip{background:#341f47!important;border-color:#d89eff99!important;color:#f3d4ff!important}
 #atkMove{background:#ffd2b8;border-color:#c95c34;color:#3d1408;font-weight:700}
 #atkMove.active{background:#ff6b3d;color:#fff;box-shadow:0 0 0 2px #fff,0 0 12px #ff7b47}
+#stances{display:inline-flex;align-items:stretch}
+#stances button{padding:7px 9px;font-size:13px;font-weight:700;border-radius:0;background:#e8e3d2;color:#23383e;border-color:#b89c62}
+#stances button:first-child{border-top-left-radius:9px;border-bottom-left-radius:9px}
+#stances button:last-child{border-top-right-radius:9px;border-bottom-right-radius:9px}
+#stances button+button{border-left:none}
+#stances button.active{background:#ffcf67;color:#1e2d31;box-shadow:0 0 0 1px #8c6419 inset}
+#allMil{background:#cfe8ff;border-color:#4b89bd;color:#102b42;font-weight:700}
+#allMil:hover{background:#ffcf67}
 #groups{display:inline-flex;gap:4px;align-items:center}
 .grp-btn{padding:6px 9px;font-size:13px;font-weight:700;background:#193e4c;color:#ffdf8d;border:1px solid #e9cb8c88}
 .grp-btn:hover{background:#2a5c6e}
@@ -149,6 +163,10 @@ summary{cursor:pointer;list-style:none}
     <svg viewBox="0 0 20 20" aria-hidden=true><rect x=3 y=2 width=2.4 height=16 rx=1 fill="#5c390c"/><path d="M5.4 3.2C9 2 12 4.6 17 3.4v7.2c-5 1.2-8-1.4-11.6-.2z" fill="#d93829" stroke="#781910" stroke-width=.8"/></svg>
     <span id=idleCount>0</span>
   </button>
+  <button type=button id=idleMilFlag hidden aria-label="Idle military" title="Idle military · Click to cycle (or press ,), double-click or Shift+click to select all">
+    <svg viewBox="0 0 20 20" aria-hidden=true><path d="M10 2l6.5 2.6v4.9c0 4-2.8 7-6.5 8.5-3.7-1.5-6.5-4.5-6.5-8.5V4.6z" fill="#183a5c" stroke="#d8f0ff" stroke-width="1.3"/><path d="M7.2 12.8l5.6-5.6m-1.8 0h1.8v1.8M7.2 10.6l2.2 2.2" stroke="#ffe07d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+    <span id=idleMilCount>0</span>
+  </button>
   <span class=panel id=fps></span>
   <button type=button id=muteBtn aria-label="Toggle sound" title="Toggle sound effects">🔊</button>
   <details><summary class=panel>Block key</summary><div class=panel id=legend></div></details>
@@ -164,7 +182,7 @@ summary{cursor:pointer;list-style:none}
 <footer>
   <div id=plans hidden></div>
   <div id=hint class=panel>Loading village…</div>
-  <div id=play><button id=build>Build</button> <button id=atkMove hidden aria-label="Attack-Move" title="Attack-Move (Q) · Click map to march and fight enemies on sight">⚔ Attack</button> <span id=groups hidden></span> <button id=all>Select all</button> <button id=box>Box select</button> <button id=clear>Clear</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power · Click map to call a Meteor Strike">☄ Meteor</button></div>
+  <div id=play><button id=build>Build</button> <button id=atkMove hidden aria-label="Attack-Move" title="Attack-Move (Q) · Click map to march and fight enemies on sight">⚔ Attack</button> <span id=stances hidden><button type=button id=stanceAgg title="Aggressive stance · Chase enemies on sight">⚔ Aggro</button><button type=button id=stanceDef title="Defensive stance · Guard area and return to post">🛡 Defend</button><button type=button id=stanceHold title="Stand Ground · Hold position and fight only in range">⚓ Hold</button></span> <span id=groups hidden></span> <button id=all>Select all</button> <button type=button id=allMil hidden aria-label="Select all military" title="Select all military units (M) · Double-click to center">⚔ Army</button> <button id=box>Box select</button> <button id=clear>Clear</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power · Click map to call a Meteor Strike">☄ Meteor</button></div>
   <div id=editbar hidden><select id=brush aria-label="Map brush"></select><button id=undo>Undo</button><button id=save>Save map</button><button id=exportMap>Export</button><label>Import<input type=file hidden id=upload accept=".json"></label><button id=reset>Original</button></div>
 </footer>
 

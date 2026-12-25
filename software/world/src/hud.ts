@@ -3,7 +3,7 @@ import { abilityHealStats, abilityMeteorStats, AGE_NAME, AGE_ROMAN, RELIC_SPECS,
 import type { GodPower, Resource } from './config'
 import { cooldownRate, GOD_POWERS } from './combat'
 import { closeMenus, updateMenu } from './menus'
-import { game, gpCooldown, myStock, popCap, popUsed, teamAbilities, teamAge, teamRelics, units, villagerTask } from './state'
+import { game, gpCooldown, isIdleMilitary, isMilitary, myStock, popCap, popUsed, teamAbilities, teamAge, teamRelics, units, villagerTask } from './state'
 import type { VillagerTask } from './state'
 import { controlGroups, hint, selectControlGroup, selected, setBoxing, ui } from './ui'
 import { $, lookAt } from './view'
@@ -12,6 +12,16 @@ export function villagerCounts() {
  const c: Record<VillagerTask, number> = { Food: 0, Wood: 0, Stone: 0, Gold: 0, Favor: 0, build: 0, idle: 0, other: 0 }
  for (const u of units) if (u.team === game.myTeam && u.kind === 'villager') c[villagerTask(u)]++
  return c
+}
+
+export function militaryCounts() {
+ let total = 0, idle = 0
+ for (const u of units) {
+  if (u.team !== game.myTeam || !isMilitary(u)) continue
+  total++
+  if (isIdleMilitary(u)) idle++
+ }
+ return { total, idle }
 }
 
 // Only touch the page when a value really changed.
@@ -52,8 +62,18 @@ export function syncHud() {
  }
  text('idleCount', String(counts.idle))
  visible('idleFlag', !game.editing && counts.idle > 0)
+ const mil = militaryCounts()
+ text('idleMilCount', String(mil.idle))
+ visible('idleMilFlag', !game.editing && mil.idle > 0)
+ visible('allMil', !game.editing && mil.total > 0)
+ text('allMil', `⚔ Army (${mil.total})`)
  visible('atkMove', !game.editing && selected.size > 0)
  toggle('atkMove', 'active', ui.attackMove)
+ const selMil = [...selected].filter(u => u.team === game.myTeam && isMilitary(u))
+ visible('stances', !game.editing && selMil.length > 0)
+ toggle('stanceAgg', 'active', selMil.length > 0 && selMil.every(u => u.stance === 'aggressive'))
+ toggle('stanceDef', 'active', selMil.length > 0 && selMil.every(u => u.stance === 'defensive'))
+ toggle('stanceHold', 'active', selMil.length > 0 && selMil.every(u => u.stance === 'stand'))
  const grpKey = controlGroups.map((g, n) => n > 0 && g.size ? `${n}:${g.size}` : '').filter(Boolean).join(',')
  show('groups.sig', game.editing ? '' : grpKey, sig => {
   const box = $('groups')
@@ -121,7 +141,47 @@ export function cycleVillagers(job: Job, all = false) {
  const u = list[next], at = `${next + 1}/${n}`
  lastShown.set(job, u.id)
  selected.add(u); lookAt(u.x, u.y)
+ syncHud()
  hint(idle ? `Idle villager (${at}) · Click flag or press . for next, double-click or Shift+click for all`
   : building ? `Builder (${at}) · Click again for next`
   : `${job} gatherer (${at}) · Click again for next, Shift+click for all`)
+}
+
+let lastIdleMil = -1
+/** Selects the next idle military unit and pans there, or selects all idle military. */
+export function cycleIdleMilitary(all = false) {
+ if (game.editing) return
+ const list = units.filter(u => u.team === game.myTeam && isIdleMilitary(u)).sort((a, b) => a.id - b.id)
+ const n = list.length, s = n > 1 ? 's' : ''
+ if (!n) return hint('No idle military units')
+
+ const current = selected.size === 1 ? list.indexOf([...selected][0]) : -1
+ selected.clear(); closeMenus(); setBoxing(false)
+ if (all) {
+  list.forEach(u => selected.add(u))
+  lookAt(list[0].x, list[0].y)
+  syncHud()
+  return hint(`${n} idle soldier${s} selected · Press Q for Attack-Move or pick a stance`)
+ }
+ const next = current >= 0 ? (current + 1) % n : Math.max(0, list.findIndex(u => u.id > lastIdleMil))
+ const u = list[next], at = `${next + 1}/${n}`
+ lastIdleMil = u.id
+ selected.add(u); lookAt(u.x, u.y)
+ syncHud()
+ hint(`Idle soldier (${at}) · Click flag or press , for next, double-click or Shift+click for all`)
+}
+
+/** Selects all living military units of the local player (excluding villagers). */
+export function selectAllMilitary(center = false) {
+ if (game.editing) return
+ const list = units.filter(u => u.team === game.myTeam && isMilitary(u))
+ if (!list.length) return hint('No military units trained yet · Train soldiers at a Barracks or Temple')
+ if (ui.menu === 'train') closeMenus()
+ selected.clear()
+ let sx = 0, sy = 0
+ for (const u of list) { selected.add(u); sx += u.x; sy += u.y }
+ if (center) lookAt(sx / list.length, sy / list.length)
+ setBoxing(false)
+ syncHud()
+ hint(`${list.length} military unit${list.length === 1 ? '' : 's'} selected · Press Q for Attack-Move or choose a stance`)
 }

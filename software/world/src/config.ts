@@ -32,7 +32,7 @@ export const T = {
 export const names = [
  'Grass', 'Dirt', 'Sand', 'Water',
  'Town Center', 'House', 'Farm', 'Olive', 'Pines', 'Stone', 'Gold',
- 'Lumber Camp', 'Gatehouse', 'Wall', 'Barracks', 'Watch Tower',
+ 'Resource Depot', 'Gatehouse', 'Wall', 'Barracks', 'Watch Tower',
  'Settlement', 'Relic', 'Temple'
 ]
 export const colors: Record<number, string> = { 7: '#329949', 8: '#24823b', 9: '#8996ac', 10: '#ffcb06', 16: '#c9b48a', 17: '#e08cff', 18: '#5ce6ff' }
@@ -75,17 +75,17 @@ export function resourceBox(t: number, tier: number): Box {
 }
 export const treeNames = ['Shrub', 'Tree', 'Tall tree']
 
-export interface Plan { type: number; wood: number; stone: number; work: number }
+export interface Plan { type: number; key: string; wood: number; stone: number; work: number }
 export const plans: Plan[] = [
- { type: T.HOUSE, wood: 40, stone: 0, work: 10 },
- { type: T.FARM, wood: 60, stone: 0, work: 14 },
- { type: T.LUMBER_CAMP, wood: 80, stone: 0, work: 16 },
- { type: T.BARRACKS, wood: 100, stone: 20, work: 18 },
- { type: T.TEMPLE, wood: 100, stone: 40, work: 18 },
- { type: T.TOWER, wood: 40, stone: 40, work: 16 },
- { type: T.WALL, wood: 0, stone: 5, work: 3 },
- { type: T.GATE, wood: 30, stone: 15, work: 14 },
- { type: T.TOWN_CENTER, wood: 200, stone: 100, work: 30 }
+ { type: T.HOUSE, key: 'h', wood: 40, stone: 0, work: 10 },
+ { type: T.FARM, key: 'f', wood: 60, stone: 0, work: 14 },
+ { type: T.LUMBER_CAMP, key: 'd', wood: 80, stone: 0, work: 16 },
+ { type: T.BARRACKS, key: 'b', wood: 100, stone: 20, work: 18 },
+ { type: T.TEMPLE, key: 'e', wood: 100, stone: 40, work: 18 },
+ { type: T.TOWER, key: 't', wood: 40, stone: 40, work: 16 },
+ { type: T.WALL, key: 'w', wood: 0, stone: 5, work: 3 },
+ { type: T.GATE, key: 'g', wood: 30, stone: 15, work: 14 },
+ { type: T.TOWN_CENTER, key: 'c', wood: 200, stone: 100, work: 30 }
 ]
 export const planFor = (type: number) => plans.find(p => p.type === type)
 
@@ -117,8 +117,8 @@ export const BUILDING_UPGRADES: Partial<Record<number, readonly [BuildingUpgrade
   { wood: 70, stone: 0, gold: 45, time: 10, hpMult: 2.0, desc: '18 Food/load · +100% HP' }
  ],
  [T.LUMBER_CAMP]: [
-  { wood: 50, stone: 0, gold: 25, time: 8, hpMult: 1.5, desc: '+30% Wood drop · +50% HP' },
-  { wood: 80, stone: 0, gold: 50, time: 10, hpMult: 2.0, desc: '+60% Wood drop · +100% HP' }
+  { wood: 50, stone: 0, gold: 25, time: 8, hpMult: 1.5, desc: '+30% drop-off · +50% HP' },
+  { wood: 80, stone: 0, gold: 50, time: 10, hpMult: 2.0, desc: '+60% drop-off · +100% HP' }
  ],
  [T.BARRACKS]: [
   { wood: 70, stone: 0, gold: 40, time: 10, hpMult: 1.4, desc: '+30% train speed · +40% HP' },

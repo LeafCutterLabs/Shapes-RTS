@@ -237,28 +237,45 @@ export function showTrainMenu(o: WorldObj) {
 }
 
 // ---------------------------------------------------------------- Building
+function pickPlan(p: Plan) {
+ const gate = p.type === T.GATE, wall = p.type === T.WALL, tc = p.type === T.TOWN_CENTER
+ const name = names[p.type], price = { wood: p.wood, stone: p.stone }
+ const cost = costText([[p.wood, 'w'], [p.stone, 's']]) + (wall ? '/tile' : gate ? ' · wall' : tc ? ' · site' : '')
+ if (!canPay(game.myTeam, price)) return hint(`Gather ${cost} for ${name}.`)
+ if (!hasSelectedVillagers()) {
+  const villagers = myUnits().filter(u => u.kind === 'villager')
+  if (!villagers.length) return hint('Train a villager at the Town Center first.')
+  selected.add(villagers.find(u => villagerTask(u) === 'idle') ?? villagers[0])
+ }
+ stopPlacing()
+ ui.plan = p; ui.gateTurned = false
+ setBoxing(false)
+ updateMenu()
+ hint(wall ? 'Wall · Left-drag to snap a wall line (right-click to cancel).'
+  : gate ? 'Gatehouse · Click onto a straight 5-tile wall to convert it into a gate.'
+  : tc ? 'Town Center · Click onto a neutral Settlement foundation to expand (+10 pop).'
+  : `${name} · Left-click open land to build, Shift+click to chain.`)
+}
+
+export function selectPlanByKey(key: string): boolean {
+ const p = plans.find(pl => pl.key === key)
+ if (!p) return false
+ if (ui.menu !== 'build') openBuildMenu()
+ pickPlan(p)
+ return true
+}
+
 function planButton(p: Plan) {
  const gate = p.type === T.GATE, wall = p.type === T.WALL, tc = p.type === T.TOWN_CENTER, axis = gate ? ui.gateAxis : 0
  const name = names[p.type], [w, h] = footprint(p.type, axis), price = { wood: p.wood, stone: p.stone }
  const cost = costText([[p.wood, 'w'], [p.stone, 's']]) + (wall ? '/tile' : gate ? ' · wall' : tc ? ' · site' : '')
  const { b } = iconButton(structure(p.type, TEAM_HUE[game.myTeam], wall ? 3 : axis), `${name} (${w}×${h})`, cost)
+ const hk = document.createElement('kbd')
+ hk.className = 'hk'; hk.textContent = p.key.toUpperCase()
+ b.append(hk)
  b.id = 'plan' + p.type; b.dataset.planType = String(p.type)
- b.onclick = () => {
-  if (!canPay(game.myTeam, price)) return hint(`Gather ${cost} for ${name}.`)
-  if (!hasSelectedVillagers()) {
-   const villagers = myUnits().filter(u => u.kind === 'villager')
-   if (!villagers.length) return hint('Train a villager at the Town Center first.')
-   selected.add(villagers.find(u => villagerTask(u) === 'idle') ?? villagers[0])
-  }
-  stopPlacing()
-  ui.plan = p; ui.gateTurned = false
-  setBoxing(false)
-  updateMenu()
-  hint(wall ? 'Wall · Left-drag to snap a wall line (right-click to cancel).'
-   : gate ? 'Gatehouse · Click onto a straight 5-tile wall to convert it into a gate.'
-   : tc ? 'Town Center · Click onto a neutral Settlement foundation to expand (+10 pop).'
-   : `${name} · Left-click open land to build, Shift+click to chain.`)
- }
+ b.title = `${name} [${p.key.toUpperCase()}] · ${cost}`
+ b.onclick = () => pickPlan(p)
  updaters.push(() => {
   b.classList.toggle('short', !canPay(game.myTeam, price))
   b.classList.toggle('active', ui.plan === p)

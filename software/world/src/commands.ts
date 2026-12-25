@@ -6,7 +6,7 @@ import {
  ABILITY_UPGRADES, AGE_SPEC, building, buildingUpgradeSpec, destroyRefund, item, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, planFor, T, TEAM_HUE, TEAM_NAME, trainableAt, UNIT_SPECS
 } from './config'
 import type { AbilityUpgrade, Axis, GodPower, NextAge, Team, UnitKind } from './config'
-import { castGodPower, distObjs, distToObj, GOD_POWERS } from './combat'
+import { castGodPower, distObjs, distToObj, distUnits, GOD_POWERS } from './combat'
 import { spawnBurst } from './effects'
 import { emit } from './events'
 import { idx, px, py, valid, X, Y } from './grid'
@@ -17,11 +17,12 @@ import {
  addObj, buildings, canPay, game, gpCooldown, isAlly, isEnemy, objs, pay, placeObj, popCap, popUsed, removeObj, resourceLabel,
  setOrder, stocks, teamAbilities, teamAge, teamLabel, unitById, units
 } from './state'
-import type { Unit, WorldObj } from './state'
+import type { Stance, Unit, WorldObj } from './state'
 
 interface Commands {
  move: { ids: number[]; ci: number; wx: number; wy: number }
  attackMove: { ids: number[]; ci: number; wx: number; wy: number }
+ setStance: { ids: number[]; stance: Stance }
  pickupRelic: { ids: number[]; objId: number }
  gather: { ids: number[]; objId: number }
  attackUnit: { ids: number[]; targetId: number }
@@ -284,9 +285,9 @@ const handlers: Handlers = {
  // ---------------------------------------------------------------- Gathering
  dropOff({ team, ids, objId }, mine) {
   const drop = ownBuilding(team, objId)
-  if (!drop) return
+  if (!drop || (drop.type !== T.TOWN_CENTER && drop.type !== T.LUMBER_CAMP)) return
   let sent = 0
-  for (const u of pickUnits(team, ids)) if (u.cargo && (drop.type === T.TOWN_CENTER || u.cargo === 'Wood') && goObj(u, drop)) sent++
+  for (const u of pickUnits(team, ids)) if (u.cargo && goObj(u, drop)) sent++
   if (sent) tell(mine, `${sent} dropping off resources at ${names[drop.type]}`)
  },
 
@@ -296,7 +297,14 @@ const handlers: Handlers = {
   if (o.type === T.TEMPLE && (o.team !== team || o.site)) return
   const villagers = pickVillagers(team, ids)
   if (!villagers.length) return
-  if (resource !== 'Wood' && resource !== 'Favor' && !canReach(homeCell(team, villagers[0]), o, team)) return tell(mine, 'No route back to the town center')
+  const hasDropRoute = () => {
+   if (canReach(homeCell(team, villagers[0]), o, team)) return true
+   for (const b of buildings.values()) {
+    if (b.team === team && !b.site && b.type === T.LUMBER_CAMP && canReach(idx(b.x, b.y), o, team)) return true
+   }
+   return false
+  }
+  if (resource !== 'Wood' && resource !== 'Favor' && !hasDropRoute()) return tell(mine, 'No route back to a Town Center or Resource Depot')
   let sent = 0
   for (const u of villagers) {
    u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1; u.seekResource = ''
@@ -346,7 +354,11 @@ const handlers: Handlers = {
   const far = (u: Unit, i: number) => Math.hypot(px(i) - u.x, py(i) - u.y)
   for (const u of group) {
    const spot = spots.sort((a, b) => far(u, a) - far(u, b)).shift()
-   if (spot !== undefined && goCell(u, spot)) { setOrder(u); u.goalAnchor = -1; sent++ }
+   if (spot !== undefined && goCell(u, spot)) {
+    setOrder(u); u.goalAnchor = -1
+    if (u.stance === 'defensive') u.guardCell = spot
+    sent++
+   }
   }
   tell(mine, sent ? `${sent} moving` : 'No route')
  },
@@ -367,9 +379,41 @@ const handlers: Handlers = {
   const far = (u: Unit, i: number) => Math.hypot(px(i) - u.x, py(i) - u.y)
   for (const u of group) {
    const spot = spots.sort((a, b) => far(u, a) - far(u, b)).shift()
-   if (spot !== undefined && goCell(u, spot)) { setOrder(u, { attackMoveCell: spot }); u.goalAnchor = -1; sent++ }
+   if (spot !== undefined && goCell(u, spot)) {
+    setOrder(u, { attackMoveCell: spot }); u.goalAnchor = -1
+    if (u.stance === 'defensive') u.guardCell = spot
+    sent++
+   }
   }
   tell(mine, sent ? `${sent} attack-moving (will engage enemies on sight)` : 'No route')
+ },
+
+ setStance({ team, ids, stance }, mine) {
+  const soldiers = pickUnits(team, ids).filter(u => u.kind !== 'villager')
+  if (!soldiers.length) return
+  for (const u of soldiers) {
+   u.stance = stance
+   if (stance === 'defensive') {
+    u.guardCell = u.route.length ? u.route[u.route.length - 1] : cellOf(u)
+   } else if (stance === 'stand') {
+    u.guardCell = -1
+    u.attackMoveCell = -1
+    const range = UNIT_SPECS[u.kind].range
+    const foe = u.attackUnit >= 0 ? unitById.get(u.attackUnit) : undefined
+    if (foe && distUnits(u, foe) > range) { u.attackUnit = -1; u.route = [] }
+    const target = u.attackObj >= 0 ? objs.get(u.attackObj) : undefined
+    if (target && distToObj(u, target) > range + 0.35) { u.attackObj = -1; u.route = [] }
+   } else {
+    u.guardCell = -1
+   }
+  }
+  if (!mine) return
+  emit.sound('select')
+  emit.changed()
+  const label = stance === 'aggressive' ? 'Aggressive (chase enemies on sight)'
+   : stance === 'defensive' ? 'Defensive (guard post & return)'
+   : 'Stand Ground (hold position)'
+  tell(mine, `${soldiers.length} soldier${soldiers.length === 1 ? '' : 's'} set to ${label}`)
  },
 
  pickupRelic({ team, ids, objId }, mine) {
