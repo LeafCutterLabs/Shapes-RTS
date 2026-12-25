@@ -1,5 +1,5 @@
 // What each unit does every step: fight, repair, build, gather and walk.
-import { farmFoodLoad, item, lumberCampBonus, names, RELIC_SPECS, SIEGE_DAMAGE, T, UNIT_SPECS } from './config'
+import { farmFoodLoad, item, lumberCampBonus, names, RELIC_SPECS, SIEGE_DAMAGE, T, templeFavorMult, UNIT_SPECS } from './config'
 import type { Resource } from './config'
 import { damageObj, damageUnit, distToObj, distUnits, nearestEnemyBuilding, nearestEnemyUnit, nearestEnemyWall, shoot, withBonus } from './combat'
 import { spawnBurst } from './effects'
@@ -7,7 +7,7 @@ import { emit } from './events'
 import { cell, idx, N, px, py, X, Y } from './grid'
 import { canReach, cellOf, clearLine, forestEdge, goCell, goObj, homeCell, pathToObj, sendToGather, walkable } from './paths'
 import {
- damageMult, buildings, game, isAlly, isEnemy, isTree, nextRand, objs, relicGatherMult, removeObj, stocks, teamRelics, townCenter, townCenters, unitById, units
+ addFavor, damageMult, buildings, game, isAlly, isEnemy, isTree, nextRand, objs, relicGatherMult, removeObj, stocks, teamRelics, townCenter, townCenters, unitById, units
 } from './state'
 import type { Unit, WorldObj } from './state'
 
@@ -58,7 +58,7 @@ function fightUnit(u: Unit, foe: Unit, dt: number) {
   if (!strike(u)) return
   const dmg = Math.round(spec.dmg * damageMult(u.team))
   if (spec.range > 2) shoot(u, u.x, u.y - 18, foe, dmg, spec.bonusVs)
-  else { damageUnit(foe, withBonus(dmg, spec.bonusVs, foe)); hitSound(u, foe) }
+  else { damageUnit(foe, withBonus(dmg, spec.bonusVs, foe, u.kind)); hitSound(u, foe) }
   return
  }
  const at = cellOf(foe), end = u.route[u.route.length - 1]
@@ -118,7 +118,7 @@ function nextSite(u: Unit, near: WorldObj): WorldObj | null {
 
 function postBuildTask(v: Unit, o: WorldObj) {
  if (v.cargo) return false
- if (o.type === T.FARM) return sendToGather(v, o)
+ if (o.type === T.FARM || o.type === T.TEMPLE) return sendToGather(v, o)
  if (o.type === T.LUMBER_CAMP) {
   const tree = forestEdge(v, idx(o.x, o.y))
   if (tree && goObj(v, tree)) { v.goalObj = tree.id; v.goalAnchor = idx(tree.x, tree.y); return true }
@@ -224,6 +224,12 @@ function work(u: Unit, dt: number) {
  }
  if (!goal) { nextJob(u); return }
  if (goal.site) { construct(u, goal, goal.site, dt); return }
+ if (goal.type === T.TEMPLE) {
+  if (goal.team !== u.team) { u.goalObj = -1; return }
+  u.time += dt
+  addFavor(u.team, 1.2 * templeFavorMult(goal.level) * dt)
+  return
+ }
  const resource = item[goal.type]
  if (!resource) { u.goalObj = -1; return }
  if ((u.time += dt * relicGatherMult(u.team)) < GATHER_TIME) return
@@ -291,6 +297,7 @@ function meanderForResource(u: Unit) {
 export function tickUnit(u: Unit, dt: number) {
  u.flash = Math.max(0, u.flash - dt)
  u.atkCd = Math.max(0, u.atkCd - dt)
+ if (u.kind === 'hero' && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + 2.5 * dt)
 
  if (u.attackUnit >= 0) {
   const foe = unitById.get(u.attackUnit)

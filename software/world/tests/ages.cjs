@@ -44,12 +44,12 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
    await p.mouse.click(fresh.sx, fresh.sy - 6, { button: 'right' })
   }
 
-  // 2. Gather Wood + Stone and build a Watch Tower (t=15, 2x2, 40w + 40s) near Blue's Six Shores base!
+  // 2. Gather Wood + Stone and build a Watch Tower (t=15, 2x2, 40w + 40s) + Temple (t=18, 3x3, 100w + 40s) near Blue's Six Shores base!
   await sendAllToObj(o => (o.type === 7 || o.type === 8) && o.x >= 5 && o.x <= 26 && o.y >= 36 && o.y <= 56)
-  await p.waitForFunction(() => window.__oliveBay.stats.Wood >= 50, null, { timeout: 75000 })
+  await p.waitForFunction(() => window.__oliveBay.stats.Wood >= 150, null, { timeout: 75000 })
 
   await sendAllToObj(o => o.type === 9 && o.x === 8)
-  await p.waitForFunction(() => window.__oliveBay.stats.Stone >= 40, null, { timeout: 75000 })
+  await p.waitForFunction(() => window.__oliveBay.stats.Stone >= 80, null, { timeout: 75000 })
 
   await p.click('#all')
   await p.click('#build')
@@ -62,7 +62,18 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   await p.waitForFunction(() => window.__oliveBay.objects.some(o => o.type === 15 && o.team === 0 && !o.site), null, { timeout: 75000 })
   const twAge1 = await p.evaluate(() => window.__oliveBay.objects.find(o => o.type === 15 && o.team === 0))
   assert.equal(twAge1.maxHp, 340, 'Age I Watch Tower should have 340 maxHp')
-  console.log('2. Watch Tower (2x2, 340 HP) built and verified!')
+
+  // Build Temple (3x3) so passive Favor trickles in for Heroic Age Colossus!
+  await p.click('#all')
+  await p.click('#build')
+  await p.waitForSelector('#plan18')
+  await p.click('#plan18')
+  await p.evaluate(() => window.__oliveBay.focusCell(24, 48))
+  await p.waitForTimeout(60)
+  const tmPt = await p.evaluate(() => window.__oliveBay.cellToScreen(24, 48))
+  await p.mouse.click(tmPt.x, tmPt.y)
+  await p.waitForFunction(() => window.__oliveBay.objects.some(o => o.type === 18 && o.team === 0 && !o.site), null, { timeout: 75000 })
+  console.log('2. Watch Tower (2x2, 340 HP) & Temple (3x3) built and verified!')
 
   // 3. Real build order: a Farm, 300f + home Gold (450g) -> Classical Age II -> Healing Spring!
   await sendAllToObj(o => (o.type === 7 || o.type === 8) && o.x >= 5 && o.x <= 26 && o.y >= 36 && o.y <= 56)
@@ -124,22 +135,27 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   await sendAllToObj(o => o.type === 10 && o.x === 27)
   await p.waitForFunction(() => window.__oliveBay.stats.Gold >= 490, null, { timeout: 90000 })
 
-  // 4. Advance to Heroic Age III (500f + 350g) -> unlock Colossus & Meteor Strike!
+  // 4. Advance to Heroic Age III (500f + 350g) -> unlock Colossus (at Temple) & Meteor Strike!
   await p.click('#ageBadge')
   await p.waitForSelector('#ageUpBtn')
   await p.click('#ageUpBtn')
   await p.waitForFunction(() => window.__oliveBay.age === 3, null, { timeout: 90000 })
   assert.equal(await p.innerText('#ageBadge'), 'III')
   await p.waitForSelector('#gpMeteor:not([hidden])')
-  await p.click('#ageBadge')
-  await p.waitForSelector('#train_myth')
+  await p.waitForFunction(() => window.__oliveBay.stats.Favor >= 15, null, { timeout: 60000 })
 
-  // Train Colossus Myth Unit!
+  // Select Temple and train Colossus Myth Unit (costs 140f + 140g + 15 Favor)!
+  const temple = await p.evaluate(() => window.__oliveBay.objects.find(o => o.type === 18 && o.team === 0))
+  await p.evaluate(({ x, y }) => window.__oliveBay.focusCell(x + 1, y + 1), temple)
+  await p.waitForTimeout(60)
+  const templeScreen = await p.evaluate(id => window.__oliveBay.objects.find(o => o.id === id), temple.id)
+  await p.mouse.click(templeScreen.sx, templeScreen.sy - 14)
+  await p.waitForSelector('#train_myth')
   await p.click('#train_myth')
   await p.waitForFunction(() => window.__oliveBay.units.some(u => u.team === 0 && u.kind === 'myth'), null, { timeout: 60000 })
   const colossus = await p.evaluate(() => window.__oliveBay.units.find(u => u.team === 0 && u.kind === 'myth'))
   assert.ok(colossus.maxHp >= 500, 'Heroic Age Colossus should have 522 HP')
-  console.log('5. Heroic Age III & Colossus Myth Unit verified! Colossus HP:', colossus.maxHp)
+  console.log('5. Heroic Age III & Temple Colossus Myth Unit verified! Colossus HP:', colossus.maxHp)
 
   // 4b. Upgrade Power Recharge & Meteor Strike+ at the Town Center!
   await sendAllToObj(o => o.type === 6 && o.team === 0)

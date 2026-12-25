@@ -64,7 +64,7 @@ export function closeBuild() {
 function trainButton(o: WorldObj, kind: UnitKind) {
  const spec = UNIT_SPECS[kind], team = game.myTeam
  const toggleAuto = () => issueCmd({ t: 'toggleAuto', team, objId: o.id, kind })
- const { b, title, small } = iconButton(unitSprite(kind, TEAM_HUE[team]), spec.name, costText([[spec.food, 'f'], [spec.wood, 'w'], [spec.gold, 'g']]))
+ const { b, title, small } = iconButton(unitSprite(kind, TEAM_HUE[team]), spec.name, costText([[spec.food, 'f'], [spec.wood, 'w'], [spec.gold, 'g'], [spec.favor, '✦']]))
  b.id = 'train_' + kind; b.dataset.kind = kind
  b.title = `${spec.role} · Left-click to train 1, right-click to toggle Auto-queue`
  const queued = document.createElement('span')
@@ -73,7 +73,7 @@ function trainButton(o: WorldObj, kind: UnitKind) {
  b.onclick = () => {
   const used = popUsed(team), cap = popCap(team)
   if (used >= cap) return hint(`Population full (${used}/${cap}). Build a House (+5 pop).`)
-  if (!canPay(team, spec)) return hint(`Gather ${costText([[spec.food, ' food'], [spec.wood, ' wood'], [spec.gold, ' gold']])} to train ${spec.name}.`)
+  if (!canPay(team, spec)) return hint(`Gather ${costText([[spec.food, ' food'], [spec.wood, ' wood'], [spec.gold, ' gold'], [spec.favor, ' favor']])} to train ${spec.name}.`)
   if (o.queue.length >= MAX_QUEUE) return hint(`Queue full (${MAX_QUEUE}).`)
   issueCmd({ t: 'train', team, objId: o.id, kind })
  }

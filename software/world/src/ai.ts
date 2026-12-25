@@ -1,6 +1,6 @@
 // Computer opponents. They gather, pay for everything and issue the same commands as a player.
-import { AGE_SPEC, aiSpec, footprint, MAX_POP, planFor, RESOURCES, T, UNIT_SPECS } from './config'
-import type { AiStyleSpec, NextAge, Resource, Team } from './config'
+import { AGE_SPEC, aiSpec, footprint, MAX_POP, planFor, T, UNIT_SPECS } from './config'
+import type { AiStyleSpec, GatherResource, NextAge, Team } from './config'
 import { applyCmd } from './commands'
 import { nearestEnemyWall } from './combat'
 import { emit } from './events'
@@ -13,8 +13,9 @@ import {
 } from './state'
 import type { Unit, WorldObj } from './state'
 
-type Counts = Record<Resource, number>
+type Counts = Record<GatherResource, number>
 const noCounts = (): Counts => ({ Food: 0, Wood: 0, Stone: 0, Gold: 0 })
+const GATHER_RESOURCES: GatherResource[] = ['Food', 'Wood', 'Stone', 'Gold']
 
 // Seconds until each team's next economy check, defense check and raid. `planned` is the team it has announced a raid on.
 interface Brain { economy: number; defense: number; raid: number; raids: number; trainNext: number; planned: number }
@@ -30,7 +31,7 @@ const closest = <V>(list: V[], distance: (v: V) => number): V | undefined => {
 }
 
 // ---------------------------------------------------------------- Gathering
-function findResource(team: Team, res: Resource, tc: WorldObj): WorldObj | null {
+function findResource(team: Team, res: GatherResource, tc: WorldObj): WorldObj | null {
  const x = tc.x + tc.w / 2, y = tc.y + tc.h / 2
  let best: WorldObj | null = null, bestD = res === 'Gold' ? 36 : 30
  for (const o of res === 'Food' ? buildings.values() : objs.values()) {
@@ -43,7 +44,7 @@ function findResource(team: Team, res: Resource, tc: WorldObj): WorldObj | null 
  return best
 }
 
-const GATHER_ORDER: Resource[] = ['Food', 'Wood', 'Gold', 'Stone']
+const GATHER_ORDER: GatherResource[] = ['Food', 'Wood', 'Gold', 'Stone']
 /** What to gather. Every village opens the same way (wood, a farm, stone for the Barracks), then follows its style. */
 function shares(spec: AiStyleSpec, team: Team, own: WorldObj[]): Counts {
  const has = (type: number) => own.some(o => o.type === type && !o.site)
@@ -54,8 +55,8 @@ function shares(spec: AiStyleSpec, team: Team, own: WorldObj[]): Counts {
 
 /** Sends a villager to whatever is shortest. */
 function assignVillager(u: Unit, ratios: Counts, tc: WorldObj, counts: Counts) {
- const total = RESOURCES.reduce((n, r) => n + counts[r], 1)
- const shortage = (r: Resource) => ratios[r] - counts[r] / total
+ const total = GATHER_RESOURCES.reduce((n, r) => n + counts[r], 1)
+ const shortage = (r: GatherResource) => ratios[r] - counts[r] / total
  for (const res of GATHER_ORDER.slice().sort((a, b) => shortage(b) - shortage(a))) {
   const found = findResource(u.team, res, tc)
   if (!found) continue
@@ -69,10 +70,10 @@ function assignVillager(u: Unit, ratios: Counts, tc: WorldObj, counts: Counts) {
 
 /** Moves one empty-handed villager at a time from the most crowded job to the most neglected one. */
 function rebalance(villagers: Unit[], ratios: Counts, tc: WorldObj, counts: Counts) {
- const workers = RESOURCES.reduce((n, r) => n + counts[r], 0)
- const extra = (r: Resource) => counts[r] - ratios[r] * workers
- const from = RESOURCES.reduce((a, b) => extra(b) > extra(a) ? b : a)
- if (extra(from) < 1 || !RESOURCES.some(r => extra(r) <= -1)) return
+ const workers = GATHER_RESOURCES.reduce((n, r) => n + counts[r], 0)
+ const extra = (r: GatherResource) => counts[r] - ratios[r] * workers
+ const from = GATHER_RESOURCES.reduce((a, b) => extra(b) > extra(a) ? b : a)
+ if (extra(from) < 1 || !GATHER_RESOURCES.some(r => extra(r) <= -1)) return
  const u = villagers.find(v => !v.cargo && villagerTask(v) === from)
  if (!u) return
  counts[from]--
@@ -124,7 +125,7 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
   villagers.push(u)
   const task = villagerTask(u)
   if (task === 'idle') idle.push(u)
-  else if (task !== 'build' && task !== 'other') counts[task]++
+  else if (task !== 'build' && task !== 'other' && task !== 'Favor') counts[task]++
  }
  const own = [...buildings.values()].filter(o => o.team === team)
 
@@ -139,9 +140,11 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
  }
  if (!idle.length) rebalance(villagers, ratios, tc, counts)
 
- // 2. Build whatever is needed most: room to grow, food, an army, defenses.
+ // 2. Build whatever is needed most: room to grow, food, an army, Temple, defenses.
  const cap = popCap(team), farms = own.filter(o => o.type === T.FARM).length
- const barracks = own.find(o => o.type === T.BARRACKS), towers = own.filter(o => o.type === T.TOWER).length
+ const barracks = own.find(o => o.type === T.BARRACKS), temple = own.find(o => o.type === T.TEMPLE)
+ const towers = own.filter(o => o.type === T.TOWER).length
+ const age = teamAge[team]
  const tree = own.filter(o => o.type === T.LUMBER_CAMP).length < 3 ? findResource(team, 'Wood', tc) : null
  // Woodcutters walk too far when the nearest tree is a long way from anywhere to unload.
  const farTree = tree && !own.some(o => (o === tc || o.type === T.LUMBER_CAMP) && Math.hypot(o.cx - tree.cx, o.cy - tree.cy) < 7 * CELL) ? tree : null
@@ -149,10 +152,10 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
  else if (farms < 1 || (farms < 3 && counts.Food >= farms * 4 && st.Wood >= 90)) tryBuild(team, T.FARM, tc, own, villagers)
  else if (!barracks) tryBuild(team, T.BARRACKS, tc, own, villagers)
  else if (farTree) tryBuild(team, T.LUMBER_CAMP, farTree, own, villagers)
+ else if (age >= 2 && !temple && !barracks.site) tryBuild(team, T.TEMPLE, tc, own, villagers)
  else if (towers < spec.maxTowers && !barracks.site) tryBuild(team, T.TOWER, tc, own, villagers, true)
 
  // 3. Advance an Age, or save up for it.
- const age = teamAge[team]
  let saving = false
  if (age < spec.maxAge && !tc.ageUp) {
   const next = AGE_SPEC[(age + 1) as NextAge]
@@ -161,10 +164,15 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
   saving = !tc.ageUp && established && (st.Food >= next.food * 0.45 || st.Gold >= next.gold * 0.45)
  }
 
- // 4. Train villagers, then Colossi, at the Town Center.
+ // 4. Train villagers & Heroes at the Town Center, and Colossi at the Temple.
  if (tc.queue.length < 2) {
   if (villagers.length < spec.targetVils && !saving && canPay(team, UNIT_SPECS.villager)) applyCmd({ t: 'train', team, objId: tc.id, kind: 'villager' })
-  else if (age >= 3 && soldiers.filter(u => u.kind === 'myth').length < 2) applyCmd({ t: 'train', team, objId: tc.id, kind: 'myth' })
+  else if (age >= 2 && !saving && soldiers.filter(u => u.kind === 'hero').length < 1 && units.some(u => isEnemy(team, u.team) && u.kind === 'myth') && canPay(team, UNIT_SPECS.hero)) {
+   applyCmd({ t: 'train', team, objId: tc.id, kind: 'hero' })
+  }
+ }
+ if (temple && !temple.site && temple.queue.length < 2 && age >= 3 && soldiers.filter(u => u.kind === 'myth').length < 2 && canPay(team, UNIT_SPECS.myth)) {
+  applyCmd({ t: 'train', team, objId: temple.id, kind: 'myth' })
  }
 
  // 5. Train the style's army mix at the Barracks.

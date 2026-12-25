@@ -202,6 +202,30 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    // Low training rack block in front courtyard
    box(6, 6, 5, 14, 14, 7)
   })
+ } else if (t === T.TEMPLE) {
+  // Temple: 3x3 Greek stepped sanctuary with 4 marble columns, gabled pediment, and glowing sacred altar
+  sp = new Sprite(116, 118, 58, 86, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const gold = isoHelpers(c, 45, ghost)
+   const glow = isoHelpers(c, 190, ghost)
+   // Stepped foundation
+   team.slab(46, 0, 4)
+   team.slab(40, 4, 3.5)
+   // Inner cella sanctuary & glowing cyan-gold altar
+   team.box(-12, -12, 7.5, 24, 24, 20)
+   glow.box(-5.5, 9, 7.5, 11, 5, 11)
+   gold.box(-4, 9.5, 18.5, 8, 4, 2.5)
+   // Four corner columns
+   for (const [x, y] of [[-18, -18], [13, -18], [-18, 13], [13, 13]]) {
+    team.box(x, y, 7.5, 5, 5, 22)
+    gold.box(x - 0.6, y - 0.6, 29.5, 6.2, 6.2, 2.5)
+   }
+   // Entablature & stepped golden pediment roof
+   team.slab(42, 32, 4)
+   gold.slab(36, 36, 3)
+   team.slab(26, 39, 3.5)
+   gold.slab(14, 42.5, 3)
+  })
  } else if (t === T.GATE) {
   // Gatehouse: 5x1 along X (variant=0) or 1x5 along Y (variant=1)
   const swap = variant === 1
@@ -435,7 +459,7 @@ function drawUnitWeapon(c: CanvasRenderingContext2D, kind: UnitKind, hue: number
 
 // Distinct geometric team-colored unit sprites (with matching wireframe shells for fuel-gauge health!).
 const unitCache = new Map<number, Sprite>()
-const UNIT_KIND_INDEX: Record<UnitKind, number> = { villager: 0, infantry: 1, ranged: 2, cavalry: 3, myth: 4 }
+const UNIT_KIND_INDEX: Record<UnitKind, number> = { villager: 0, infantry: 1, ranged: 2, cavalry: 3, hero: 4, myth: 5 }
 export function unitSprite(kind: UnitKind, hue: number): Sprite {
  const key = hue * 8 + UNIT_KIND_INDEX[kind]
  const saved = unitCache.get(key)
@@ -471,6 +495,31 @@ export function unitSprite(kind: UnitKind, hue: number): Sprite {
    box(-8, -4.5, 0, 16, 9, 12.5)
    box(-4.3, -3.8, 12.5, 8.6, 7.6, 7.5)
    drawUnitWeapon(c, 'cavalry', hue, ghost)
+  })
+ } else if (kind === 'hero') {
+  // Hero: tall armored champion with golden shoulder trim, crested plume helm, golden shield & radiant sword
+  sp = new Sprite(46, 54, 22, 44, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const gold = isoHelpers(c, 45, ghost)
+   team.box(-5.6, -5.6, 0, 11.2, 11.2, 19)
+   gold.box(-6.4, -5.2, 14, 12.8, 10.4, 5.2)
+   team.box(-4, -4, 19.2, 8, 8, 6.2)
+   // Golden heroic helm crest
+   gold.box(-1.8, -4.8, 25.4, 3.6, 9.6, 4.5)
+   // Radiant golden blade & round golden-rimmed shield
+   const outline = ghost ? `hsla(${hue} 76% 78% / 0.6)` : '#231c15'
+   c.save(); c.lineJoin = 'round'; c.lineCap = 'round'
+   c.strokeStyle = outline; c.lineWidth = ghost ? 1.2 : 3.2
+   c.beginPath(); c.moveTo(9, -6); c.lineTo(17, -27); c.stroke()
+   if (!ghost) {
+    c.strokeStyle = '#ffea7a'; c.lineWidth = 1.9
+    c.beginPath(); c.moveTo(9, -6); c.lineTo(17, -27); c.stroke()
+   }
+   c.fillStyle = ghost ? `hsla(45 80% 70% / 0.18)` : `hsl(${hue} 76% 52%)`
+   c.strokeStyle = ghost ? `hsla(45 80% 75% / 0.6)` : '#f2c94c'
+   c.lineWidth = 1.8
+   c.beginPath(); c.ellipse(-8.5, -13, 5.2, 7.2, -0.15, 0, Math.PI * 2); c.fill(); c.stroke()
+   c.restore()
   })
  } else {
   // Colossus (Heroic Age Myth Unit): towering golden-trimmed geometric titan with war-hammer!

@@ -1,5 +1,5 @@
 // Town Centers, Barracks and Watch Towers: training, ageing up and defensive fire.
-import { AGE_SPEC, barracksTrainMult, buildingUpgradeSpec, item, names, T, towerLevelBonus, UNIT_SPECS } from './config'
+import { AGE_SPEC, barracksTrainMult, buildingUpgradeSpec, item, names, T, templeFavorMult, towerLevelBonus, UNIT_SPECS } from './config'
 import type { NextAge, Team } from './config'
 import { distObjs, distToObj, nearestEnemyBuildingTo, nearestEnemyTo, shoot } from './combat'
 import { spawnBurst } from './effects'
@@ -7,7 +7,7 @@ import { emit } from './events'
 import { cell, idx, N } from './grid'
 import { borderCells, goCell, sendToGather } from './paths'
 import {
- damageMult, ageHpMult, buildingEffectiveMaxHp, buildings, canPay, game, isEnemy, nextRand, objs, pay, popCap, popUsed, relicTowerMult, spawnUnit, teamAge, townCenter, unitById, units
+ addFavor, damageMult, ageHpMult, buildingEffectiveMaxHp, buildings, canPay, game, isEnemy, nextRand, objs, pay, popCap, popUsed, relicTowerMult, spawnUnit, teamAge, townCenter, unitById, units
 } from './state'
 import type { WorldObj } from './state'
 
@@ -135,8 +135,10 @@ export function tickBuildings(dt: number) {
    if (!spec) delete o.upgrade
    else if ((o.upgrade.prog += dt / spec.time) >= 1) finishUpgrade(o)
   }
+  if (o.type === T.TEMPLE) addFavor(o.team, 0.35 * templeFavorMult(o.level) * dt)
   tryAutoQueue(o)
-  if (o.queue.length && (o.trainProg += dt * (o.type === T.BARRACKS ? barracksTrainMult(o.level) : 1) / UNIT_SPECS[o.queue[0]].trainTime) >= 1) finishTraining(o)
+  const trainMult = o.type === T.BARRACKS ? barracksTrainMult(o.level) : o.type === T.TEMPLE ? templeFavorMult(o.level) : 1
+  if (o.queue.length && (o.trainProg += dt * trainMult / UNIT_SPECS[o.queue[0]].trainTime) >= 1) finishTraining(o)
   defend(o, dt)
  }
 }

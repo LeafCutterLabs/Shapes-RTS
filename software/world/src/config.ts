@@ -2,8 +2,9 @@
 
 export type Team = 0 | 1 | 2 | 3 | 4 | 5
 export type Axis = 0 | 1
-export type Resource = 'Food' | 'Wood' | 'Stone' | 'Gold'
-export type UnitKind = 'villager' | 'infantry' | 'ranged' | 'cavalry' | 'myth'
+export type Resource = 'Food' | 'Wood' | 'Stone' | 'Gold' | 'Favor'
+export type GatherResource = 'Food' | 'Wood' | 'Stone' | 'Gold'
+export type UnitKind = 'villager' | 'infantry' | 'ranged' | 'cavalry' | 'hero' | 'myth'
 export type GodPower = 'heal' | 'meteor'
 export type AbilityUpgrade = 'cooldown' | 'heal' | 'meteor'
 export type Age = 1 | 2 | 3
@@ -13,7 +14,7 @@ export const TEAMS: Team[] = [0, 1, 2, 3, 4, 5]
 export const TEAM_HUE = [214, 4, 42, 278, 174, 22]          // Blue, Red, Gold, Purple, Teal, Orange
 export const TEAM_NAME = ['Blue', 'Red', 'Gold', 'Purple', 'Teal', 'Orange']
 export const TEAM_CSS = ['#3482e6', '#e0483e', '#d99e1a', '#9c52e0', '#1da69a', '#e8702a']
-export const RESOURCES: Resource[] = ['Food', 'Wood', 'Stone', 'Gold']
+export const RESOURCES: Resource[] = ['Food', 'Wood', 'Stone', 'Gold', 'Favor']
 /** Every player, human or computer, begins with this many villagers, a Town Center and nothing else. */
 export const STARTING_VILLAGERS = 5
 export const MAX_POP = 80
@@ -25,24 +26,24 @@ export const WATER = 3
 export const T = {
  TOWN_CENTER: 4, HOUSE: 5, FARM: 6, OLIVE: 7, PINE: 8, STONE: 9, GOLD: 10,
  LUMBER_CAMP: 11, GATE: 12, WALL: 13, BARRACKS: 14, TOWER: 15,
- SETTLEMENT: 16, RELIC: 17
+ SETTLEMENT: 16, RELIC: 17, TEMPLE: 18
 } as const
 
 export const names = [
  'Grass', 'Dirt', 'Sand', 'Water',
  'Town Center', 'House', 'Farm', 'Olive', 'Pines', 'Stone', 'Gold',
  'Lumber Camp', 'Gatehouse', 'Wall', 'Barracks', 'Watch Tower',
- 'Settlement', 'Relic'
+ 'Settlement', 'Relic', 'Temple'
 ]
-export const colors: Record<number, string> = { 7: '#329949', 8: '#24823b', 9: '#8996ac', 10: '#ffcb06', 16: '#c9b48a', 17: '#e08cff' }
-export const cargoColors: Record<Resource, string> = { Food: '#e65c4f', Wood: '#8b5a2b', Stone: '#8996ac', Gold: '#ffcb06' }
+export const colors: Record<number, string> = { 7: '#329949', 8: '#24823b', 9: '#8996ac', 10: '#ffcb06', 16: '#c9b48a', 17: '#e08cff', 18: '#5ce6ff' }
+export const cargoColors: Record<Resource, string> = { Food: '#e65c4f', Wood: '#8b5a2b', Stone: '#8996ac', Gold: '#ffcb06', Favor: '#5ce6ff' }
 
 // What villagers gather from each tile id ('' = nothing).
-export const item: ('' | Resource)[] = ['', '', '', '', '', '', 'Food', 'Wood', 'Wood', 'Stone', 'Gold', '', '', '', '', '', '', '']
+export const item: ('' | Resource)[] = ['', '', '', '', '', '', 'Food', 'Wood', 'Wood', 'Stone', 'Gold', '', '', '', '', '', '', '', 'Favor']
 
 const BUILDING_HP: Record<number, number> = {
  [T.TOWN_CENTER]: 850, [T.HOUSE]: 200, [T.FARM]: 140, [T.LUMBER_CAMP]: 200,
- [T.GATE]: 420, [T.WALL]: 220, [T.BARRACKS]: 450, [T.TOWER]: 340
+ [T.GATE]: 420, [T.WALL]: 220, [T.BARRACKS]: 450, [T.TOWER]: 340, [T.TEMPLE]: 420
 }
 export const building = (t: number) => BUILDING_HP[t] !== undefined
 export const buildingMaxHp = (t: number) => BUILDING_HP[t]
@@ -51,7 +52,7 @@ export const isTreeType = (t: number) => t === T.OLIVE || t === T.PINE
 const SIZE: Record<number, [number, number]> = {
  [T.TOWN_CENTER]: [5, 5], [T.HOUSE]: [2, 2], [T.FARM]: [3, 3], [T.LUMBER_CAMP]: [2, 2],
  [T.GATE]: [5, 1], [T.BARRACKS]: [4, 4], [T.TOWER]: [2, 2], [T.STONE]: [2, 2], [T.GOLD]: [2, 3],
- [T.SETTLEMENT]: [5, 5]
+ [T.SETTLEMENT]: [5, 5], [T.TEMPLE]: [3, 3]
 }
 const GATE_TURNED: [number, number] = [1, 5], ONE_CELL: [number, number] = [1, 1]
 export function footprint(t: number, axis: Axis = 0): readonly [number, number] {
@@ -80,6 +81,7 @@ export const plans: Plan[] = [
  { type: T.FARM, wood: 60, stone: 0, work: 14 },
  { type: T.LUMBER_CAMP, wood: 80, stone: 0, work: 16 },
  { type: T.BARRACKS, wood: 100, stone: 20, work: 18 },
+ { type: T.TEMPLE, wood: 100, stone: 40, work: 18 },
  { type: T.TOWER, wood: 40, stone: 40, work: 16 },
  { type: T.WALL, wood: 0, stone: 5, work: 3 },
  { type: T.GATE, wood: 30, stone: 15, work: 14 },
@@ -95,9 +97,9 @@ export const RELIC_SPECS: RelicSpec[] = [
  { id: 2, name: 'Girdle of Hippolyta', bonus: '+15% villager gather speed' },
  { id: 3, name: 'Sistrum of Bast', bonus: '+20% tower & TC arrow damage' }
 ]
-export const VISION_UNIT: Record<UnitKind, number> = { villager: 7, infantry: 7, ranged: 8, cavalry: 10, myth: 8 }
+export const VISION_UNIT: Record<UnitKind, number> = { villager: 7, infantry: 7, ranged: 8, cavalry: 10, hero: 9, myth: 8 }
 export const VISION_BUILDING: Record<number, number> = {
- [T.TOWN_CENTER]: 13, [T.TOWER]: 14, [T.BARRACKS]: 7, [T.HOUSE]: 6, [T.FARM]: 5, [T.LUMBER_CAMP]: 6, [T.GATE]: 6, [T.WALL]: 4
+ [T.TOWN_CENTER]: 13, [T.TOWER]: 14, [T.BARRACKS]: 7, [T.TEMPLE]: 8, [T.HOUSE]: 6, [T.FARM]: 5, [T.LUMBER_CAMP]: 6, [T.GATE]: 6, [T.WALL]: 4
 }
 
 // ---------------------------------------------------------------- Building upgrades & demolish
@@ -121,6 +123,10 @@ export const BUILDING_UPGRADES: Partial<Record<number, readonly [BuildingUpgrade
  [T.BARRACKS]: [
   { wood: 70, stone: 0, gold: 40, time: 10, hpMult: 1.4, desc: '+30% train speed · +40% HP' },
   { wood: 110, stone: 0, gold: 70, time: 12, hpMult: 1.8, desc: '+60% train speed · +80% HP' }
+ ],
+ [T.TEMPLE]: [
+  { wood: 70, stone: 25, gold: 45, time: 10, hpMult: 1.4, desc: '+35% Favor & train speed · +40% HP' },
+  { wood: 110, stone: 40, gold: 80, time: 12, hpMult: 1.8, desc: '+70% Favor & train speed · +80% HP' }
  ],
  [T.TOWER]: [
   { wood: 40, stone: 35, gold: 30, time: 10, hpMult: 1.45, desc: '+40% dmg · +1 range · +45% HP' },
@@ -146,6 +152,7 @@ export const housePopBonus = (level: number) => level >= 3 ? 12 : level === 2 ? 
 export const farmFoodLoad = (level: number) => level >= 3 ? 18 : level === 2 ? 14 : 10
 export const lumberCampBonus = (level: number) => level >= 3 ? 1.6 : level === 2 ? 1.3 : 1
 export const barracksTrainMult = (level: number) => level >= 3 ? 1.6 : level === 2 ? 1.3 : 1
+export const templeFavorMult = (level: number) => level >= 3 ? 1.7 : level === 2 ? 1.35 : 1
 export const towerLevelBonus = (level: number) =>
  level >= 3 ? { dmgMult: 1.85, rangeAdd: 2 } : level === 2 ? { dmgMult: 1.4, rangeAdd: 1 } : { dmgMult: 1, rangeAdd: 0 }
 export function destroyRefund(type: number) {
@@ -158,8 +165,8 @@ export const AGE_NAME = ['', 'Archaic Age', 'Classical Age', 'Heroic Age']
 export const AGE_ROMAN = ['', 'I', 'II', 'III']
 export interface AgeSpec { name: string; food: number; gold: number; time: number; dmgMult: number; hpMult: number; unlock: string }
 export const AGE_SPEC: Record<NextAge, AgeSpec> = {
- 2: { name: 'Classical Age', food: 300, gold: 200, time: 18, dmgMult: 1.2, hpMult: 1.2, unlock: '+20% combat stats · Healing Spring' },
- 3: { name: 'Heroic Age', food: 500, gold: 350, time: 22, dmgMult: 1.45, hpMult: 1.45, unlock: '+45% stats · Colossus · Meteor Strike' }
+ 2: { name: 'Classical Age', food: 300, gold: 200, time: 18, dmgMult: 1.2, hpMult: 1.2, unlock: '+20% combat stats · Hero · Healing Spring' },
+ 3: { name: 'Heroic Age', food: 500, gold: 350, time: 22, dmgMult: 1.45, hpMult: 1.45, unlock: '+45% stats · Colossus (Temple) · Meteor Strike' }
 }
 
 // ---------------------------------------------------------------- Units
@@ -167,27 +174,31 @@ export interface UnitSpec {
  kind: UnitKind; name: string; role: string
  hp: number; speed: number; dmg: number; range: number; reload: number
  bonusVs?: UnitKind
- food: number; wood: number; gold: number; trainTime: number
+ food: number; wood: number; gold: number; favor: number; trainTime: number
 }
 export const UNIT_SPECS: Record<UnitKind, UnitSpec> = {
- villager: { kind: 'villager', name: 'Villager', role: 'Gather & build', hp: 45, speed: 68, dmg: 6, range: 1.35, reload: 1.15, food: 50, wood: 0, gold: 0, trainTime: 5 },
- infantry: { kind: 'infantry', name: 'Hoplite', role: 'Strong vs Cavalry', hp: 115, speed: 64, dmg: 14, range: 1.4, reload: 1.0, bonusVs: 'cavalry', food: 60, wood: 0, gold: 30, trainTime: 5 },
- ranged: { kind: 'ranged', name: 'Toxotes', role: 'Strong vs Infantry', hp: 75, speed: 66, dmg: 11, range: 5.5, reload: 1.2, bonusVs: 'infantry', food: 0, wood: 45, gold: 35, trainTime: 5 },
- cavalry: { kind: 'cavalry', name: 'Hippeus', role: 'Fast · vs Ranged', hp: 140, speed: 98, dmg: 15, range: 1.5, reload: 1.0, bonusVs: 'ranged', food: 50, wood: 0, gold: 60, trainTime: 6 },
- myth: { kind: 'myth', name: 'Colossus', role: 'Heroic Myth · Siege Titan', hp: 360, speed: 54, dmg: 32, range: 1.6, reload: 1.25, bonusVs: 'cavalry', food: 140, wood: 0, gold: 140, trainTime: 8 }
+ villager: { kind: 'villager', name: 'Villager', role: 'Gather, build & pray', hp: 45, speed: 68, dmg: 6, range: 1.35, reload: 1.15, food: 50, wood: 0, gold: 0, favor: 0, trainTime: 5 },
+ infantry: { kind: 'infantry', name: 'Hoplite', role: 'Strong vs Cavalry', hp: 115, speed: 64, dmg: 14, range: 1.4, reload: 1.0, bonusVs: 'cavalry', food: 60, wood: 0, gold: 30, favor: 0, trainTime: 5 },
+ ranged: { kind: 'ranged', name: 'Toxotes', role: 'Strong vs Infantry', hp: 75, speed: 66, dmg: 11, range: 5.5, reload: 1.2, bonusVs: 'infantry', food: 0, wood: 45, gold: 35, favor: 0, trainTime: 5 },
+ cavalry: { kind: 'cavalry', name: 'Hippeus', role: 'Fast · vs Ranged', hp: 140, speed: 98, dmg: 15, range: 1.5, reload: 1.0, bonusVs: 'ranged', food: 50, wood: 0, gold: 60, favor: 0, trainTime: 6 },
+ hero: { kind: 'hero', name: 'Hero', role: 'Strong vs Myth · Self-heals', hp: 165, speed: 74, dmg: 18, range: 1.5, reload: 0.95, bonusVs: 'myth', food: 85, wood: 0, gold: 55, favor: 0, trainTime: 6 },
+ myth: { kind: 'myth', name: 'Colossus', role: 'Heroic Myth · Strong vs Humans & Buildings', hp: 360, speed: 54, dmg: 32, range: 1.6, reload: 1.25, food: 140, wood: 0, gold: 140, favor: 15, trainTime: 8 }
 }
 export const UNIT_KINDS = Object.keys(UNIT_SPECS) as UnitKind[]
 export const BONUS_DAMAGE = 1.6   // vs the unit kind in `bonusVs`
+export const HERO_VS_MYTH = 2.5   // Hero counter multiplier vs Myth units
+export const MYTH_VS_HUMAN = 1.4  // Myth bonus vs human soldiers (infantry/ranged/cavalry)
 export const SIEGE_DAMAGE = 1.8   // Colossus vs buildings
 
 /** Units a building can train at the given age. */
 export function trainableAt(buildingType: number, age: number): UnitKind[] {
- if (buildingType === T.TOWN_CENTER) return age >= 3 ? ['villager', 'myth'] : ['villager']
+ if (buildingType === T.TOWN_CENTER) return age >= 2 ? ['villager', 'hero'] : ['villager']
  if (buildingType === T.BARRACKS) return ['infantry', 'ranged', 'cavalry']
+ if (buildingType === T.TEMPLE) return age >= 3 ? ['hero', 'myth'] : age >= 2 ? ['hero'] : []
  return []
 }
 
-export const canTrain = (type: number) => type === T.TOWN_CENTER || type === T.BARRACKS
+export const canTrain = (type: number) => type === T.TOWN_CENTER || type === T.BARRACKS || type === T.TEMPLE
 
 // ---------------------------------------------------------------- AI personalities
 export type AiStyle = 'balanced' | 'rusher' | 'turtle' | 'archer' | 'boomer'
@@ -196,7 +207,7 @@ export interface AiStyleSpec {
  firstWave: number; waveEvery: number; raidMax: number; maxArmy: number   // seconds, seconds, soldiers, soldiers
  minRaidSize: number; maxTowers: number; keepHome: number
  mix: UnitKind[]; targetVils: number
- ratios: Record<Resource, number>
+ ratios: Record<GatherResource, number>
  defendRadius: number; targetPref: 'tc' | 'economy' | 'army' | 'outskirts'
  think: number; maxAge: Age     // seconds between economy decisions
  raidWarning: number            // seconds of notice before a raid sets off

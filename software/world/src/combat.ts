@@ -1,5 +1,5 @@
 // Damage, targeting, projectiles, God Powers and winning.
-import { abilityCooldownRate, abilityHealStats, abilityMeteorStats, BONUS_DAMAGE, T, TEAM_HUE, TEAM_NAME } from './config'
+import { abilityCooldownRate, abilityHealStats, abilityMeteorStats, BONUS_DAMAGE, HERO_VS_MYTH, MYTH_VS_HUMAN, T, TEAM_HUE, TEAM_NAME } from './config'
 import type { GodPower, Team, UnitKind } from './config'
 import { healSparkle, shockwaves, spawnBurst, tickShockwaves } from './effects'
 import { emit } from './events'
@@ -69,8 +69,12 @@ export function nearestEnemyBuildingTo(o: WorldObj, maxCells: number): WorldObj 
 }
 
 // ---------------------------------------------------------------- Damage
-export const withBonus = (dmg: number, bonusVs: UnitKind | undefined, target: Unit) =>
- Math.round(dmg * (bonusVs === target.kind ? BONUS_DAMAGE : 1))
+const isHumanSoldier = (k: UnitKind) => k === 'infantry' || k === 'ranged' || k === 'cavalry'
+export function withBonus(dmg: number, bonusVs: UnitKind | undefined, target: Unit, attackerKind?: UnitKind) {
+ if (attackerKind === 'hero' && target.kind === 'myth') return Math.round(dmg * HERO_VS_MYTH)
+ if (attackerKind === 'myth' && isHumanSoldier(target.kind)) return Math.round(dmg * MYTH_VS_HUMAN)
+ return Math.round(dmg * (bonusVs === target.kind ? BONUS_DAMAGE : 1))
+}
 
 export function damageUnit(target: Unit, dmg: number) {
  target.hp -= dmg; target.flash = 0.16

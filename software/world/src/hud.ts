@@ -9,7 +9,7 @@ import { controlGroups, hint, selectControlGroup, selected, setBoxing, ui } from
 import { $, lookAt } from './view'
 
 export function villagerCounts() {
- const c: Record<VillagerTask, number> = { Food: 0, Wood: 0, Stone: 0, Gold: 0, build: 0, idle: 0, other: 0 }
+ const c: Record<VillagerTask, number> = { Food: 0, Wood: 0, Stone: 0, Gold: 0, Favor: 0, build: 0, idle: 0, other: 0 }
  for (const u of units) if (u.team === game.myTeam && u.kind === 'villager') c[villagerTask(u)]++
  return c
 }

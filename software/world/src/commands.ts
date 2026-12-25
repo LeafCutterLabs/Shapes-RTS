@@ -293,9 +293,10 @@ const handlers: Handlers = {
  gather({ team, ids, objId }, mine) {
   const o = objs.get(objId), resource = o && item[o.type]
   if (!o || !resource) return
+  if (o.type === T.TEMPLE && (o.team !== team || o.site)) return
   const villagers = pickVillagers(team, ids)
   if (!villagers.length) return
-  if (resource !== 'Wood' && !canReach(homeCell(team, villagers[0]), o, team)) return tell(mine, 'No route back to the town center')
+  if (resource !== 'Wood' && resource !== 'Favor' && !canReach(homeCell(team, villagers[0]), o, team)) return tell(mine, 'No route back to the town center')
   let sent = 0
   for (const u of villagers) {
    u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1; u.seekResource = ''
@@ -307,6 +308,7 @@ const handlers: Handlers = {
    if (target) sent++
   }
   tell(mine, !sent ? 'No route or workers returning home'
+   : resource === 'Favor' ? `${sent} praying at Temple (+Favor)`
    : resource === 'Wood' ? `${sent} logging. Nearby trees are next.`
    : `${sent} assigned · ${resourceLabel(o)}`)
  },

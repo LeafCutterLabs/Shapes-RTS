@@ -70,7 +70,8 @@ export const unitById = new Map<number, Unit>()
 export const projectiles: Projectile[] = []
 export const healSprings: { x: number; y: number; team: Team; left: number; pulse: number; radius: number; rate: number }[] = []
 export const meteors: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number; team: Team; radius: number; buildingRadius: number; unitDmg: number; buildingDmg: number }[] = []
-export const stocks: Record<Resource, number>[] = TEAMS.map(() => ({ Food: 0, Wood: 0, Stone: 0, Gold: 0 }))
+export const stocks: Record<Resource, number>[] = TEAMS.map(() => ({ Food: 0, Wood: 0, Stone: 0, Gold: 0, Favor: 0 }))
+export const favorAcc: number[] = TEAMS.map(() => 0)
 export const teamAge: number[] = TEAMS.map(() => 1)
 export const teamRelics: number[][] = TEAMS.map(() => [])
 export const gpCooldown: Record<GodPower, number>[] = TEAMS.map(() => ({ heal: 0, meteor: 0 }))
@@ -122,13 +123,22 @@ export const ageHpMult = (team: Team) => ageMult(team, 'hpMult')
 export const buildingEffectiveMaxHp = (type: number, team: Team, level: number) =>
  Math.round(buildingMaxHp(type) * ageHpMult(team) * buildingLevelHpMult(type, level))
 
-export const canPay = (team: Team, cost: { food?: number; wood?: number; stone?: number; gold?: number }) => {
- const st = stocks[team]
- return st.Food >= (cost.food ?? 0) && st.Wood >= (cost.wood ?? 0) && st.Stone >= (cost.stone ?? 0) && st.Gold >= (cost.gold ?? 0)
+export function addFavor(team: Team, amount: number) {
+ favorAcc[team] += amount
+ if (favorAcc[team] < 1) return
+ const whole = Math.floor(favorAcc[team])
+ favorAcc[team] -= whole
+ stocks[team].Favor += whole
+ if (team === game.myTeam) emit.changed()
 }
-export const pay = (team: Team, cost: { food?: number; wood?: number; stone?: number; gold?: number }) => {
+
+export const canPay = (team: Team, cost: { food?: number; wood?: number; stone?: number; gold?: number; favor?: number }) => {
  const st = stocks[team]
- st.Food -= cost.food ?? 0; st.Wood -= cost.wood ?? 0; st.Stone -= cost.stone ?? 0; st.Gold -= cost.gold ?? 0
+ return st.Food >= (cost.food ?? 0) && st.Wood >= (cost.wood ?? 0) && st.Stone >= (cost.stone ?? 0) && st.Gold >= (cost.gold ?? 0) && st.Favor >= (cost.favor ?? 0)
+}
+export const pay = (team: Team, cost: { food?: number; wood?: number; stone?: number; gold?: number; favor?: number }) => {
+ const st = stocks[team]
+ st.Food -= cost.food ?? 0; st.Wood -= cost.wood ?? 0; st.Stone -= cost.stone ?? 0; st.Gold -= cost.gold ?? 0; st.Favor -= cost.favor ?? 0
 }
 
 export function popCap(team: Team) {
@@ -258,8 +268,9 @@ export function clearMatch() {
  units.length = 0; unitById.clear(); nextUnitId = 1
  projectiles.length = 0; healSprings.length = 0; meteors.length = 0
  teamAge.fill(1)
+ favorAcc.fill(0)
  for (const r of teamRelics) r.length = 0
  for (const cd of gpCooldown) cd.heal = cd.meteor = 0
  for (const ab of teamAbilities) ab.cooldown = ab.heal = ab.meteor = 0
- for (const st of stocks) st.Food = st.Wood = st.Stone = st.Gold = 0
+ for (const st of stocks) st.Food = st.Wood = st.Stone = st.Gold = st.Favor = 0
 }
