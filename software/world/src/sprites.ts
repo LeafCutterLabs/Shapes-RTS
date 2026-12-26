@@ -962,7 +962,7 @@ export function drawFuelSprite(
  pulse = false
 ) {
  const dx = x - sp.ox, dy = y - sp.oy
- if (frac >= 0.995 && !flash) {
+ if (frac >= 0.995 && !flash && !pulse) {
   ctx.drawImage(sp.image, dx, dy, sp.w, sp.h)
   return
  }

@@ -506,6 +506,8 @@ export function tickUnit(u: Unit, dt: number) {
      emit.hint(`Picked up ${spec.name} (${spec.bonus}) · Carrying to Town Center!`)
     }
     return
+   } else if (!u.route.length && !goObj(u, target)) {
+    u.goalObj = -1
    }
   } else u.goalObj = -1
  }
@@ -525,17 +527,17 @@ export function tickUnit(u: Unit, dt: number) {
  }
  // Attack-moving soldiers engage enemies spotted along the way; idle soldiers also pick fights per stance.
  if (u.kind !== 'villager' && u.relic < 0 && (!u.route.length || u.attackMoveCell >= 0)) {
-  const spec = UNIT_SPECS[u.kind]
-  const unitSight = u.stance === 'stand' ? spec.range : (u.attackMoveCell >= 0 ? 6.0 : 5.5)
-  const bldSight = u.stance === 'stand' ? spec.range + 0.35 : (u.attackMoveCell >= 0 ? 4.5 : 4.2)
+  const range = unitRange(u.team, u.kind)
+  const unitSight = u.stance === 'stand' ? range : Math.max(u.attackMoveCell >= 0 ? 6.0 : 5.5, range)
+  const bldSight = u.stance === 'stand' ? range + 0.35 : Math.max(u.attackMoveCell >= 0 ? 4.5 : 4.2, range + 0.35)
   if (u.stance === 'defensive' && u.guardCell < 0 && !u.route.length) u.guardCell = cellOf(u)
   const leashed = u.stance === 'defensive' && u.attackMoveCell < 0 && u.guardCell >= 0
   const foe = nearestEnemyUnit(u, unitSight)
-  if (foe && (!leashed || distFromCell(foe, u.guardCell) <= DEFENSIVE_LEASH + spec.range)) {
+  if (foe && (!leashed || distFromCell(foe, u.guardCell) <= DEFENSIVE_LEASH + range)) {
    u.attackUnit = foe.id; return
   }
   const target = nearestEnemyBuilding(u, bldSight)
-  if (target && (!leashed || objDistFromCell(target, u.guardCell) <= DEFENSIVE_LEASH + spec.range)) {
+  if (target && (!leashed || objDistFromCell(target, u.guardCell) <= DEFENSIVE_LEASH + range)) {
    u.attackObj = target.id; return
   }
   if (!u.route.length && leashed && distFromCell(u, u.guardCell) > 1.5) {
