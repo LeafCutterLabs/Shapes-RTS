@@ -69,6 +69,12 @@ export function syncHud() {
  text('allMil', `⚔ Army (${mil.total})`)
  visible('atkMove', !game.editing && selected.size > 0)
  toggle('atkMove', 'active', ui.attackMove)
+ visible('killBtn', !game.editing && selected.size > 0)
+ const selSig = [...selected].map(u => u.id).sort((a, b) => a - b).join(',')
+ show('killBtn.sel', selSig, () => {
+  const b = $('killBtn')
+  if (b.classList.contains('confirming')) { b.classList.remove('confirming'); b.textContent = '✕ Delete' }
+ })
  const selMil = [...selected].filter(u => u.team === game.myTeam && isMilitary(u))
  visible('stances', !game.editing && selMil.length > 0)
  toggle('stanceAgg', 'active', selMil.length > 0 && selMil.every(u => u.stance === 'aggressive'))

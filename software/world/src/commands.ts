@@ -3,10 +3,10 @@
 // the same commands on the same turn, so each handler must behave identically everywhere.
 // `mine` only decides who sees messages.
 import {
- ABILITY_UPGRADES, AGE_SPEC, building, buildingUpgradeSpec, destroyRefund, item, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, planFor, T, TEAM_HUE, TEAM_NAME, trainableAt, UNIT_SPECS
+ ABILITY_UPGRADES, AGE_SPEC, building, buildingUpgradeSpec, destroyRefund, item, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, planFor, T, TEAM_HUE, TEAM_NAME, TECH_SPECS, trainableAt, UNIT_SPECS
 } from './config'
-import type { AbilityUpgrade, Axis, GodPower, NextAge, Team, UnitKind } from './config'
-import { castGodPower, distObjs, distToObj, distUnits, GOD_POWERS } from './combat'
+import type { AbilityUpgrade, Axis, GodPower, NextAge, Team, TechId, UnitKind } from './config'
+import { castGodPower, damageUnit, distObjs, distToObj, distUnits, GOD_POWERS } from './combat'
 import { spawnBurst } from './effects'
 import { emit } from './events'
 import { idx, px, py, valid, X, Y } from './grid'
@@ -14,8 +14,8 @@ import { canReach, cellOf, forestEdge, goCell, goObj, homeCell, repairRoute, sen
 import { anchorFor, canPlace, footprintOpen, settlementAt, wallsUnderGate } from './placement'
 import { buildingArrowStats, tryAutoQueue } from './production'
 import {
- addObj, buildings, canPay, game, gpCooldown, isAlly, isEnemy, objs, pay, placeObj, popCap, popUsed, removeObj, resourceLabel,
- setOrder, stocks, teamAbilities, teamAge, teamLabel, unitById, units
+ addObj, buildingEffectiveMaxHp, buildings, canPay, game, gpCooldown, hasTech, isAlly, isEnemy, objs, pay, placeObj, popCap, popUsed, removeObj, resourceLabel,
+ setOrder, stocks, teamAbilities, teamAge, teamLabel, teamTechs, unitById, unitHpMult, units
 } from './state'
 import type { Stance, Unit, WorldObj } from './state'
 
@@ -32,15 +32,19 @@ interface Commands {
  dropOff: { ids: number[]; objId: number }
  build: { ids: number[]; planType: number; cell: number; axis: Axis }
  wallLine: { ids: number[]; cells: number[] }
+ plantLine: { ids: number[]; cells: number[] }
+ tend: { ids: number[]; objId: number }
  train: { objId: number; kind: UnitKind }
  toggleAuto: { objId: number; kind: UnitKind }
  ageUp: { objId: number }
  godPower: { power: GodPower; wx: number; wy: number }
  upgradeAbility: { ability: AbilityUpgrade }
+ researchTech: { tech: TechId }
  rally: { objId: number; x: number; y: number; targetObjId?: number }
  buildingTarget: { objId: number; targetObjId?: number; targetUnitId?: number }
  upgradeBuilding: { objId: number }
  destroyBuilding: { objId: number }
+ killUnits: { ids: number[] }
 }
 export type GameCmd = { [K in keyof Commands]: { t: K; team: Team } & Commands[K] }[keyof Commands]
 
@@ -192,6 +196,41 @@ const handlers: Handlers = {
   tell(mine, `${wasSite ? 'Cancelled' : 'Destroyed'} ${names[o.type]}${parts ? ` (${parts})` : ''}`)
  },
 
+ killUnits({ team, ids }, mine) {
+  const group = pickUnits(team, ids).filter(u => u.hp > 0)
+  if (!group.length) return
+  for (const u of group) damageUnit(u, u.hp + 1)
+  if (mine) emit.sound('hit')
+  const n = group.length
+  tell(mine, `Deleted ${n} unit${n === 1 ? '' : 's'} (freed ${n} pop)`)
+ },
+
+ researchTech({ team, tech }, mine) {
+  const spec = TECH_SPECS[tech]
+  if (!spec || hasTech(team, tech) || teamAge[team] < spec.age) return
+  if (!canPay(team, spec)) return
+  pay(team, spec)
+  teamTechs[team][tech] = true
+  if (tech === 'copperArmor' || tech === 'divineFavor') {
+   for (const u of units) {
+    if (u.team !== team) continue
+    if (tech === 'divineFavor' ? u.kind !== 'myth' : (u.kind === 'villager' || u.kind === 'myth')) continue
+    const oldMax = u.maxHp
+    u.maxHp = Math.round(UNIT_SPECS[u.kind].hp * unitHpMult(team, u.kind))
+    u.hp = Math.min(u.maxHp, u.hp + Math.max(0, u.maxHp - oldMax))
+   }
+  } else if (tech === 'masonry') {
+   for (const o of buildings.values()) {
+    if (o.team !== team) continue
+    const oldMax = o.maxHp
+    o.maxHp = buildingEffectiveMaxHp(o.type, team, o.level)
+    if (!o.site) o.hp = Math.min(o.maxHp, o.hp + Math.max(0, o.maxHp - oldMax))
+   }
+  }
+  if (mine) { emit.sound('ageUp'); emit.changed() }
+  tell(mine, `${spec.name} researched! ${spec.desc}`)
+ },
+
  // ---------------------------------------------------------------- Building
  build({ team, ids, planType, cell: at, axis }, mine) {
   const plan = planFor(planType)
@@ -256,11 +295,44 @@ const handlers: Handlers = {
   let assigned = 0
   builders.forEach((u, k) => {
    const target = walls[Math.floor(k * walls.length / builders.length)]
-   u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1; u.seekResource = ''
+   u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1; u.tendObj = -1; u.seekResource = ''
    if (u.cargo || goObj(u, target)) { u.goalObj = target.id; u.goalAnchor = -1; assigned++ }
   })
   if (mine) emit.changed()
   tell(mine, `${assigned || builders.length} building · ${walls.length} wall ${walls.length === 1 ? 'segment' : 'segments'} (${plan.stone * walls.length} stone)`)
+ },
+
+ plantLine({ team, ids, cells }, mine) {
+  const plan = planFor(T.OLIVE)!, planters = pickVillagers(team, ids)
+  if (!planters.length) return
+  const open = cells.filter(i => footprintOpen(X(i), Y(i), 1, 1))
+  const affordable = open.slice(0, Math.floor(stocks[team].Wood / plan.wood))
+  if (!affordable.length) return tell(mine, open.length ? 'Not enough wood to plant trees.' : 'Choose open land to plant trees.')
+  const saplings = affordable.map(i => {
+   const o = addObj(T.OLIVE, X(i), Y(i), 0, team, { plan, progress: 0 })
+   o.tier = 2; o.maxLeft = 90; o.left = 15
+   stepUnitsOff(o)
+   return o
+  })
+  pay(team, { wood: plan.wood * saplings.length })
+  game.built = true
+  units.forEach(repairRoute)
+  let assigned = 0
+  planters.forEach((u, k) => {
+   const target = saplings[Math.floor(k * saplings.length / planters.length)]
+   u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1; u.tendObj = -1; u.seekResource = ''
+   if (u.cargo || goObj(u, target)) { u.goalObj = target.id; u.goalAnchor = -1; assigned++ }
+  })
+  if (mine) emit.changed()
+  tell(mine, `${assigned || planters.length} planting · ${saplings.length} tree ${saplings.length === 1 ? 'sapling' : 'saplings'} (${plan.wood * saplings.length} wood)`)
+ },
+
+ tend({ team, ids, objId }, mine) {
+  const o = objs.get(objId)
+  if (!o || o.site || !o.growing) return
+  let sent = 0
+  for (const u of pickVillagers(team, ids)) if (goObj(u, o)) { setOrder(u, { tendObj: o.id }); sent++ }
+  if (sent) tell(mine, `${sent} tending forest (${Math.round(o.left / o.maxLeft * 100)}% grown)`)
  },
 
  resume({ team, ids, objId }, mine) {
@@ -307,7 +379,7 @@ const handlers: Handlers = {
   if (resource !== 'Wood' && resource !== 'Favor' && !hasDropRoute()) return tell(mine, 'No route back to a Town Center or Resource Depot')
   let sent = 0
   for (const u of villagers) {
-   u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1; u.seekResource = ''
+   u.attackUnit = -1; u.attackObj = -1; u.repairObj = -1; u.tendObj = -1; u.seekResource = ''
    if (!u.cargo) { if (sendToGather(u, o)) sent++; continue }
    // Already carrying something: deliver it first, then go.
    const target: WorldObj | null = resource === 'Wood' ? forestEdge(u, idx(o.x, o.y)) : o

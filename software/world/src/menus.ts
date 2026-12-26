@@ -1,12 +1,12 @@
 // The Build and Train menus at the bottom of the screen.
 import {
- ABILITY_UPGRADE_ORDER, ABILITY_UPGRADES, AGE_SPEC, BUILDING_UPGRADES, buildingUpgradeSpec, destroyRefund, footprint, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, plans, T, TEAM_HUE, trainableAt, UNIT_SPECS
+ ABILITY_UPGRADE_ORDER, ABILITY_UPGRADES, AGE_SPEC, BUILDING_UPGRADES, buildingUpgradeSpec, colors, destroyRefund, footprint, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, plans, T, TEAM_HUE, TECH_IDS, techsForBuilding, trainableAt, UNIT_SPECS
 } from './config'
-import type { AbilityUpgrade, NextAge, Plan, UnitKind } from './config'
+import type { AbilityUpgrade, NextAge, Plan, TechSpec, UnitKind } from './config'
 import { issueCmd } from './net'
-import { structure, unitSprite } from './sprites'
+import { resourcePrism, structure, unitSprite } from './sprites'
 import type { Sprite } from './sprites'
-import { canPay, game, objs, popCap, popUsed, teamAbilities, teamAge, villagerTask } from './state'
+import { canPay, game, hasTech, objs, popCap, popUsed, teamAbilities, teamAge, teamTechs, villagerTask } from './state'
 import type { WorldObj } from './state'
 import { hasSelectedVillagers, hint, myUnits, selected, setBoxing, setPower, ui } from './ui'
 import { $ } from './view'
@@ -25,13 +25,14 @@ function iconButton(sprite: Sprite, label: string, cost: string) {
 
 // Refreshes the open menu in place, so buttons are never rebuilt under the player's finger.
 let updaters: (() => void)[] = []
-let shownSite = false, shownLevel = 1, shownAge = 1, shownAbSig = ''
+let shownSite = false, shownLevel = 1, shownAge = 1, shownAbSig = '', shownTechSig = ''
 const abSig = () => { const a = teamAbilities[game.myTeam]; return `${a.cooldown},${a.heal},${a.meteor}` }
+const techSig = () => TECH_IDS.map(id => teamTechs[game.myTeam][id] ? '1' : '0').join('')
 export function updateMenu() {
  if (ui.menu === 'train') {
   const b = ui.building
   if (!b || !objs.has(b.id)) { closeMenus(); return }
-  if (shownSite !== !!b.site || shownLevel !== b.level || (b.type === T.TOWN_CENTER && (shownAge !== teamAge[game.myTeam] || shownAbSig !== abSig()))) {
+  if (shownSite !== !!b.site || shownLevel !== b.level || shownTechSig !== techSig() || (b.type === T.TOWN_CENTER && (shownAge !== teamAge[game.myTeam] || shownAbSig !== abSig()))) {
    showTrainMenu(b); return
   }
  }
@@ -123,7 +124,11 @@ function ageUpButton(o: WorldObj, target: NextAge) {
 
 function upgradeButton(o: WorldObj) {
  const team = game.myTeam
- const variant = o.type === T.WALL ? 3 : o.type === T.GATE ? o.axis : 0
+ const nextTier = Math.max(0, Math.min(2, o.level))
+ const variant = o.type === T.WALL ? (3 | (nextTier << 4))
+  : o.type === T.GATE ? (o.axis | (nextTier << 1))
+  : o.type === T.TOWER ? nextTier
+  : 0
  const sprite = structure(o.type, TEAM_HUE[team], variant)
  if (o.level >= MAX_BUILDING_LEVEL) {
   const { b } = iconButton(sprite, `Lv ${o.level} · Max`, 'Fully upgraded')
@@ -214,6 +219,34 @@ function abilityUpgradeButton(ability: AbilityUpgrade) {
  return b
 }
 
+function techButton(spec: TechSpec) {
+ const team = game.myTeam, owned = hasTech(team, spec.id)
+ const b = document.createElement('button'), icon = document.createElement('span'), title = document.createElement('span'), small = document.createElement('small')
+ const label = document.createElement('b')
+ b.id = 'tech_' + spec.id; b.className = 'tech-btn'; b.type = 'button'
+ icon.className = 'act-icon'; icon.textContent = spec.icon
+ title.append(label, small); b.append(icon, title)
+ if (owned) {
+  b.classList.add('maxed'); b.disabled = true
+  label.textContent = `${spec.name} ✓`
+  small.textContent = spec.desc
+  return b
+ }
+ const cost = { food: spec.food, wood: spec.wood, stone: spec.stone, gold: spec.gold }
+ const costStr = costText([[spec.food, 'f'], [spec.wood, 'w'], [spec.stone, 's'], [spec.gold, 'g']])
+ label.textContent = spec.name
+ small.textContent = `${costStr} · ${spec.desc}`
+ b.title = `Research ${spec.name}: ${spec.desc}`
+ b.onclick = () => {
+  if (!canPay(team, cost)) {
+   return hint(`Gather ${costText([[spec.food, ' food'], [spec.wood, ' wood'], [spec.stone, ' stone'], [spec.gold, ' gold']])} to research ${spec.name}.`)
+  }
+  issueCmd({ t: 'researchTech', team, tech: spec.id })
+ }
+ updaters.push(() => { b.classList.toggle('short', !canPay(team, cost)) })
+ return b
+}
+
 export function showTrainMenu(o: WorldObj) {
  stopPlacing()
  setPower(null)
@@ -222,12 +255,14 @@ export function showTrainMenu(o: WorldObj) {
  shownLevel = o.level
  shownAge = teamAge[game.myTeam]
  shownAbSig = abSig()
+ shownTechSig = techSig()
  open('train')
  const age = teamAge[game.myTeam]
  if (!o.site) {
   panel.append(...trainableAt(o.type, age).map(kind => trainButton(o, kind)))
   if (o.type === T.TOWN_CENTER && age < 3) panel.append(ageUpButton(o, (age + 1) as NextAge))
   else if (o.type !== T.TOWN_CENTER && BUILDING_UPGRADES[o.type]) panel.append(upgradeButton(o))
+  for (const tech of techsForBuilding(o.type)) if (age >= tech.age) panel.append(techButton(tech))
   if (o.type === T.TOWN_CENTER) {
    for (const ab of ABILITY_UPGRADE_ORDER) if (age >= ABILITY_UPGRADES[ab].age) panel.append(abilityUpgradeButton(ab))
   }
@@ -238,9 +273,9 @@ export function showTrainMenu(o: WorldObj) {
 
 // ---------------------------------------------------------------- Building
 function pickPlan(p: Plan) {
- const gate = p.type === T.GATE, wall = p.type === T.WALL, tc = p.type === T.TOWN_CENTER
- const name = names[p.type], price = { wood: p.wood, stone: p.stone }
- const cost = costText([[p.wood, 'w'], [p.stone, 's']]) + (wall ? '/tile' : gate ? ' · wall' : tc ? ' · site' : '')
+ const gate = p.type === T.GATE, wall = p.type === T.WALL, plant = p.type === T.OLIVE, tc = p.type === T.TOWN_CENTER
+ const name = plant ? 'Plant Tree' : names[p.type], price = { wood: p.wood, stone: p.stone }
+ const cost = costText([[p.wood, 'w'], [p.stone, 's']]) + (wall || plant ? '/tile' : gate ? ' · wall' : tc ? ' · site' : '')
  if (!canPay(game.myTeam, price)) return hint(`Gather ${cost} for ${name}.`)
  if (!hasSelectedVillagers()) {
   const villagers = myUnits().filter(u => u.kind === 'villager')
@@ -252,6 +287,7 @@ function pickPlan(p: Plan) {
  setBoxing(false)
  updateMenu()
  hint(wall ? 'Wall · Left-drag to snap a wall line (right-click to cancel).'
+  : plant ? 'Plant Tree · Click or drag a line to plant saplings that grow into a forest barrier (right-click to cancel).'
   : gate ? 'Gatehouse · Click onto a straight 5-tile wall to convert it into a gate.'
   : tc ? 'Town Center · Click onto a neutral Settlement foundation to expand (+10 pop).'
   : `${name} · Left-click open land to build, Shift+click to chain.`)
@@ -266,10 +302,11 @@ export function selectPlanByKey(key: string): boolean {
 }
 
 function planButton(p: Plan) {
- const gate = p.type === T.GATE, wall = p.type === T.WALL, tc = p.type === T.TOWN_CENTER, axis = gate ? ui.gateAxis : 0
- const name = names[p.type], [w, h] = footprint(p.type, axis), price = { wood: p.wood, stone: p.stone }
- const cost = costText([[p.wood, 'w'], [p.stone, 's']]) + (wall ? '/tile' : gate ? ' · wall' : tc ? ' · site' : '')
- const { b } = iconButton(structure(p.type, TEAM_HUE[game.myTeam], wall ? 3 : axis), `${name} (${w}×${h})`, cost)
+ const gate = p.type === T.GATE, wall = p.type === T.WALL, plant = p.type === T.OLIVE, tc = p.type === T.TOWN_CENTER, axis = gate ? ui.gateAxis : 0
+ const name = plant ? 'Plant Tree' : names[p.type], [w, h] = footprint(p.type, axis), price = { wood: p.wood, stone: p.stone }
+ const cost = costText([[p.wood, 'w'], [p.stone, 's']]) + (wall || plant ? '/tile' : gate ? ' · wall' : tc ? ' · site' : '')
+ const spr = plant ? resourcePrism(15, 15, 26, colors[T.OLIVE]) : structure(p.type, TEAM_HUE[game.myTeam], wall ? 3 : axis)
+ const { b } = iconButton(spr, `${name} (${w}×${h})`, cost)
  const hk = document.createElement('kbd')
  hk.className = 'hk'; hk.textContent = p.key.toUpperCase()
  b.append(hk)

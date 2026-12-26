@@ -148,6 +148,32 @@ export function goCell(u: Unit, to: number) {
  return !!p
 }
 
+/** Picks the nearest uncrowded walkable cell around `ci` so units rallying to a spot spread out cleanly. */
+export function rallySpot(u: Unit, ci: number): number {
+ if (ci < 0) return ci
+ const from = cellOf(u)
+ if (from < 0) return ci
+ crowd.fill(0)
+ for (const v of units) {
+  if (v === u) continue
+  const c = v.route.length ? v.route[v.route.length - 1] : cellOf(v)
+  if (c >= 0) crowd[c]++
+ }
+ const gx = X(ci), gy = Y(ci)
+ let best = ci, bestScore = Infinity
+ for (let r = 0; r <= 6; r++) {
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+   if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !valid(gx + dx, gy + dy)) continue
+   const i = idx(gx + dx, gy + dy)
+   if (!walkable(i, u.team) || (i !== from && !connected(from, i, u.team))) continue
+   const score = crowd[i] * 100 + Math.hypot(dx, dy)
+   if (score < bestScore) { bestScore = score; best = i }
+  }
+  if (bestScore < 100) break // found an empty cell in this ring
+ }
+ return best
+}
+
 const crowd = new Uint16Array(count)
 /** Walks to the side of an object, preferring near and uncrowded spots. */
 export function goObj(u: Unit, o: WorldObj) {
@@ -223,7 +249,7 @@ export function forestEdge(w: Unit, anchor: number): WorldObj | null {
   seen[k] = stamp
   if (pass[k]) { queue[tail++] = k; return }
   const o = objs.get(occ[k])
-  if (!isTree(o)) return
+  if (!isTree(o) || o.site || o.growing) return
   const dist = Math.hypot(o.x - ax, o.y - ay)
   if (dist > 12) return
   let load = 0

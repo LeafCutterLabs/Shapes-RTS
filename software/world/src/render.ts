@@ -1,5 +1,5 @@
 // Draws one frame.
-import { building, cargoColors, footprint, T, TEAM_HUE } from './config'
+import { building, cargoColors, colors, footprint, T, TEAM_HUE } from './config'
 import type { Resource } from './config'
 import { AREA_SQUASH, areaDistance, powerBuildingRadius, powerRadius } from './combat'
 import { particles, pings, shockwaves } from './effects'
@@ -90,7 +90,7 @@ function drawUnit(u: Unit, now: number) {
  if (selected.has(u)) { disc(x, y, big ? 14 : 10.5, '#fffac6'); disc(x, y, big ? 11.5 : 8.5, '#2582a2') }
  disc(x, y, big ? 11.5 : u.kind === 'cavalry' ? 9 : 7, '#382d2377')
  const frac = u.hp / u.maxHp
- drawFuelSprite(ctx, unitSprite(u.kind, TEAM_HUE[u.team]), x, y + bob, frac, u.flash > 0, frac < 0.25 && Math.sin(now * 0.016) > 0)
+ drawFuelSprite(ctx, unitSprite(u.kind, TEAM_HUE[u.team], u.facing), x, y + bob, frac, u.flash > 0, frac < 0.25 && Math.sin(now * 0.016) > 0)
  if (u.cargo) drawSprite(cargoCube(u.cargo), x, y - 22 + bob)
  if (u.relic >= 0) {
   ctx.strokeStyle = '#f5c2ffaa'; ctx.lineWidth = 1.6
@@ -112,7 +112,21 @@ function drawItem({ o, u, part }: Item, now: number) {
   drawSprite(sp, o.cx, o.cy)
   return
  }
- if (!building(o.type)) { drawSprite(sp, o.cx, o.cy); return }
+ if (!building(o.type)) {
+  if (o.site) {
+   diamond(o.x, o.y, o.w, o.h, '#67ff9c28', '#7ef58a99')
+   ctx.globalAlpha = 0.45 + 0.55 * o.site.progress
+   drawSprite(sp, o.cx, o.cy)
+   ctx.globalAlpha = 1
+   return
+  }
+  if (o.growing) {
+   ctx.strokeStyle = '#7ef58a88'; ctx.lineWidth = 1.4
+   ring(o.cx, o.cy, 11, 5.5)
+  }
+  drawSprite(sp, o.cx, o.cy)
+  return
+ }
  drawBuilding(o, sp, now)
  if (!o.site && o.level > 1) drawLevelPips(o, sp)
  if (!o.site && o.team === game.myTeam) drawProduction(o, sp)
@@ -238,16 +252,19 @@ function drawBuildGrid(center: number) {
 function drawPlacement() {
  const { plan, previewCell } = ui, team = game.myTeam, hue = TEAM_HUE[team]
  if (!plan) return
- if (plan.type === T.WALL) {
+ if (plan.type === T.WALL || plan.type === T.OLIVE) {
   const cells = ui.wall?.cells ?? (previewCell >= 0 ? [previewCell] : [])
   if (!cells.length) return
   drawBuildGrid(cells[cells.length - 1])
-  const planned = new Set(cells.filter(i => footprintOpen(X(i), Y(i), 1, 1)).slice(0, Math.floor(myStock().Stone / plan.stone)))
+  const plant = plan.type === T.OLIVE
+  const maxN = plant ? Math.floor(myStock().Wood / plan.wood) : Math.floor(myStock().Stone / plan.stone)
+  const planned = new Set(cells.filter(i => footprintOpen(X(i), Y(i), 1, 1)).slice(0, maxN))
+  const saplingSpr = plant ? resourcePrism(15, 15, 20, colors[T.OLIVE]) : null
   for (const i of cells) {
    const ok = planned.has(i)
    diamond(X(i), Y(i), 1, 1, ok ? GOOD : BAD, '#ffffff')
    ctx.globalAlpha = ok ? 0.72 : 0.35
-   drawSprite(structure(T.WALL, hue, wallMask(X(i), Y(i), team, planned)), px(i), py(i))
+   drawSprite(saplingSpr ?? structure(T.WALL, hue, wallMask(X(i), Y(i), team, planned)), px(i), py(i))
    ctx.globalAlpha = 1
   }
   return

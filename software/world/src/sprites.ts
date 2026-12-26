@@ -104,7 +104,7 @@ function isoHelpers(c: CanvasRenderingContext2D, hue: number, ghost: boolean, sw
 const cache = new Map<number, Sprite>()
 
 export function structure(t: number, hue: number, variant = 0): Sprite {
- const key = (t * 1024 + hue) * 16 + variant
+ const key = (t * 1024 + hue) * 64 + variant
  const saved = cache.get(key)
  if (saved) return saved
 
@@ -149,25 +149,36 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    face(66, [1, 0, fTop], [13, 0, fTop + 4], [27, 0, fTop + 5], [27, 0, fTop - 8], [13, 0, fTop - 9], [1, 0, fTop - 13])
   })
  } else if (t === T.TOWER) {
-  // Watch Tower: 2x2 cells = 34x34 world units, tall fortified turret with corner merlons
-  sp = new Sprite(86, 110, 43, 82, (c, ghost) => {
+  // Watch Tower: 2x2 cells = 34x34 world units; grows taller and more fortified at Lv 2 (variant=1) & Lv 3 (variant=2)
+  const tier = Math.max(0, Math.min(2, variant))
+  sp = new Sprite(86, 146, 43, 118, (c, ghost) => {
    const { box, slab } = isoHelpers(c, hue, ghost)
-   slab(28, 0, 6)
-   slab(19, 6, 30)
-   slab(23, 36, 5)
-   for (const [mx, my] of [[-11.5, -11.5], [6.5, -11.5], [-11.5, 6.5], [6.5, 6.5]]) {
-    box(mx, my, 41, 5, 5, 4.5)
+   const gold = isoHelpers(c, 45, ghost)
+   const baseW = 28 + tier * 2, baseH = 6 + tier * 2
+   const shaftW = 19 + tier * 1.5, shaftH = 30 + tier * 14
+   const topZ = baseH + shaftH
+   const rimW = 23 + tier * 2, rimH = 5 + tier * 0.8
+   const merlZ = topZ + rimH, merlH = 4.5 + tier
+   const mOff = rimW / 2 - 5
+   slab(baseW, 0, baseH)
+   if (tier >= 1) slab(shaftW + 4, baseH, 3.5)
+   slab(shaftW, baseH, shaftH)
+   if (tier >= 1) gold.slab(rimW - 1, topZ - 1.5, 2)
+   slab(rimW, topZ, rimH)
+   for (const [mx, my] of [[-rimW / 2, -rimW / 2], [mOff, -rimW / 2], [-rimW / 2, mOff], [mOff, mOff]]) {
+    box(mx, my, merlZ, 5, 5, merlH)
    }
+   if (tier >= 2) gold.slab(12, merlZ, 4)
   })
  } else if (t === T.HOUSE) {
-  // House: 2x2 cells = 34x34 world units
+  // House: 2x2 cell footprint, sized to match the Resource Depot's main block (22x24x19)
   sp = new Sprite(84, 72, 42, 46, (c, ghost) => {
    const { face } = isoHelpers(c, hue, ghost)
-   const s = 14.5, eave = 14, ridge = 23
-   face(59, [-s, -s, eave], [0, -s, ridge], [0, s, ridge], [-s, s, eave])
-   face(41, [-s, s, 0], [s, s, 0], [s, s, eave], [0, s, ridge], [-s, s, eave])
-   face(53, [s, -s, 0], [s, s, 0], [s, s, eave], [s, -s, eave])
-   face(69, [0, -s, ridge], [0, s, ridge], [s, s, eave], [s, -s, eave])
+   const sx = 11, sy = 12, eave = 12, ridge = 19
+   face(59, [-sx, -sy, eave], [0, -sy, ridge], [0, sy, ridge], [-sx, sy, eave])
+   face(41, [-sx, sy, 0], [sx, sy, 0], [sx, sy, eave], [0, sy, ridge], [-sx, sy, eave])
+   face(53, [sx, -sy, 0], [sx, sy, 0], [sx, sy, eave], [sx, -sy, eave])
+   face(69, [0, -sy, ridge], [0, sy, ridge], [sx, sy, eave], [sx, -sy, eave])
   })
  } else if (t === T.FARM) {
   // Farm: 3x3 cells = 51x51 world units
@@ -216,56 +227,64 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    gold.slab(26, 30.5, 3.5)
   })
  } else if (t === T.GATE) {
-  // Gatehouse: 5x1 along X (variant=0) or 1x5 along Y (variant=1)
-  const swap = variant === 1
-  sp = new Sprite(124, 108, 62, 68, (c, ghost) => {
+  // Gatehouse: 5x1 along X (axis=0) or 1x5 along Y (axis=1); variant = axis | (tier << 1)
+  const swap = (variant & 1) === 1
+  const tier = Math.max(0, Math.min(2, variant >> 1))
+  sp = new Sprite(124, 136, 62, 96, (c, ghost) => {
    const { face, box } = isoHelpers(c, hue, ghost, swap)
-   const hSpan = 42.5, tw = 15, td = 12, th = 31
+   const gold = isoHelpers(c, 45, ghost, swap)
+   const hSpan = 42.5, tw = 15 + tier, td = 12 + tier, th = 31 + tier * 11
+   const archZ = 16 + tier * 5, archH = 8 + tier * 2
    box(-hSpan, -td / 2, 0, tw, td, th)
    box(-hSpan - 1, -td / 2 - 1, th, tw + 2, td + 2, 3.5)
-   box(-hSpan + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
-   box(-27.5, -4.2, 16, 55, 8.4, 8)
-   box(-27.5, -5.2, 24, 55, 10.4, 3)
-   face(24, [-26, 4.2, 16], [26, 4.2, 16], [26, 4.2, 18.5], [-26, 4.2, 18.5])
+   if (tier >= 1) gold.box(-hSpan + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.6 + tier * 0.8)
+   else box(-hSpan + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
+   box(-27.5, -4.2, archZ, 55, 8.4, archH)
+   box(-27.5, -5.2, archZ + archH, 55, 10.4, 3 + tier * 0.5)
+   face(24, [-26, 4.2, archZ], [26, 4.2, archZ], [26, 4.2, archZ + 2.5], [-26, 4.2, archZ + 2.5])
    box(hSpan - tw, -td / 2, 0, tw, td, th)
    box(hSpan - tw - 1, -td / 2 - 1, th, tw + 2, td + 2, 3.5)
-   box(hSpan - tw + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
+   if (tier >= 1) gold.box(hSpan - tw + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.6 + tier * 0.8)
+   else box(hSpan - tw + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
   })
  } else {
-  // Auto-snapping Wall (t=13): 1x1 cell = 17x17 world units
-  const m = variant & 15
+  // Auto-snapping Wall (t=13): 1x1 cell = 17x17 world units; variant = mask | (tier << 4)
+  const m = variant & 15, tier = Math.max(0, Math.min(2, variant >> 4))
   const nx = (m & 1) !== 0, px = (m & 2) !== 0, ny = (m & 4) !== 0, py = (m & 8) !== 0
-  sp = new Sprite(50, 56, 25, 38, (c, ghost) => {
+  sp = new Sprite(50, 76, 25, 58, (c, ghost) => {
    const { box } = isoHelpers(c, hue, ghost)
+   const gold = isoHelpers(c, 45, ghost)
    const half = CELL / 2
-   const wt = 6.2, wh = 18, capH = 2.6
+   const wt = 6.2 + tier * 0.8, wh = 18 + tier * 8, capH = 2.6 + tier * 0.5
    const straightX = nx && px && !ny && !py
    const straightY = ny && py && !nx && !px
+   const cap = (x: number, y: number, w: number, d: number, z: number, h: number) =>
+    (tier >= 2 ? gold.box : box)(x, y, z, w, d, h)
    if (straightX) {
     box(-half, -wt / 2, 0, CELL, wt, wh)
-    box(-half, -wt / 2 - 0.9, wh, CELL, wt + 1.8, capH)
+    cap(-half, -wt / 2 - 0.9, CELL, wt + 1.8, wh, capH)
    } else if (straightY) {
     box(-wt / 2, -half, 0, wt, CELL, wh)
-    box(-wt / 2 - 0.9, -half, wh, wt + 1.8, CELL, capH)
+    cap(-wt / 2 - 0.9, -half, wt + 1.8, CELL, wh, capH)
    } else {
     if (nx) {
      box(-half, -wt / 2, 0, half, wt, wh)
-     box(-half, -wt / 2 - 0.9, wh, half, wt + 1.8, capH)
+     cap(-half, -wt / 2 - 0.9, half, wt + 1.8, wh, capH)
     }
     if (ny) {
      box(-wt / 2, -half, 0, wt, half, wh)
-     box(-wt / 2 - 0.9, -half, wh, wt + 1.8, half, capH)
+     cap(-wt / 2 - 0.9, -half, wt + 1.8, half, wh, capH)
     }
-    const ps = 8.4, ph = 21.5
+    const ps = 8.4 + tier * 1.0, ph = 21.5 + tier * 9
     box(-ps / 2, -ps / 2, 0, ps, ps, ph)
-    box(-ps / 2 - 1, -ps / 2 - 1, ph, ps + 2, ps + 2, 2.8)
+    cap(-ps / 2 - 1, -ps / 2 - 1, ps + 2, ps + 2, ph, 2.8 + tier * 0.5)
     if (px) {
      box(0, -wt / 2, 0, half, wt, wh)
-     box(0, -wt / 2 - 0.9, wh, half, wt + 1.8, capH)
+     cap(0, -wt / 2 - 0.9, half, wt + 1.8, wh, capH)
     }
     if (py) {
      box(-wt / 2, 0, 0, wt, half, wh)
-     box(-wt / 2 - 0.9, 0, wh, wt + 1.8, half, capH)
+     cap(-wt / 2 - 0.9, 0, wt + 1.8, half, wh, capH)
     }
    }
   })
@@ -277,29 +296,35 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
 
 // Split Gatehouse into back tower, overhead arch, and front tower so units walk visibly through.
 const gatePartsCache = new Map<number, { back: Sprite; arch: Sprite; front: Sprite }>()
-export function gateParts(hue: number, axis: 0 | 1) {
- const key = hue * 2 + axis
+export function gateParts(hue: number, axis: 0 | 1, tier = 0) {
+ const lv = Math.max(0, Math.min(2, tier))
+ const key = (hue * 2 + axis) * 4 + lv
  const saved = gatePartsCache.get(key)
  if (saved) return saved
  const swap = axis === 1
- const hSpan = 42.5, tw = 15, td = 12, th = 31
- const back = new Sprite(124, 108, 62, 68, (c, ghost) => {
+ const hSpan = 42.5, tw = 15 + lv, td = 12 + lv, th = 31 + lv * 11
+ const archZ = 16 + lv * 5, archH = 8 + lv * 2
+ const back = new Sprite(124, 136, 62, 96, (c, ghost) => {
   const { box } = isoHelpers(c, hue, ghost, swap)
+  const gold = isoHelpers(c, 45, ghost, swap)
   box(-hSpan, -td / 2, 0, tw, td, th)
   box(-hSpan - 1, -td / 2 - 1, th, tw + 2, td + 2, 3.5)
-  box(-hSpan + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
+  if (lv >= 1) gold.box(-hSpan + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.6 + lv * 0.8)
+  else box(-hSpan + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
  })
- const arch = new Sprite(124, 108, 62, 68, (c, ghost) => {
+ const arch = new Sprite(124, 136, 62, 96, (c, ghost) => {
   const { face, box } = isoHelpers(c, hue, ghost, swap)
-  box(-27.5, -4.2, 16, 55, 8.4, 8)
-  box(-27.5, -5.2, 24, 55, 10.4, 3)
-  face(24, [-26, 4.2, 16], [26, 4.2, 16], [26, 4.2, 18.5], [-26, 4.2, 18.5])
+  box(-27.5, -4.2, archZ, 55, 8.4, archH)
+  box(-27.5, -5.2, archZ + archH, 55, 10.4, 3 + lv * 0.5)
+  face(24, [-26, 4.2, archZ], [26, 4.2, archZ], [26, 4.2, archZ + 2.5], [-26, 4.2, archZ + 2.5])
  })
- const front = new Sprite(124, 108, 62, 68, (c, ghost) => {
+ const front = new Sprite(124, 136, 62, 96, (c, ghost) => {
   const { box } = isoHelpers(c, hue, ghost, swap)
+  const gold = isoHelpers(c, 45, ghost, swap)
   box(hSpan - tw, -td / 2, 0, tw, td, th)
   box(hSpan - tw - 1, -td / 2 - 1, th, tw + 2, td + 2, 3.5)
-  box(hSpan - tw + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
+  if (lv >= 1) gold.box(hSpan - tw + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.6 + lv * 0.8)
+  else box(hSpan - tw + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
  })
  const res = { back, arch, front }
  gatePartsCache.set(key, res)
@@ -385,11 +410,156 @@ function drawCylinder(c: CanvasRenderingContext2D, hue: number, ghost: boolean, 
  }
 }
 
-// Distinct, simple geometric team-colored unit sprites (with matching wireframe shells for fuel-gauge health).
+// Local (forward, right, up) -> world isometric (x, y, z) for 4-way facing:
+// dir 0=SE (+X), 1=SW (+Y), 2=NW (-X), 3=NE (-Y)
+function rotIso(f: number, r: number, z: number, dir: number): Point {
+ if (dir === 0) return [f, r, z]
+ if (dir === 1) return [-r, f, z]
+ if (dir === 2) return [-f, -r, z]
+ return [r, -f, z]
+}
+function projLocal(f: number, r: number, z: number, dir: number): [number, number] {
+ const [wx, wy, wz] = rotIso(f, r, z, dir)
+ return [wx - wy, (wx + wy) / 2 - wz]
+}
+function depthLocal(f: number, r: number, dir: number) {
+ const [wx, wy] = rotIso(f, r, 0, dir)
+ return wx + wy
+}
+function rotBox(
+ helpers: ReturnType<typeof isoHelpers>,
+ f0: number, r0: number, z0: number, df: number, dr: number, dz: number, dir: number
+) {
+ const [x0, y0] = rotIso(f0, r0, z0, dir)
+ const [x1, y1] = rotIso(f0 + df, r0 + dr, z0, dir)
+ const minX = Math.min(x0, x1), minY = Math.min(y0, y1)
+ helpers.box(minX, minY, z0, Math.abs(x1 - x0), Math.abs(y1 - y0), dz)
+}
+
+function drawUnitWeapon(c: CanvasRenderingContext2D, kind: UnitKind, hue: number, ghost: boolean, dir: number) {
+ if (kind === 'villager') return
+ const monoDark = ghost ? `hsla(${hue} 76% 78% / 0.6)` : `hsl(${hue} 76% 24%)`
+ const monoMid = ghost ? `hsla(${hue} 70% 62% / 0.14)` : `hsl(${hue} 74% 56%)`
+ const monoHi = ghost ? `hsla(${hue} 70% 74% / 0.16)` : `hsl(${hue} 78% 76%)`
+ const outline = ghost ? monoDark : '#231c15'
+ const wood = ghost ? monoMid : '#8b5a2b'
+ const metal = ghost ? monoHi : '#d5dde8'
+ const pt = (f: number, r: number, z: number) => projLocal(f, r, z, dir)
+
+ c.save()
+ c.lineJoin = 'round'; c.lineCap = 'round'
+ if (kind === 'infantry') {
+  // Directional wood/steel spear angled forward along facing direction (no shield)
+  const [x0, y0] = pt(-4.0, 7.5, 4)
+  const [x1, y1] = pt(11.5, 7.5, 22.0)
+  const [tipX, tipY] = pt(16.8, 7.5, 26.8)
+  const [lX, lY] = pt(10.8, 6.0, 22.6)
+  const [rX, rY] = pt(12.2, 9.0, 21.2)
+  c.strokeStyle = outline; c.lineWidth = ghost ? 1.1 : 2.8
+  c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke()
+  if (!ghost) {
+   c.strokeStyle = wood; c.lineWidth = 1.6
+   c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke()
+  }
+  c.fillStyle = metal; c.strokeStyle = outline; c.lineWidth = 0.9
+  c.beginPath(); c.moveTo(tipX, tipY); c.lineTo(lX, lY); c.lineTo(x1, y1); c.lineTo(rX, rY); c.closePath()
+  c.fill(); c.stroke()
+ } else if (kind === 'ranged') {
+  // Directional wooden bow + bowstring + forward-aimed nocked arrow
+  const [topX, topY] = pt(5.5, 1.8, 20.5)
+  const [midX, midY] = pt(11.2, 1.8, 12.8)
+  const [botX, botY] = pt(5.5, 1.8, 5.0)
+  const [strX, strY] = pt(5.5, 1.8, 12.8)
+  const [arr0X, arr0Y] = pt(4.8, 1.8, 12.8)
+  const [arr1X, arr1Y] = pt(16.0, 1.8, 12.8)
+  c.strokeStyle = ghost ? monoDark : '#f4ecd8'; c.lineWidth = 0.9
+  c.beginPath(); c.moveTo(topX, topY); c.lineTo(strX, strY); c.lineTo(botX, botY); c.stroke()
+  c.strokeStyle = outline; c.lineWidth = ghost ? 1.2 : 3.0
+  c.beginPath(); c.moveTo(topX, topY); c.quadraticCurveTo(midX, midY, botX, botY); c.stroke()
+  if (!ghost) {
+   c.strokeStyle = wood; c.lineWidth = 1.75
+   c.beginPath(); c.moveTo(topX, topY); c.quadraticCurveTo(midX, midY, botX, botY); c.stroke()
+  }
+  c.strokeStyle = outline; c.lineWidth = ghost ? 1.0 : 1.5
+  c.beginPath(); c.moveTo(arr0X, arr0Y); c.lineTo(arr1X, arr1Y); c.stroke()
+ } else if (kind === 'cavalry') {
+  // Forward-couched wooden lance + steel tip aligned with mount heading
+  const [x0, y0] = pt(-5.5, 5.4, 12)
+  const [x1, y1] = pt(17.5, 4.6, 18.8)
+  const [tipX, tipY] = pt(23.5, 4.4, 20.8)
+  const [lX, lY] = pt(16.8, 3.0, 19.6)
+  const [rX, rY] = pt(17.8, 6.0, 17.6)
+  c.strokeStyle = outline; c.lineWidth = ghost ? 1.1 : 3.0
+  c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke()
+  if (!ghost) {
+   c.strokeStyle = wood; c.lineWidth = 1.7
+   c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke()
+  }
+  c.fillStyle = metal; c.strokeStyle = outline; c.lineWidth = 0.9
+  c.beginPath(); c.moveTo(tipX, tipY); c.lineTo(lX, lY); c.lineTo(rX, rY); c.closePath()
+  c.fill(); c.stroke()
+ } else if (kind === 'hero') {
+  // Directional radiant golden greatsword with crossguard (no shield)
+  const [pomX, pomY] = pt(1.5, 7.8, 8.5)
+  const [grdX, grdY] = pt(4.8, 7.8, 12.8)
+  const [glX, glY] = pt(3.0, 5.8, 14.3)
+  const [grX, grY] = pt(6.6, 9.8, 11.3)
+  const [tipX, tipY] = pt(17.2, 7.8, 27.5)
+  const [blX, blY] = pt(13.5, 6.4, 24.6)
+  const [brX, brY] = pt(14.8, 9.2, 23.0)
+  // Hilt & crossguard
+  c.strokeStyle = outline; c.lineWidth = ghost ? 1.1 : 2.8
+  c.beginPath(); c.moveTo(pomX, pomY); c.lineTo(grdX, grdY); c.stroke()
+  c.beginPath(); c.moveTo(glX, glY); c.lineTo(grX, grY); c.stroke()
+  if (!ghost) {
+   c.strokeStyle = '#d4a017'; c.lineWidth = 1.6
+   c.beginPath(); c.moveTo(glX, glY); c.lineTo(grX, grY); c.stroke()
+  }
+  // Broad golden blade
+  c.fillStyle = ghost ? `hsla(45 85% 75% / 0.18)` : '#ffea7a'
+  c.strokeStyle = outline; c.lineWidth = 1.05
+  c.beginPath()
+  c.moveTo(grdX, grdY); c.lineTo(blX, blY); c.lineTo(tipX, tipY); c.lineTo(brX, brY)
+  c.closePath()
+  c.fill(); c.stroke()
+ } else if (kind === 'myth') {
+  // Massive 3D isometric war-hammer with chunky golden head & bright metallic striking face
+  const [h0X, h0Y] = pt(-2.5, 11.8, 4)
+  const [h1X, h1Y] = pt(2.2, 12.2, 32)
+  c.strokeStyle = outline; c.lineWidth = ghost ? 1.2 : 3.8
+  c.beginPath(); c.moveTo(h0X, h0Y); c.lineTo(h1X, h1Y); c.stroke()
+  if (!ghost) {
+   c.strokeStyle = '#7a4b21'; c.lineWidth = 2.2
+   c.beginPath(); c.moveTo(h0X, h0Y); c.lineTo(h1X, h1Y); c.stroke()
+  }
+  const gold = isoHelpers(c, 44, ghost)
+  // Single clean 3D golden hammer head block
+  rotBox(gold, -3.2, 8.8, 29.6, 12.2, 6.8, 7.6, dir)
+  // Clean bright metallic striking face directly on the front (+f) plane when facing the camera (SE/SW)
+  if (dir === 0 || dir === 1) {
+   const pts: [number, number][] = [
+    pt(9.0, 8.8, 29.6), pt(9.0, 15.6, 29.6), pt(9.0, 15.6, 37.2), pt(9.0, 8.8, 37.2)
+   ]
+   c.beginPath()
+   c.moveTo(pts[0][0], pts[0][1])
+   for (let i = 1; i < 4; i++) c.lineTo(pts[i][0], pts[i][1])
+   c.closePath()
+   c.fillStyle = ghost ? 'hsla(45 70% 82% / 0.18)' : (dir === 0 ? '#e6dec8' : '#cfc5ab')
+   c.fill()
+   c.lineWidth = ghost ? 1.0 : 1.15
+   c.strokeStyle = ghost ? 'hsla(45 76% 78% / 0.56)' : 'hsl(44 76% 24%)'
+   c.stroke()
+  }
+ }
+ c.restore()
+}
+
+// Distinct, directional geometric team-colored unit sprites with signature weapons (and matching wireframe shells for fuel-gauge health).
 const unitCache = new Map<number, Sprite>()
 const UNIT_KIND_INDEX: Record<UnitKind, number> = { villager: 0, infantry: 1, ranged: 2, cavalry: 3, hero: 4, myth: 5 }
-export function unitSprite(kind: UnitKind, hue: number): Sprite {
- const key = hue * 8 + UNIT_KIND_INDEX[kind]
+export function unitSprite(kind: UnitKind, hue: number, dir = 0): Sprite {
+ const d = kind === 'villager' ? 0 : (dir & 3)
+ const key = (hue * 8 + UNIT_KIND_INDEX[kind]) * 4 + d
  const saved = unitCache.get(key)
  if (saved) return saved
 
@@ -401,43 +571,70 @@ export function unitSprite(kind: UnitKind, hue: number): Sprite {
    drawCylinder(c, hue, ghost, 0, r, h)
   })
  } else if (kind === 'infantry') {
-  // Hoplite: sturdy square pillar with small cap
-  sp = new Sprite(32, 40, 16, 31, (c, ghost) => {
-   const { box } = isoHelpers(c, hue, ghost)
-   box(-5.4, -5.4, 0, 10.8, 10.8, 19)
-   box(-3.6, -3.6, 19, 7.2, 7.2, 3.4)
+  // Hoplite: sturdy square pillar + cap + directional forward spear (no shield, no helmet fin)
+  sp = new Sprite(52, 54, 26, 42, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const weaponInFront = depthLocal(5, 5.5, d) >= 0
+   if (!weaponInFront) drawUnitWeapon(c, 'infantry', hue, ghost, d)
+   team.box(-5.4, -5.4, 0, 10.8, 10.8, 19)
+   team.box(-3.6, -3.6, 19, 7.2, 7.2, 3.4)
+   if (weaponInFront) drawUnitWeapon(c, 'infantry', hue, ghost, d)
   })
  } else if (kind === 'ranged') {
-  // Toxotes: tall tapered cone/obelisk silhouette (distinct from cylinder villager & square hoplite)
-  sp = new Sprite(28, 38, 14, 30, (c, ghost) => {
-   const { face } = isoHelpers(c, hue, ghost)
+  // Toxotes: tapered obelisk + back quiver + directional bow & nocked arrow
+  sp = new Sprite(48, 46, 24, 34, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const wood = isoHelpers(c, 28, ghost)
+   const bowInFront = depthLocal(7, 1.5, d) >= 0
+   const quiverInFront = depthLocal(-4.5, 0, d) >= 0
+   if (!bowInFront) drawUnitWeapon(c, 'ranged', hue, ghost, d)
+   if (!quiverInFront) rotBox(wood, -6.2, -2.1, 6, 3.0, 4.2, 12.5, d)
    const b = 5.6, t = 1.6, h = 23
-   face(41, [-b, b, 0], [b, b, 0], [t, t, h], [-t, t, h])
-   face(53, [b, -b, 0], [b, b, 0], [t, t, h], [t, -t, h])
-   face(69, [-t, -t, h], [t, -t, h], [t, t, h], [-t, t, h])
+   team.face(41, [-b, b, 0], [b, b, 0], [t, t, h], [-t, t, h])
+   team.face(53, [b, -b, 0], [b, b, 0], [t, t, h], [t, -t, h])
+   team.face(69, [-t, -t, h], [t, -t, h], [t, t, h], [-t, t, h])
+   if (quiverInFront) rotBox(wood, -6.2, -2.1, 6, 3.0, 4.2, 12.5, d)
+   if (bowInFront) drawUnitWeapon(c, 'ranged', hue, ghost, d)
   })
  } else if (kind === 'cavalry') {
-  // Hippeus (Cavalry): elongated base block + upper rider block
-  sp = new Sprite(38, 36, 19, 27, (c, ghost) => {
-   const { box } = isoHelpers(c, hue, ghost)
-   box(-8.2, -4.4, 0, 16.4, 8.8, 12.5)
-   box(-4.2, -3.8, 12.5, 8.4, 7.6, 7.5)
+  // Hippeus (Cavalry): directional elongated mount + horse head + rider block + forward lance
+  sp = new Sprite(58, 48, 29, 34, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const weaponInFront = depthLocal(6, 5, d) >= 0
+   const headInFront = depthLocal(7, 0, d) >= 0
+   if (!weaponInFront) drawUnitWeapon(c, 'cavalry', hue, ghost, d)
+   if (!headInFront) rotBox(team, 5.2, -2.3, 11, 4.6, 4.6, 7.5, d)
+   rotBox(team, -8.4, -4.2, 0, 16.2, 8.4, 12.2, d)
+   rotBox(team, -4.2, -3.5, 12.2, 7.6, 7.0, 7.8, d)
+   if (headInFront) rotBox(team, 5.2, -2.3, 11, 4.6, 4.6, 7.5, d)
+   if (weaponInFront) drawUnitWeapon(c, 'cavalry', hue, ghost, d)
   })
  } else if (kind === 'hero') {
-  // Hero: taller team pillar with a clean golden cap
-  sp = new Sprite(34, 46, 17, 36, (c, ghost) => {
+  // Hero: tall team pillar + golden cap + back cape + radiant golden greatsword (no shield, no helmet fin)
+  sp = new Sprite(54, 58, 27, 45, (c, ghost) => {
    const team = isoHelpers(c, hue, ghost)
    const gold = isoHelpers(c, 45, ghost)
+   const weaponInFront = depthLocal(6, 6.2, d) >= 0
+   const capeInFront = depthLocal(-6, 0, d) >= 0
+   if (!weaponInFront) drawUnitWeapon(c, 'hero', hue, ghost, d)
+   if (!capeInFront) rotBox(gold, -7.2, -4.2, 3, 2.2, 8.4, 17, d)
    team.box(-5.6, -5.6, 0, 11.2, 11.2, 22)
    gold.box(-4.2, -4.2, 22, 8.4, 8.4, 5.2)
+   if (capeInFront) rotBox(gold, -7.2, -4.2, 3, 2.2, 8.4, 17, d)
+   if (weaponInFront) drawUnitWeapon(c, 'hero', hue, ghost, d)
   })
  } else {
-  // Colossus (Myth): large imposing monolith block with golden top slab
-  sp = new Sprite(46, 56, 23, 45, (c, ghost) => {
+  // Colossus (Myth): broad monolith + golden crown + directional visor brow + 3D war-hammer with hammer face
+  sp = new Sprite(68, 70, 34, 55, (c, ghost) => {
    const team = isoHelpers(c, hue, ghost)
    const gold = isoHelpers(c, 44, ghost)
+   const weaponInFront = depthLocal(5, 10.5, d) >= 0
+   const browInFront = depthLocal(8.5, 0, d) >= 0
+   if (!weaponInFront) drawUnitWeapon(c, 'myth', hue, ghost, d)
    team.box(-8.5, -8.5, 0, 17, 17, 27)
+   if (browInFront) rotBox(gold, 6.5, -5.4, 20.5, 3.0, 10.8, 4.5, d)
    gold.box(-6.2, -6.2, 27, 12.4, 12.4, 6.5)
+   if (weaponInFront) drawUnitWeapon(c, 'myth', hue, ghost, d)
   })
  }
 

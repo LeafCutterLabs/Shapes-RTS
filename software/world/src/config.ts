@@ -7,6 +7,7 @@ export type GatherResource = 'Food' | 'Wood' | 'Stone' | 'Gold'
 export type UnitKind = 'villager' | 'infantry' | 'ranged' | 'cavalry' | 'hero' | 'myth'
 export type GodPower = 'heal' | 'meteor'
 export type AbilityUpgrade = 'cooldown' | 'heal' | 'meteor'
+export type TechId = 'boilingOil' | 'longSight' | 'economyTools' | 'plow' | 'copperWeapons' | 'copperArmor' | 'masonry' | 'divineFavor'
 export type Age = 1 | 2 | 3
 export type NextAge = 2 | 3
 
@@ -85,6 +86,7 @@ export const plans: Plan[] = [
  { type: T.TOWER, key: 't', wood: 40, stone: 40, work: 16 },
  { type: T.WALL, key: 'w', wood: 0, stone: 5, work: 3 },
  { type: T.GATE, key: 'g', wood: 30, stone: 15, work: 14 },
+ { type: T.OLIVE, key: 'p', wood: 5, stone: 0, work: 2.5 },
  { type: T.TOWN_CENTER, key: 'c', wood: 200, stone: 100, work: 30 }
 ]
 export const planFor = (type: number) => plans.find(p => p.type === type)
@@ -129,16 +131,16 @@ export const BUILDING_UPGRADES: Partial<Record<number, readonly [BuildingUpgrade
   { wood: 110, stone: 40, gold: 80, time: 12, hpMult: 1.8, desc: '+70% Favor & train speed · +80% HP' }
  ],
  [T.TOWER]: [
-  { wood: 40, stone: 35, gold: 30, time: 10, hpMult: 1.45, desc: '+40% dmg · +1 range · +45% HP' },
-  { wood: 60, stone: 50, gold: 60, time: 12, hpMult: 1.9, desc: '+85% dmg · +2 range · +90% HP' }
+  { wood: 40, stone: 35, gold: 30, time: 10, hpMult: 1.6, desc: 'Taller · +50% dmg · +1 range · +60% HP' },
+  { wood: 60, stone: 50, gold: 60, time: 12, hpMult: 2.3, desc: 'Tallest · +110% dmg · +2 range · +130% HP' }
  ],
  [T.WALL]: [
-  { wood: 0, stone: 10, gold: 5, time: 4, hpMult: 2.0, desc: '2× HP' },
-  { wood: 0, stone: 15, gold: 10, time: 5, hpMult: 3.0, desc: '3× HP' }
+  { wood: 0, stone: 10, gold: 5, time: 4, hpMult: 2.2, desc: 'Taller · 2.2× HP' },
+  { wood: 0, stone: 15, gold: 10, time: 5, hpMult: 3.5, desc: 'Tallest · 3.5× HP' }
  ],
  [T.GATE]: [
-  { wood: 0, stone: 25, gold: 20, time: 6, hpMult: 1.75, desc: '1.75× HP' },
-  { wood: 0, stone: 40, gold: 35, time: 8, hpMult: 2.5, desc: '2.5× HP' }
+  { wood: 0, stone: 25, gold: 20, time: 6, hpMult: 2.0, desc: 'Taller · 2× HP' },
+  { wood: 0, stone: 40, gold: 35, time: 8, hpMult: 3.2, desc: 'Tallest · 3.2× HP' }
  ]
 }
 export function buildingUpgradeSpec(type: number, targetLevel: number): BuildingUpgradeSpec | undefined {
@@ -154,7 +156,7 @@ export const lumberCampBonus = (level: number) => level >= 3 ? 1.6 : level === 2
 export const barracksTrainMult = (level: number) => level >= 3 ? 1.6 : level === 2 ? 1.3 : 1
 export const templeFavorMult = (level: number) => level >= 3 ? 1.7 : level === 2 ? 1.35 : 1
 export const towerLevelBonus = (level: number) =>
- level >= 3 ? { dmgMult: 1.85, rangeAdd: 2 } : level === 2 ? { dmgMult: 1.4, rangeAdd: 1 } : { dmgMult: 1, rangeAdd: 0 }
+ level >= 3 ? { dmgMult: 2.1, rangeAdd: 2 } : level === 2 ? { dmgMult: 1.5, rangeAdd: 1 } : { dmgMult: 1, rangeAdd: 0 }
 export function destroyRefund(type: number) {
  const plan = planFor(type)
  return { wood: plan ? Math.floor(plan.wood * 0.5) : 0, stone: plan ? Math.floor(plan.stone * 0.5) : 0 }
@@ -317,3 +319,48 @@ const clampLv = (lv: number) => Math.max(0, Math.min(MAX_ABILITY_LEVEL, lv))
 export const abilityCooldownRate = (lv: number) => COOLDOWN_RATES[clampLv(lv)]
 export const abilityHealStats = (lv: number) => HEAL_TIERS[clampLv(lv)]
 export const abilityMeteorStats = (lv: number) => METEOR_TIERS[clampLv(lv)]
+
+// ---------------------------------------------------------------- AoM-style team technologies
+export interface TechSpec {
+ id: TechId; name: string; icon: string; buildings: number[]; age: number
+ food: number; wood: number; stone: number; gold: number; desc: string
+}
+export const TECH_IDS: readonly TechId[] = [
+ 'boilingOil', 'longSight', 'economyTools', 'plow', 'copperWeapons', 'copperArmor', 'masonry', 'divineFavor'
+]
+export const TECH_SPECS: Record<TechId, TechSpec> = {
+ boilingOil: {
+  id: 'boilingOil', name: 'Boiling Oil', icon: '🔥', buildings: [T.TOWER], age: 1,
+  food: 90, wood: 0, stone: 0, gold: 90, desc: 'Towers pour burning tar on nearby attackers'
+ },
+ longSight: {
+  id: 'longSight', name: 'Signal Fires', icon: '👁', buildings: [T.TOWER], age: 1,
+  food: 0, wood: 70, stone: 0, gold: 70, desc: '+4 tower sight · +2 TC sight · +1.5 tower range'
+ },
+ economyTools: {
+  id: 'economyTools', name: 'Hand Axe & Pickaxe', icon: '⛏', buildings: [T.LUMBER_CAMP], age: 1,
+  food: 90, wood: 0, stone: 0, gold: 75, desc: '+25% faster Wood, Stone & Gold gathering'
+ },
+ plow: {
+  id: 'plow', name: 'Plow', icon: '🌾', buildings: [T.FARM], age: 1,
+  food: 0, wood: 80, stone: 0, gold: 60, desc: '+25% faster farming · +3 Food/load'
+ },
+ copperWeapons: {
+  id: 'copperWeapons', name: 'Copper Weapons', icon: '⚔', buildings: [T.BARRACKS], age: 1,
+  food: 110, wood: 0, stone: 0, gold: 90, desc: '+20% soldier attack damage'
+ },
+ copperArmor: {
+  id: 'copperArmor', name: 'Copper Armor', icon: '🛡', buildings: [T.BARRACKS], age: 1,
+  food: 110, wood: 0, stone: 0, gold: 90, desc: '+20% soldier max HP'
+ },
+ masonry: {
+  id: 'masonry', name: 'Masonry', icon: '🧱', buildings: [T.WALL, T.GATE], age: 1,
+  food: 0, wood: 90, stone: 75, gold: 0, desc: '+30% max HP for all buildings & walls'
+ },
+ divineFavor: {
+  id: 'divineFavor', name: 'Divine Favor', icon: '✦', buildings: [T.TEMPLE], age: 1,
+  food: 90, wood: 0, stone: 0, gold: 90, desc: '+40% Favor rate · +20% Colossus HP & dmg'
+ }
+}
+export const techsForBuilding = (type: number): TechSpec[] =>
+ TECH_IDS.map(id => TECH_SPECS[id]).filter(s => s.buildings.includes(type))

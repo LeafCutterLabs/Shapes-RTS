@@ -114,6 +114,31 @@ $('all').onclick = () => {
 $('allMil').onclick = () => selectAllMilitary(false)
 $('allMil').ondblclick = () => selectAllMilitary(true)
 $('clear').onclick = () => { selected.clear(); closeMenus(); setBoxing(false); selectText() }
+let killTimer = 0
+const resetKillBtn = () => {
+ clearTimeout(killTimer)
+ const b = $('killBtn')
+ b.classList.remove('confirming')
+ b.textContent = '✕ Delete'
+}
+$('killBtn').onclick = () => {
+ unlockSfx()
+ const ids = selectedIds()
+ if (!ids.length) return resetKillBtn()
+ const b = $('killBtn')
+ if (!b.classList.contains('confirming')) {
+  b.classList.add('confirming')
+  b.textContent = 'Confirm delete?'
+  const n = ids.length
+  hint(`Click "Confirm delete?" or press Delete again to remove ${n} unit${n === 1 ? '' : 's'} (frees ${n} pop).`)
+  clearTimeout(killTimer)
+  killTimer = window.setTimeout(resetKillBtn, 4000)
+  return
+ }
+ resetKillBtn()
+ issueCmd({ t: 'killUnits', team: game.myTeam, ids })
+ syncHud()
+}
 $('restartBtn').onclick = () => {
  if (game.mode === 'solo') return startSolo(soloConfig)
  if (game.mode === 'classic') return startClassic()

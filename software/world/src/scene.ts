@@ -77,7 +77,7 @@ function itemsFor(o: WorldObj): Item[] {
   const slice = (part: Item['part'], depth: number, from: number, to: number): Item => {
    const p: Item = { ...it, part, depth: o.cy + depth, over: [], units: [] }
    if (o.axis === 0) { p.x1 = o.x + from; p.x2 = o.x + to } else { p.y1 = o.y + from; p.y2 = o.y + to }
-   bound(p, 64, 64, 68, 40)
+   bound(p, 64, 64, 96, 40)
    return p
   }
   const arch = slice('arch', 2, 1, 4)
@@ -88,8 +88,8 @@ function itemsFor(o: WorldObj): Item[] {
   const sp = spriteFor(o)
   bound(it, sp.ox, sp.w - sp.ox, sp.oy, sp.h - sp.oy)
  } else {
-  // Room for the full-height block, since it shrinks as it is gathered.
-  const [a, b, h] = resourceBox(o.type, o.tier), half = (a + b) / 2 + 9
+  // Room for the full-height block, since it shrinks as it is gathered (or grows from a sapling).
+  const [a, b, h] = resourceBox(o.type, isTreeType(o.type) ? 2 : o.tier), half = (a + b) / 2 + 9
   bound(it, half, half, half / 2 + h + 9, half / 2 + 9)
  }
  return [it]
@@ -228,14 +228,21 @@ export function resourceHeight(o: WorldObj) {
 
 export function spriteFor(o: WorldObj, part: Item['part'] = null): Sprite {
  const hue = TEAM_HUE[o.team]
- if (part) return gateParts(hue, o.axis)[part]
+ const tier = Math.max(0, Math.min(2, o.level - 1))
+ if (part) return gateParts(hue, o.axis, tier)[part]
  if (o.type === T.SETTLEMENT) return settlementSprite()
  if (o.type === T.RELIC) return relicSprite(o.relicKind ?? 0)
  if (o.type === T.WALL) {
   if (o.wallVersion !== game.mapVersion) { o.wallVersion = game.mapVersion; o.wallMask = wallMask(o.x, o.y, o.team) }
-  return structure(o.type, hue, o.wallMask)
+  return structure(o.type, hue, (o.wallMask! & 15) | (tier << 4))
  }
- if (building(o.type)) return structure(o.type, hue, o.type === T.GATE ? o.axis : o.type === T.TOWN_CENTER ? teamAge[o.team] - 1 : 0)
+ if (building(o.type)) {
+  const v = o.type === T.GATE ? o.axis | (tier << 1)
+   : o.type === T.TOWN_CENTER ? teamAge[o.team] - 1
+   : o.type === T.TOWER ? tier
+   : 0
+  return structure(o.type, hue, v)
+ }
 
  const h = resourceHeight(o), key = Math.round(h)
  if (o.spr && o.sprKey === key) return o.spr

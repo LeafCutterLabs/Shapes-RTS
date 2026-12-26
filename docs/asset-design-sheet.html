@@ -1,0 +1,1144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shapes RTS · Units &amp; Buildings Design Sheet</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    color: var(--foreground, #1e293b);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 12px;
+  }
+  .swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: var(--radius, 8px);
+    background: var(--card, rgba(127,127,127,0.08));
+    border: 1px solid var(--border, rgba(127,127,127,0.22));
+  }
+  .swatches .lbl {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground, #64748b);
+    margin-right: 2px;
+  }
+  .swatch {
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.12s ease;
+  }
+  .swatch.active {
+    border-color: var(--foreground, #fff);
+    transform: scale(1.15);
+  }
+  .toggle-btn {
+    padding: 5px 9px;
+    border-radius: var(--radius, 8px);
+    border: 1px solid var(--border, rgba(127,127,127,0.28));
+    background: var(--card, rgba(127,127,127,0.08));
+    color: var(--foreground, inherit);
+    font: 600 11.5px var(--font-sans, system-ui);
+    cursor: pointer;
+  }
+  .toggle-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #fff);
+    border-color: transparent;
+  }
+  .section {
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border-radius: var(--radius, 10px);
+    background: var(--card, rgba(127,127,127,0.07));
+    border: 1px solid var(--border, rgba(127,127,127,0.22));
+  }
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+  .sec-title {
+    font-weight: 700;
+    font-size: 13.5px;
+    margin: 0;
+  }
+  .sec-sub {
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+  canvas.sheet {
+    display: block;
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid rgba(0,0,0,0.18);
+  }
+  .unit-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  @media (max-width: 520px) {
+    .unit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .u-card {
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--border, rgba(127,127,127,0.2));
+    background: var(--secondary, rgba(127,127,127,0.07));
+    font-size: 11.5px;
+  }
+  .u-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px;
+    margin-bottom: 2px;
+  }
+  .u-name { font-weight: 700; font-size: 12px; }
+  .u-cost {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 10.5px;
+    color: var(--muted-foreground, #64748b);
+  }
+  .u-role {
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+    margin-bottom: 3px;
+  }
+  .u-stats {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 10.5px;
+  }
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 5px 6px;
+    border-bottom: 1px solid var(--border, rgba(127,127,127,0.18));
+    white-space: nowrap;
+  }
+  th {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted-foreground, #64748b);
+    font-weight: 700;
+  }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tag {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    background: var(--secondary, rgba(127,127,127,0.16));
+    color: var(--secondary-foreground, inherit);
+  }
+  .tag.mil { background: rgba(224,72,62,0.16); color: #e05a50; }
+  .tag.eco { background: rgba(52,130,230,0.16); color: #4b95f0; }
+  .tag.myth { background: rgba(217,158,26,0.2); color: #d99e1a; }
+  .tag.map { background: rgba(50,153,73,0.18); color: #3fb359; }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="swatches" id="teamSwatches">
+    <span class="lbl">Team:</span>
+  </div>
+  <div class="swatches" id="dirBtns">
+    <span class="lbl">Facing:</span>
+  </div>
+  <button type="button" class="toggle-btn active" id="btnGrid">Grid + Footprints</button>
+  <button type="button" class="toggle-btn active" id="btnWeapons">Weapons</button>
+  <button type="button" class="toggle-btn active" id="btnRef">Ref Villager</button>
+  <button type="button" class="toggle-btn" id="btnFuel">50% Fuel HP</button>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">1. Units Lineup — 2.2× Silhouette &amp; Weapon Study</div>
+    <div class="sec-sub">Villager · Hoplite · Toxotes · Hippeus · Hero · Colossus + Relic &amp; Cargo</div>
+  </div>
+  <canvas class="sheet" id="cvUnits" width="696" height="206" style="height:206px"></canvas>
+  <div class="unit-grid" id="unitCards"></div>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">1b. Military 4-Way Directional Turnaround (SE · SW · NW · NE)</div>
+    <div class="sec-sub">1.55× scale · units auto-rotate when walking or attacking</div>
+  </div>
+  <canvas class="sheet" id="cvDirs" width="696" height="328" style="height:328px"></canvas>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">2. Buildings — True 1:1 Gameplay Scale</div>
+    <div class="sec-sub">1 cell = 17 world units (34×17 px diamond) · isometric 2:1 projection</div>
+  </div>
+  <canvas class="sheet" id="cvBldgs" width="696" height="344" style="height:344px"></canvas>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">3. Town Center Age Evolution (Age I → II → III)</div>
+    <div class="sec-sub">5×5 footprint · grows taller with terrace columns, sanctuary drums &amp; golden crown</div>
+  </div>
+  <canvas class="sheet" id="cvAges" width="696" height="236" style="height:236px"></canvas>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">4. Resource Blocks &amp; Map Objects — True 1:1 Scale</div>
+    <div class="sec-sub">Steady footprint · vertical-only depletion (shown 100% full vs 40% harvested)</div>
+  </div>
+  <canvas class="sheet" id="cvRes" width="696" height="160" style="height:160px"></canvas>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">5. Master Asset Spec Reference</div>
+    <div class="sec-sub">Synced with software/world/src/sprites.ts &amp; config.ts</div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Asset</th>
+          <th>Group</th>
+          <th class="num">Footprint</th>
+          <th class="num">Peak Z</th>
+          <th class="num">HP</th>
+          <th>Cost</th>
+          <th>Silhouette / Role Notes</th>
+        </tr>
+      </thead>
+      <tbody id="specBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+// Exact verbatim procedural geometry from software/world/src/sprites.ts & config.ts
+const CELL = 17
+const TEAMS = [
+  { name: 'Blue', hue: 214, css: '#3482e6' },
+  { name: 'Red', hue: 4, css: '#e0483e' },
+  { name: 'Gold', hue: 42, css: '#d99e1a' },
+  { name: 'Purple', hue: 278, css: '#9c52e0' },
+  { name: 'Teal', hue: 174, css: '#1da69a' },
+  { name: 'Orange', hue: 22, css: '#e8702a' }
+]
+const T = {
+  TOWN_CENTER: 4, HOUSE: 5, FARM: 6, OLIVE: 7, PINE: 8, STONE: 9, GOLD: 10,
+  LUMBER_CAMP: 11, GATE: 12, WALL: 13, BARRACKS: 14, TOWER: 15,
+  SETTLEMENT: 16, RELIC: 17, TEMPLE: 18
+}
+
+let state = { hue: 214, dir: 0, grid: true, weapons: true, refVil: true, fuelHalf: false }
+
+function measureVerticalBounds(mask, pxW, pxH, scale) {
+  let minRow = pxH, maxRow = 0
+  for (let r = 0; r < pxH; r++) {
+    const off = r * pxW * 4
+    for (let c = 0; c < pxW; c++) {
+      if (mask[off + c * 4 + 3] > 24) {
+        if (r < minRow) minRow = r
+        if (r > maxRow) maxRow = r
+        break
+      }
+    }
+  }
+  if (minRow > maxRow) return [0, pxH / scale]
+  return [minRow / scale, (maxRow + 1) / scale]
+}
+
+function makeSprite(w, h, ox, oy, draw) {
+  const scale = 2
+  const renderPass = ghost => {
+    const cvs = document.createElement('canvas')
+    cvs.width = Math.ceil(w * scale)
+    cvs.height = Math.ceil(h * scale)
+    const c = cvs.getContext('2d')
+    c.scale(scale, scale)
+    c.translate(ox, oy)
+    c.lineJoin = 'round'
+    c.lineCap = 'round'
+    draw(c, ghost)
+    return { cvs, c }
+  }
+  const solid = renderPass(false)
+  const ghost = renderPass(true)
+  const mask = solid.c.getImageData(0, 0, solid.cvs.width, solid.cvs.height).data
+  const [topY, botY] = measureVerticalBounds(mask, solid.cvs.width, solid.cvs.height, scale)
+  return { image: solid.cvs, shell: ghost.cvs, w, h, ox, oy, topY, botY }
+}
+
+function isoHelpers(c, hue, ghost, swap = false) {
+  const paint = l => ghost ? `hsla(${hue} 70% ${Math.min(82, l + 12)}% / 0.16)` : `hsl(${hue} 76% ${l}%)`
+  const stroke = ghost ? `hsla(${hue} 76% 78% / 0.56)` : `hsl(${hue} 76% 24%)`
+  const proj = (x, y, z) => {
+    const ax = swap ? y : x, ay = swap ? x : y
+    return [ax - ay, (ax + ay) / 2 - z]
+  }
+  function face(light, ...pts) {
+    c.beginPath()
+    for (let i = 0; i < pts.length; i++) {
+      const [sx, sy] = proj(pts[i][0], pts[i][1], pts[i][2])
+      if (i === 0) c.moveTo(sx, sy); else c.lineTo(sx, sy)
+    }
+    c.closePath()
+    c.fillStyle = paint(light); c.fill()
+    c.lineWidth = ghost ? 1.0 : 1.15; c.strokeStyle = stroke; c.stroke()
+  }
+  function box(x, y, z, a, b, h) {
+    const X = x + a, Y = y + b, Z = z + h
+    if (!swap) {
+      face(41, [x, Y, z], [X, Y, z], [X, Y, Z], [x, Y, Z])
+      face(53, [X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z])
+      face(69, [x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z])
+    } else {
+      face(53, [x, Y, z], [X, Y, z], [X, Y, Z], [x, Y, Z])
+      face(41, [X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z])
+      face(69, [x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z])
+    }
+  }
+  function slab(size, z, h) { box(-size / 2, -size / 2, z, size, size, h) }
+  return { face, box, slab }
+}
+
+function drawCylinder(c, hue, ghost, baseY, r, h) {
+  const ry = r * 0.5
+  const stroke = ghost ? `hsla(${hue} 76% 78% / 0.65)` : `hsl(${hue} 76% 24%)`
+  c.beginPath()
+  c.moveTo(-r, baseY - h); c.lineTo(-r, baseY)
+  c.ellipse(0, baseY, r, ry, 0, Math.PI, 0, true)
+  c.lineTo(r, baseY - h); c.closePath()
+  if (ghost) {
+    c.fillStyle = `hsla(${hue} 70% 62% / 0.14)`
+  } else {
+    const grad = c.createLinearGradient(-r, 0, r, 0)
+    grad.addColorStop(0, `hsl(${hue} 76% 36%)`)
+    grad.addColorStop(0.58, `hsl(${hue} 76% 56%)`)
+    grad.addColorStop(1, `hsl(${hue} 76% 45%)`)
+    c.fillStyle = grad
+  }
+  c.fill()
+  c.lineWidth = ghost ? 1.0 : 1.15; c.strokeStyle = stroke; c.stroke()
+  c.beginPath(); c.ellipse(0, baseY - h, r, ry, 0, 0, Math.PI * 2)
+  c.fillStyle = ghost ? `hsla(${hue} 70% 74% / 0.16)` : `hsl(${hue} 76% 70%)`
+  c.fill(); c.strokeStyle = stroke; c.stroke()
+  if (!ghost) {
+    c.beginPath(); c.ellipse(0, baseY - h, r - 0.8, ry - 0.4, 0, 0.15 * Math.PI, 0.85 * Math.PI)
+    c.strokeStyle = '#ffffff55'; c.lineWidth = 0.9; c.stroke()
+  }
+}
+
+function rotIso(f, r, z, dir) {
+  if (dir === 0) return [f, r, z]
+  if (dir === 1) return [-r, f, z]
+  if (dir === 2) return [-f, -r, z]
+  return [r, -f, z]
+}
+function projLocal(f, r, z, dir) {
+  const [wx, wy, wz] = rotIso(f, r, z, dir)
+  return [wx - wy, (wx + wy) / 2 - wz]
+}
+function depthLocal(f, r, dir) {
+  const [wx, wy] = rotIso(f, r, 0, dir)
+  return wx + wy
+}
+function rotBox(helpers, f0, r0, z0, df, dr, dz, dir) {
+  const [x0, y0] = rotIso(f0, r0, z0, dir)
+  const [x1, y1] = rotIso(f0 + df, r0 + dr, z0, dir)
+  helpers.box(Math.min(x0, x1), Math.min(y0, y1), z0, Math.abs(x1 - x0), Math.abs(y1 - y0), dz)
+}
+
+function drawUnitWeapon(c, kind, hue, ghost, dir) {
+  if (!state.weapons || kind === 'villager') return
+  const monoDark = ghost ? `hsla(${hue} 76% 78% / 0.6)` : `hsl(${hue} 76% 24%)`
+  const monoMid = ghost ? `hsla(${hue} 70% 62% / 0.14)` : `hsl(${hue} 74% 56%)`
+  const monoHi = ghost ? `hsla(${hue} 70% 74% / 0.16)` : `hsl(${hue} 78% 76%)`
+  const outline = ghost ? monoDark : '#231c15'
+  const wood = ghost ? monoMid : '#8b5a2b'
+  const metal = ghost ? monoHi : '#d5dde8'
+  const pt = (f, r, z) => projLocal(f, r, z, dir)
+
+  c.save()
+  c.lineJoin = 'round'; c.lineCap = 'round'
+  if (kind === 'infantry') {
+    const [x0, y0] = pt(-4.0, 7.5, 4)
+    const [x1, y1] = pt(11.5, 7.5, 22.0)
+    const [tipX, tipY] = pt(16.8, 7.5, 26.8)
+    const [lX, lY] = pt(10.8, 6.0, 22.6)
+    const [rX, rY] = pt(12.2, 9.0, 21.2)
+    c.strokeStyle = outline; c.lineWidth = ghost ? 1.1 : 2.8
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke()
+    if (!ghost) {
+      c.strokeStyle = wood; c.lineWidth = 1.6
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke()
+    }
+    c.fillStyle = metal; c.strokeStyle = outline; c.lineWidth = 0.9
+    c.beginPath(); c.moveTo(tipX, tipY); c.lineTo(lX, lY); c.lineTo(x1, y1); c.lineTo(rX, rY); c.closePath()
+    c.fill(); c.stroke()
+  } else if (kind === 'ranged') {
+    const [topX, topY] = pt(5.5, 1.8, 20.5)
+    const [midX, midY] = pt(11.2, 1.8, 12.8)
+    const [botX, botY] = pt(5.5, 1.8, 5.0)
+    const [strX, strY] = pt(5.5, 1.8, 12.8)
+    const [arr0X, arr0Y] = pt(4.8, 1.8, 12.8)
+    const [arr1X, arr1Y] = pt(16.0, 1.8, 12.8)
+    c.strokeStyle = ghost ? monoDark : '#f4ecd8'; c.lineWidth = 0.9
+    c.beginPath(); c.moveTo(topX, topY); c.lineTo(strX, strY); c.lineTo(botX, botY); c.stroke()
+    c.strokeStyle = outline; c.lineWidth = ghost ? 1.2 : 3.0
+    c.beginPath(); c.moveTo(topX, topY); c.quadraticCurveTo(midX, midY, botX, botY); c.stroke()
+    if (!ghost) {
+      c.strokeStyle = wood; c.lineWidth = 1.75
+      c.beginPath(); c.moveTo(topX, topY); c.quadraticCurveTo(midX, midY, botX, botY); c.stroke()
+    }
+    c.strokeStyle = outline; c.lineWidth = ghost ? 1.0 : 1.5
+    c.beginPath(); c.moveTo(arr0X, arr0Y); c.lineTo(arr1X, arr1Y); c.stroke()
+  } else if (kind === 'cavalry') {
+    const [x0, y0] = pt(-5.5, 5.4, 12)
+    const [x1, y1] = pt(17.5, 4.6, 18.8)
+    const [tipX, tipY] = pt(23.5, 4.4, 20.8)
+    const [lX, lY] = pt(16.8, 3.0, 19.6)
+    const [rX, rY] = pt(17.8, 6.0, 17.6)
+    c.strokeStyle = outline; c.lineWidth = ghost ? 1.1 : 3.0
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke()
+    if (!ghost) {
+      c.strokeStyle = wood; c.lineWidth = 1.7
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke()
+    }
+    c.fillStyle = metal; c.strokeStyle = outline; c.lineWidth = 0.9
+    c.beginPath(); c.moveTo(tipX, tipY); c.lineTo(lX, lY); c.lineTo(rX, rY); c.closePath()
+    c.fill(); c.stroke()
+  } else if (kind === 'hero') {
+    const [pomX, pomY] = pt(1.5, 7.8, 8.5)
+    const [grdX, grdY] = pt(4.8, 7.8, 12.8)
+    const [glX, glY] = pt(3.0, 5.8, 14.3)
+    const [grX, grY] = pt(6.6, 9.8, 11.3)
+    const [tipX, tipY] = pt(17.2, 7.8, 27.5)
+    const [blX, blY] = pt(13.5, 6.4, 24.6)
+    const [brX, brY] = pt(14.8, 9.2, 23.0)
+    c.strokeStyle = outline; c.lineWidth = ghost ? 1.1 : 2.8
+    c.beginPath(); c.moveTo(pomX, pomY); c.lineTo(grdX, grdY); c.stroke()
+    c.beginPath(); c.moveTo(glX, glY); c.lineTo(grX, grY); c.stroke()
+    if (!ghost) {
+      c.strokeStyle = '#d4a017'; c.lineWidth = 1.6
+      c.beginPath(); c.moveTo(glX, glY); c.lineTo(grX, grY); c.stroke()
+    }
+    c.fillStyle = ghost ? `hsla(45 85% 75% / 0.18)` : '#ffea7a'
+    c.strokeStyle = outline; c.lineWidth = 1.05
+    c.beginPath()
+    c.moveTo(grdX, grdY); c.lineTo(blX, blY); c.lineTo(tipX, tipY); c.lineTo(brX, brY)
+    c.closePath()
+    c.fill(); c.stroke()
+  } else if (kind === 'myth') {
+    const [h0X, h0Y] = pt(-2.5, 11.8, 4)
+    const [h1X, h1Y] = pt(2.2, 12.2, 32)
+    c.strokeStyle = outline; c.lineWidth = ghost ? 1.2 : 3.8
+    c.beginPath(); c.moveTo(h0X, h0Y); c.lineTo(h1X, h1Y); c.stroke()
+    if (!ghost) {
+      c.strokeStyle = '#7a4b21'; c.lineWidth = 2.2
+      c.beginPath(); c.moveTo(h0X, h0Y); c.lineTo(h1X, h1Y); c.stroke()
+    }
+    const gold = isoHelpers(c, 44, ghost)
+    rotBox(gold, -3.2, 8.8, 29.6, 12.2, 6.8, 7.6, dir)
+    if (dir === 0 || dir === 1) {
+      const pts = [
+        pt(9.0, 8.8, 29.6), pt(9.0, 15.6, 29.6), pt(9.0, 15.6, 37.2), pt(9.0, 8.8, 37.2)
+      ]
+      c.beginPath()
+      c.moveTo(pts[0][0], pts[0][1])
+      for (let i = 1; i < 4; i++) c.lineTo(pts[i][0], pts[i][1])
+      c.closePath()
+      c.fillStyle = ghost ? 'hsla(45 70% 82% / 0.18)' : (dir === 0 ? '#e6dec8' : '#cfc5ab')
+      c.fill()
+      c.lineWidth = ghost ? 1.0 : 1.15
+      c.strokeStyle = ghost ? 'hsla(45 76% 78% / 0.56)' : 'hsl(44 76% 24%)'
+      c.stroke()
+    }
+  }
+  c.restore()
+}
+
+function unitSprite(kind, hue, dir = 0) {
+  const d = kind === 'villager' ? 0 : (dir & 3)
+  if (kind === 'villager') {
+    const r = 5.4, h = 18, ry = r * 0.5, pad = 4
+    return makeSprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
+      drawCylinder(c, hue, ghost, 0, r, h)
+    })
+  } else if (kind === 'infantry') {
+    return makeSprite(52, 54, 26, 42, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const weaponInFront = depthLocal(5, 5.5, d) >= 0
+      if (!weaponInFront) drawUnitWeapon(c, 'infantry', hue, ghost, d)
+      team.box(-5.4, -5.4, 0, 10.8, 10.8, 19)
+      team.box(-3.6, -3.6, 19, 7.2, 7.2, 3.4)
+      if (weaponInFront) drawUnitWeapon(c, 'infantry', hue, ghost, d)
+    })
+  } else if (kind === 'ranged') {
+    return makeSprite(48, 46, 24, 34, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const wood = isoHelpers(c, 28, ghost)
+      const bowInFront = depthLocal(7, 1.5, d) >= 0
+      const quiverInFront = depthLocal(-4.5, 0, d) >= 0
+      if (!bowInFront) drawUnitWeapon(c, 'ranged', hue, ghost, d)
+      if (!quiverInFront) rotBox(wood, -6.2, -2.1, 6, 3.0, 4.2, 12.5, d)
+      const b = 5.6, t = 1.6, h = 23
+      team.face(41, [-b, b, 0], [b, b, 0], [t, t, h], [-t, t, h])
+      team.face(53, [b, -b, 0], [b, b, 0], [t, t, h], [t, -t, h])
+      team.face(69, [-t, -t, h], [t, -t, h], [t, t, h], [-t, t, h])
+      if (quiverInFront) rotBox(wood, -6.2, -2.1, 6, 3.0, 4.2, 12.5, d)
+      if (bowInFront) drawUnitWeapon(c, 'ranged', hue, ghost, d)
+    })
+  } else if (kind === 'cavalry') {
+    return makeSprite(58, 48, 29, 34, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const weaponInFront = depthLocal(6, 5, d) >= 0
+      const headInFront = depthLocal(7, 0, d) >= 0
+      if (!weaponInFront) drawUnitWeapon(c, 'cavalry', hue, ghost, d)
+      if (!headInFront) rotBox(team, 5.2, -2.3, 11, 4.6, 4.6, 7.5, d)
+      rotBox(team, -8.4, -4.2, 0, 16.2, 8.4, 12.2, d)
+      rotBox(team, -4.2, -3.5, 12.2, 7.6, 7.0, 7.8, d)
+      if (headInFront) rotBox(team, 5.2, -2.3, 11, 4.6, 4.6, 7.5, d)
+      if (weaponInFront) drawUnitWeapon(c, 'cavalry', hue, ghost, d)
+    })
+  } else if (kind === 'hero') {
+    return makeSprite(54, 58, 27, 45, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const gold = isoHelpers(c, 45, ghost)
+      const weaponInFront = depthLocal(6, 6.2, d) >= 0
+      const capeInFront = depthLocal(-6, 0, d) >= 0
+      if (!weaponInFront) drawUnitWeapon(c, 'hero', hue, ghost, d)
+      if (!capeInFront) rotBox(gold, -7.2, -4.2, 3, 2.2, 8.4, 17, d)
+      team.box(-5.6, -5.6, 0, 11.2, 11.2, 22)
+      gold.box(-4.2, -4.2, 22, 8.4, 8.4, 5.2)
+      if (capeInFront) rotBox(gold, -7.2, -4.2, 3, 2.2, 8.4, 17, d)
+      if (weaponInFront) drawUnitWeapon(c, 'hero', hue, ghost, d)
+    })
+  } else {
+    return makeSprite(68, 70, 34, 55, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const gold = isoHelpers(c, 44, ghost)
+      const weaponInFront = depthLocal(5, 10.5, d) >= 0
+      const browInFront = depthLocal(8.5, 0, d) >= 0
+      if (!weaponInFront) drawUnitWeapon(c, 'myth', hue, ghost, d)
+      team.box(-8.5, -8.5, 0, 17, 17, 27)
+      if (browInFront) rotBox(gold, 6.5, -5.4, 20.5, 3.0, 10.8, 4.5, d)
+      gold.box(-6.2, -6.2, 27, 12.4, 12.4, 6.5)
+      if (weaponInFront) drawUnitWeapon(c, 'myth', hue, ghost, d)
+    })
+  }
+}
+
+function structureSprite(t, hue, variant = 0) {
+  if (t === T.TOWN_CENTER) {
+    const ageTier = Math.max(0, Math.min(2, variant))
+    const lift = ageTier * 15
+    return makeSprite(190, 206, 95, 154, (c, ghost) => {
+      const { face, box, slab } = isoHelpers(c, hue, ghost)
+      slab(78, 0, 7)
+      slab(50, 7, 8)
+      for (let j = 0; j < 3; j++) {
+        box(-13, 25 + j * 4, 7, 26, 4, 6.5 - j * 2.1)
+        box(25 + j * 4, -13, 7, 4, 26, 6.5 - j * 2.1)
+      }
+      if (ageTier >= 1) {
+        const colH = ageTier >= 2 ? 22 : 14
+        for (const [px, py] of [[-33, -33], [25, -33], [-33, 25], [25, 25]]) {
+          box(px, py, 7, 8, 8, colH)
+          box(px - 1, py - 1, 7 + colH, 10, 10, 2.5)
+        }
+      }
+      slab(32, 15, 8)
+      if (ageTier >= 1) slab(26, 23, 10)
+      if (ageTier >= 2) slab(22, 33, 10)
+      const baseZ = 23 + (ageTier >= 1 ? 10 : 0) + (ageTier >= 2 ? 10 : 0)
+      const spireTop = baseZ + 45 + (ageTier >= 2 ? 6 : 0)
+      face(42, [-11, 11, baseZ], [11, 11, baseZ], [6.5, 6.5, spireTop], [-6.5, 6.5, spireTop])
+      face(55, [11, 11, baseZ], [11, -11, baseZ], [6.5, -6.5, spireTop], [6.5, 6.5, spireTop])
+      slab(13, spireTop, 1.5)
+      if (ageTier >= 2 && !ghost) {
+        const gold = isoHelpers(c, 45, false)
+        gold.slab(11, spireTop + 1.5, 4)
+      }
+      const poleZ = spireTop + (ageTier >= 2 ? 5.5 : 1.5)
+      box(-1, -1, poleZ, 2, 2, 28 + lift * 0.15)
+      const fTop = poleZ + 27.5 + lift * 0.15
+      face(66, [1, 0, fTop], [13, 0, fTop + 4], [27, 0, fTop + 5], [27, 0, fTop - 8], [13, 0, fTop - 9], [1, 0, fTop - 13])
+    })
+  } else if (t === T.TOWER) {
+    return makeSprite(86, 110, 43, 82, (c, ghost) => {
+      const { box, slab } = isoHelpers(c, hue, ghost)
+      slab(28, 0, 6); slab(19, 6, 30); slab(23, 36, 5)
+      for (const [mx, my] of [[-11.5, -11.5], [6.5, -11.5], [-11.5, 6.5], [6.5, 6.5]]) {
+        box(mx, my, 41, 5, 5, 4.5)
+      }
+    })
+  } else if (t === T.HOUSE) {
+    return makeSprite(84, 72, 42, 46, (c, ghost) => {
+      const { face } = isoHelpers(c, hue, ghost)
+      const sx = 11, sy = 12, eave = 12, ridge = 19
+      face(59, [-sx, -sy, eave], [0, -sy, ridge], [0, sy, ridge], [-sx, sy, eave])
+      face(41, [-sx, sy, 0], [sx, sy, 0], [sx, sy, eave], [0, sy, ridge], [-sx, sy, eave])
+      face(53, [sx, -sy, 0], [sx, sy, 0], [sx, sy, eave], [sx, -sy, eave])
+      face(69, [0, -sy, ridge], [0, sy, ridge], [sx, sy, eave], [sx, -sy, eave])
+    })
+  } else if (t === T.FARM) {
+    return makeSprite(118, 86, 59, 52, (c, ghost) => {
+      const { box, slab } = isoHelpers(c, hue, ghost)
+      slab(46, 0, 4)
+      for (let j = 0; j < 5; j++) box(-19, -19 + j * 8, 4, 38, 3.6, 1.8)
+      box(-19, -19, 5.8, 16, 16, 15)
+    })
+  } else if (t === T.LUMBER_CAMP) {
+    return makeSprite(86, 74, 43, 47, (c, ghost) => {
+      const { box } = isoHelpers(c, hue, ghost)
+      box(-15, -12, 0, 22, 24, 19)
+      box(7, -4, 0, 9, 13, 9)
+    })
+  } else if (t === T.BARRACKS) {
+    return makeSprite(156, 124, 78, 82, (c, ghost) => {
+      const { face, box, slab } = isoHelpers(c, hue, ghost)
+      slab(62, 0, 5)
+      box(-28, -28, 5, 56, 16, 20)
+      box(-28, -12, 5, 16, 40, 20)
+      box(-29, -29, 25, 58, 18, 3.5)
+      box(-29, -12, 25, 18, 41, 3.5)
+      box(-29, -29, 28.5, 19, 19, 11)
+      box(-20.5, -20.5, 39.5, 2, 2, 20)
+      face(66, [-18.5, -19.5, 59], [-4, -19.5, 56], [-4, -19.5, 47], [-18.5, -19.5, 50])
+      box(6, 6, 5, 14, 14, 7)
+    })
+  } else if (t === T.TEMPLE) {
+    return makeSprite(116, 112, 58, 80, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const gold = isoHelpers(c, 45, ghost)
+      team.slab(46, 0, 4.5)
+      team.box(-11, -11, 4.5, 22, 22, 22)
+      for (const [x, y] of [[-18, -18], [13, -18], [-18, 13], [13, 13]]) {
+        team.box(x, y, 4.5, 5, 5, 22)
+      }
+      team.slab(42, 26.5, 4)
+      gold.slab(26, 30.5, 3.5)
+    })
+  } else if (t === T.GATE) {
+    const swap = variant === 1
+    return makeSprite(124, 108, 62, 68, (c, ghost) => {
+      const { face, box } = isoHelpers(c, hue, ghost, swap)
+      const hSpan = 42.5, tw = 15, td = 12, th = 31
+      box(-hSpan, -td / 2, 0, tw, td, th)
+      box(-hSpan - 1, -td / 2 - 1, th, tw + 2, td + 2, 3.5)
+      box(-hSpan + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
+      box(-27.5, -4.2, 16, 55, 8.4, 8)
+      box(-27.5, -5.2, 24, 55, 10.4, 3)
+      face(24, [-26, 4.2, 16], [26, 4.2, 16], [26, 4.2, 18.5], [-26, 4.2, 18.5])
+      box(hSpan - tw, -td / 2, 0, tw, td, th)
+      box(hSpan - tw - 1, -td / 2 - 1, th, tw + 2, td + 2, 3.5)
+      box(hSpan - tw + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
+    })
+  } else if (t === T.SETTLEMENT) {
+    const half = 5 * CELL / 2
+    return makeSprite(184, 98, 92, 49, (c, ghost) => {
+      const rx = half * 2, ry = half
+      const diamond = s => {
+        c.beginPath()
+        c.moveTo(0, -ry * s); c.lineTo(rx * s, 0); c.lineTo(0, ry * s); c.lineTo(-rx * s, 0)
+        c.closePath()
+      }
+      diamond(0.96)
+      c.fillStyle = 'rgba(245, 232, 188, 0.16)'; c.fill()
+      c.lineWidth = 3.2; c.strokeStyle = 'rgba(35, 30, 20, 0.55)'; c.stroke()
+      c.lineWidth = 1.8; c.strokeStyle = '#f5e4b3'; c.stroke()
+      diamond(0.76)
+      c.setLineDash([5, 4]); c.lineWidth = 1.2; c.strokeStyle = 'rgba(245, 228, 179, 0.8)'; c.stroke()
+      c.setLineDash([])
+    })
+  } else {
+    const m = variant & 15
+    const nx = (m & 1) !== 0, px = (m & 2) !== 0, ny = (m & 4) !== 0, py = (m & 8) !== 0
+    return makeSprite(50, 56, 25, 38, (c, ghost) => {
+      const { box } = isoHelpers(c, hue, ghost)
+      const half = CELL / 2, wt = 6.2, wh = 18, capH = 2.6
+      const straightX = nx && px && !ny && !py
+      const straightY = ny && py && !nx && !px
+      if (straightX) {
+        box(-half, -wt / 2, 0, CELL, wt, wh)
+        box(-half, -wt / 2 - 0.9, wh, CELL, wt + 1.8, capH)
+      } else if (straightY) {
+        box(-wt / 2, -half, 0, wt, CELL, wh)
+        box(-wt / 2 - 0.9, -half, wh, wt + 1.8, CELL, capH)
+      } else {
+        if (nx) { box(-half, -wt / 2, 0, half, wt, wh); box(-half, -wt / 2 - 0.9, wh, half, wt + 1.8, capH) }
+        if (ny) { box(-wt / 2, -half, 0, wt, half, wh); box(-wt / 2 - 0.9, -half, wh, wt + 1.8, half, capH) }
+        const ps = 8.4, ph = 21.5
+        box(-ps / 2, -ps / 2, 0, ps, ps, ph)
+        box(-ps / 2 - 1, -ps / 2 - 1, ph, ps + 2, ps + 2, 2.8)
+        if (px) { box(0, -wt / 2, 0, half, wt, wh); box(0, -wt / 2 - 0.9, wh, half, wt + 1.8, capH) }
+        if (py) { box(-wt / 2, 0, 0, wt, half, wh); box(-wt / 2 - 0.9, 0, wh, wt + 1.8, half, capH) }
+      }
+    })
+  }
+}
+
+function resourcePrism(a, b, h, color) {
+  const rq = Math.max(2, Math.round(h)), pad = 8
+  const halfW = (a + b) / 2, halfD = (a + b) / 4
+  const w = Math.ceil(halfW * 2 + pad * 2), ch = Math.ceil(halfD * 2 + rq + pad * 2)
+  return makeSprite(w, ch, halfW + pad, halfD + rq + pad, (c, ghost) => {
+    if (ghost) return
+    const ha = a / 2, hb = b / 2
+    const proj = (x, y, z) => [x - y, (x + y) / 2 - z]
+    function face(pts, shade) {
+      c.beginPath()
+      for (let i = 0; i < pts.length; i++) {
+        const [sx, sy] = proj(pts[i][0], pts[i][1], pts[i][2])
+        if (i === 0) c.moveTo(sx, sy); else c.lineTo(sx, sy)
+      }
+      c.closePath()
+      c.fillStyle = color; c.fill()
+      c.fillStyle = shade; c.fill()
+      c.strokeStyle = '#17261452'; c.lineWidth = 1.15; c.stroke()
+    }
+    face([[-ha, hb, 0], [ha, hb, 0], [ha, hb, rq], [-ha, hb, rq]], '#00000036')
+    face([[ha, -hb, 0], [ha, hb, 0], [ha, hb, rq], [ha, -hb, rq]], '#ffffff08')
+    face([[-ha, -hb, rq], [ha, -hb, rq], [ha, hb, rq], [-ha, hb, rq]], '#ffffff3a')
+    const [x0, y0] = proj(-ha, hb, rq), [x1, y1] = proj(ha, hb, rq), [x2, y2] = proj(ha, -hb, rq)
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.lineTo(x2, y2)
+    c.strokeStyle = '#ffffff58'; c.lineWidth = 1.1; c.stroke()
+  })
+}
+
+function relicSprite() {
+  const r = 6.2, h = 15, ry = r * 0.5, pad = 4
+  return makeSprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
+    drawCylinder(c, 45, ghost, 0, r, h)
+  })
+}
+
+function drawFuelSprite(ctx, sp, x, y, frac, scale = 1) {
+  const dx = x - sp.ox * scale, dy = y - sp.oy * scale
+  const sw = sp.w * scale, sh = sp.h * scale
+  if (frac >= 0.995) {
+    ctx.drawImage(sp.image, dx, dy, sw, sh)
+    return
+  }
+  ctx.drawImage(sp.shell, dx, dy, sw, sh)
+  const cutY = (sp.botY - (sp.botY - sp.topY) * frac) * scale
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(dx, dy + cutY, sw, sh - cutY)
+  ctx.clip()
+  ctx.drawImage(sp.image, dx, dy, sw, sh)
+  ctx.restore()
+}
+
+function setupCanvas(id, cssW, cssH) {
+  const cv = document.getElementById(id)
+  const dpr = 2
+  cv.width = cssW * dpr
+  cv.height = cssH * dpr
+  const ctx = cv.getContext('2d')
+  ctx.scale(dpr, dpr)
+  return { ctx, w: cssW, h: cssH }
+}
+
+function drawGrassMat(ctx, w, h, showGrid = true) {
+  const grad = ctx.createLinearGradient(0, 0, 0, h)
+  grad.addColorStop(0, '#6a9644')
+  grad.addColorStop(1, '#588236')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, w, h)
+  if (showGrid) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)'
+    ctx.lineWidth = 0.8
+    const step = 34
+    ctx.beginPath()
+    for (let x = -h * 2; x < w + h * 2; x += step) {
+      ctx.moveTo(x, 0); ctx.lineTo(x + h * 2, h)
+      ctx.moveTo(x, h); ctx.lineTo(x + h * 2, 0)
+    }
+    ctx.stroke()
+  }
+}
+
+function drawFootprint(ctx, cx, cy, cellsX, cellsY, scale = 1) {
+  const a = cellsX * CELL * scale / 2, b = cellsY * CELL * scale / 2
+  const p = (x, y) => [cx + (x - y), cy + (x + y) / 2]
+  const pts = [p(-a, -b), p(a, -b), p(a, b), p(-a, b)]
+  ctx.save()
+  ctx.beginPath()
+  ctx.moveTo(pts[0][0], pts[0][1])
+  for (let i = 1; i < 4; i++) ctx.lineTo(pts[i][0], pts[i][1])
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.52)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawLabel(ctx, x, y, title, sub) {
+  ctx.save()
+  ctx.textAlign = 'center'
+  ctx.font = '700 11px system-ui, -apple-system, sans-serif'
+  ctx.fillStyle = 'rgba(15,23,12,0.55)'
+  ctx.fillText(title, x, y + 1)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillText(title, x, y)
+  if (sub) {
+    ctx.font = '600 9.5px ui-monospace, monospace'
+    ctx.fillStyle = 'rgba(240,250,235,0.88)'
+    ctx.fillText(sub, x, y + 12)
+  }
+  ctx.restore()
+}
+
+function drawShadow(ctx, x, y, rx, ry) {
+  ctx.save()
+  ctx.beginPath()
+  ctx.ellipse(x, y + 1, rx, ry, 0, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(18,30,12,0.28)'
+  ctx.fill()
+  ctx.restore()
+}
+
+function renderUnits() {
+  const { ctx, w, h } = setupCanvas('cvUnits', 696, 206)
+  drawGrassMat(ctx, w, h, state.grid)
+  const frac = state.fuelHalf ? 0.5 : 1.0
+  const sc = 2.2
+  const baseY = 152
+  const units = [
+    { kind: 'villager', name: 'Villager', sub: 'Z:18 · Cyl', x: 56 },
+    { kind: 'infantry', name: 'Hoplite', sub: 'Z:22 · Pillar', x: 146 },
+    { kind: 'ranged', name: 'Toxotes', sub: 'Z:23 · Obelisk', x: 238 },
+    { kind: 'cavalry', name: 'Hippeus', sub: 'Z:20 · Mount', x: 334 },
+    { kind: 'hero', name: 'Hero', sub: 'Z:27 · Gold Cap', x: 432 },
+    { kind: 'myth', name: 'Colossus', sub: 'Z:34 · Monolith', x: 538 }
+  ]
+  for (const u of units) {
+    if (state.grid) drawFootprint(ctx, u.x, baseY, 0.8, 0.8, sc)
+    drawShadow(ctx, u.x, baseY, u.kind === 'myth' ? 18 : u.kind === 'cavalry' ? 16 : 12, u.kind === 'myth' ? 9 : 6)
+    const sp = unitSprite(u.kind, state.hue, state.dir)
+    drawFuelSprite(ctx, sp, u.x, baseY, frac, sc)
+    drawLabel(ctx, u.x, baseY + 28, u.name, u.sub)
+  }
+
+  // Divider + Relic & Cargo Cubes on right
+  ctx.save()
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'
+  ctx.setLineDash([4, 4])
+  ctx.beginPath(); ctx.moveTo(604, 16); ctx.lineTo(604, h - 16); ctx.stroke()
+  ctx.restore()
+
+  const rel = relicSprite()
+  drawShadow(ctx, 650, 74, 13, 6.5)
+  drawFuelSprite(ctx, rel, 650, 74, 1, 2.0)
+  drawLabel(ctx, 650, 95, 'Relic', 'Gold Cyl')
+
+  const cargos = [
+    { name: 'Food', col: '#e65c4f', x: 626, y: 146 },
+    { name: 'Wood', col: '#8b5a2b', x: 644, y: 146 },
+    { name: 'Stone', col: '#8996ac', x: 662, y: 146 },
+    { name: 'Gold', col: '#ffcb06', x: 680, y: 146 }
+  ]
+  for (const cg of cargos) {
+    const cube = resourcePrism(7, 7, 7, cg.col)
+    drawFuelSprite(ctx, cube, cg.x, cg.y, 1, 1.35)
+  }
+  drawLabel(ctx, 652, 178, 'Cargo Cubes', 'F · W · S · G')
+}
+
+function renderDirections() {
+  const { ctx, w, h } = setupCanvas('cvDirs', 696, 328)
+  drawGrassMat(ctx, w, h, state.grid)
+  const frac = state.fuelHalf ? 0.5 : 1.0
+  const sc = 1.55
+  const cols = [
+    { kind: 'infantry', name: 'Hoplite', x: 112 },
+    { kind: 'ranged', name: 'Toxotes', x: 232 },
+    { kind: 'cavalry', name: 'Hippeus', x: 356 },
+    { kind: 'hero', name: 'Hero', x: 482 },
+    { kind: 'myth', name: 'Colossus', x: 612 }
+  ]
+  const dirs = [
+    { d: 0, label: 'SE ↘', y: 92 },
+    { d: 1, label: 'SW ↙', y: 164 },
+    { d: 2, label: 'NW ↖', y: 236 },
+    { d: 3, label: 'NE ↗', y: 308 }
+  ]
+  ctx.save()
+  ctx.font = '700 10.5px system-ui, -apple-system, sans-serif'
+  ctx.fillStyle = '#ffffff'
+  ctx.textAlign = 'center'
+  for (const col of cols) ctx.fillText(col.name, col.x, 16)
+  ctx.textAlign = 'left'
+  ctx.font = '700 10.5px ui-monospace, monospace'
+  ctx.fillStyle = 'rgba(245,255,240,0.92)'
+  for (const row of dirs) {
+    ctx.fillText(row.label, 12, row.y - 12)
+    for (const col of cols) {
+      drawShadow(ctx, col.x, row.y, col.kind === 'myth' ? 12 : 9, col.kind === 'myth' ? 6 : 4.5)
+      const sp = unitSprite(col.kind, state.hue, row.d)
+      drawFuelSprite(ctx, sp, col.x, row.y, frac, sc)
+    }
+  }
+  ctx.restore()
+}
+
+function renderBuildings() {
+  const { ctx, w, h } = setupCanvas('cvBldgs', 696, 344)
+  drawGrassMat(ctx, w, h, state.grid)
+  const frac = state.fuelHalf ? 0.5 : 1.0
+  const vil = unitSprite('villager', state.hue)
+
+  // Row 1: Civic & Economy
+  const row1Y = 110
+  const row1 = [
+    { t: T.HOUSE, name: 'House', sub: '2×2 · Z:19', fp: [2, 2], x: 66 },
+    { t: T.LUMBER_CAMP, name: 'Resource Depot', sub: '2×2 · Z:19', fp: [2, 2], x: 164 },
+    { t: T.FARM, name: 'Farm', sub: '3×3 · Z:21', fp: [3, 3], x: 282 },
+    { t: T.TEMPLE, name: 'Temple', sub: '3×3 · Z:34', fp: [3, 3], x: 414 },
+    { t: T.SETTLEMENT, name: 'Settlement (Neutral)', sub: '5×5 · TC Plot', fp: [5, 5], x: 582, noFuel: true }
+  ]
+  for (const b of row1) {
+    if (state.grid && b.t !== T.SETTLEMENT) drawFootprint(ctx, b.x, row1Y, b.fp[0], b.fp[1])
+    const sp = structureSprite(b.t, state.hue, 0)
+    drawFuelSprite(ctx, sp, b.x, row1Y, b.noFuel ? 1 : frac, 1)
+    if (state.refVil) {
+      const vx = b.x + b.fp[0] * 9 + 12, vy = row1Y + b.fp[1] * 4
+      drawShadow(ctx, vx, vy, 5.5, 2.8)
+      drawFuelSprite(ctx, vil, vx, vy, 1, 1)
+    }
+    drawLabel(ctx, b.x, row1Y + (b.t === T.SETTLEMENT ? 52 : 38), b.name, b.sub)
+  }
+
+  // Row 2: Military & Defense
+  const row2Y = 278
+  const row2 = [
+    { t: T.WALL, variant: 0, name: 'Wall Post', sub: '1×1 · Z:24', fp: [1, 1], x: 60 },
+    { t: T.WALL, variant: 3, name: 'Wall Seg', sub: '1×1 · Z:21', fp: [1, 1], x: 130 },
+    { t: T.TOWER, variant: 0, name: 'Watch Tower', sub: '2×2 · Z:46', fp: [2, 2], x: 224 },
+    { t: T.GATE, variant: 0, name: 'Gatehouse', sub: '5×1 · Z:37', fp: [5, 1], x: 382 },
+    { t: T.BARRACKS, variant: 0, name: 'Barracks', sub: '4×4 · Z:60', fp: [4, 4], x: 568 }
+  ]
+  for (const b of row2) {
+    if (state.grid) drawFootprint(ctx, b.x, row2Y, b.fp[0], b.fp[1])
+    const sp = structureSprite(b.t, state.hue, b.variant)
+    drawFuelSprite(ctx, sp, b.x, row2Y, frac, 1)
+    if (state.refVil) {
+      const vx = b.x + Math.max(16, b.fp[0] * 8) + 10, vy = row2Y + 12
+      drawShadow(ctx, vx, vy, 5.5, 2.8)
+      drawFuelSprite(ctx, vil, vx, vy, 1, 1)
+    }
+    drawLabel(ctx, b.x, row2Y + (b.t === T.BARRACKS ? 44 : 38), b.name, b.sub)
+  }
+}
+
+function renderAges() {
+  const { ctx, w, h } = setupCanvas('cvAges', 696, 236)
+  drawGrassMat(ctx, w, h, state.grid)
+  const frac = state.fuelHalf ? 0.5 : 1.0
+  const vil = unitSprite('villager', state.hue)
+  const baseY = 166
+
+  // Subtle horizontal height guide lines
+  ctx.save()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.font = '600 9px ui-monospace, monospace'
+  ctx.fillStyle = 'rgba(255,255,255,0.7)'
+  for (const z of [40, 80, 120]) {
+    const y = baseY - z
+    ctx.beginPath(); ctx.moveTo(28, y); ctx.lineTo(w - 14, y); ctx.stroke()
+    ctx.fillText(`Z:${z}`, 4, y + 3)
+  }
+  ctx.restore()
+
+  const ages = [
+    { v: 0, name: 'Age I · Archaic TC', sub: '5×5 · Peak Z:98 · Base Spire', x: 136 },
+    { v: 1, name: 'Age II · Classical TC', sub: '5×5 · Peak Z:110 · Columns + Drum', x: 356 },
+    { v: 2, name: 'Age III · Heroic TC', sub: '5×5 · Peak Z:131 · Gold Crown', x: 576 }
+  ]
+  for (const a of ages) {
+    if (state.grid) drawFootprint(ctx, a.x, baseY, 5, 5)
+    const sp = structureSprite(T.TOWN_CENTER, state.hue, a.v)
+    drawFuelSprite(ctx, sp, a.x, baseY, frac, 1)
+    if (state.refVil) {
+      const vx = a.x + 62, vy = baseY + 18
+      drawShadow(ctx, vx, vy, 5.5, 2.8)
+      drawFuelSprite(ctx, vil, vx, vy, 1, 1)
+    }
+    drawLabel(ctx, a.x, baseY + 48, a.name, a.sub)
+  }
+}
+
+function renderResources() {
+  const { ctx, w, h } = setupCanvas('cvRes', 696, 160)
+  drawGrassMat(ctx, w, h, state.grid)
+  const baseY = 114
+  const vil = unitSprite('villager', state.hue)
+
+  const items = [
+    { name: 'Shrub', sub: '1×1 · 30w', a: 15, b: 15, z: 12, col: '#329949', fp: [1, 1], x: 58 },
+    { name: 'Olive Tree', sub: '1×1 · 60w', a: 15, b: 15, z: 26, col: '#329949', fp: [1, 1], x: 134 },
+    { name: 'Tall Pine', sub: '1×1 · 90w', a: 15, b: 15, z: 42, col: '#24823b', fp: [1, 1], x: 214 },
+    { name: 'Stone (100%)', sub: '2×2 · 300s', a: 30, b: 30, z: 26, col: '#8996ac', fp: [2, 2], x: 312 },
+    { name: 'Stone (40%)', sub: '2×2 · Shrink', a: 30, b: 30, z: 11, col: '#8996ac', fp: [2, 2], x: 404 },
+    { name: 'Gold (100%)', sub: '2×3 · 450g', a: 31, b: 46, z: 28, col: '#ffcb06', fp: [2, 3], x: 516 },
+    { name: 'Gold (40%)', sub: '2×3 · Shrink', a: 31, b: 46, z: 12, col: '#ffcb06', fp: [2, 3], x: 626 }
+  ]
+  for (const it of items) {
+    if (state.grid) drawFootprint(ctx, it.x, baseY, it.fp[0], it.fp[1])
+    const sp = resourcePrism(it.a, it.b, it.z, it.col)
+    drawFuelSprite(ctx, sp, it.x, baseY, 1, 1)
+    drawLabel(ctx, it.x, baseY + 28, it.name, it.sub)
+  }
+  if (state.refVil) {
+    drawShadow(ctx, 256, baseY + 6, 5.5, 2.8)
+    drawFuelSprite(ctx, vil, 256, baseY + 6, 1, 1)
+  }
+}
+
+const UNIT_CARDS = [
+  { name: 'Villager', cost: '50f', role: 'Gather, build & pray (TC)', stats: '45 HP · 6 dmg · 68 spd' },
+  { name: 'Hoplite', cost: '60f 30g', role: '1.6× vs Cavalry (Barracks)', stats: '115 HP · 14 dmg · 64 spd' },
+  { name: 'Toxotes', cost: '45w 35g', role: '1.6× vs Infantry (Barracks)', stats: '75 HP · 11 dmg · 5.5 rng' },
+  { name: 'Hippeus', cost: '50f 60g', role: '1.6× vs Ranged (Barracks)', stats: '140 HP · 15 dmg · 98 spd' },
+  { name: 'Hero', cost: '85f 55g', role: '2.5× vs Myth · +2.5 HP/s (Age II)', stats: '165 HP · 18 dmg · 74 spd' },
+  { name: 'Colossus', cost: '140f 140g 15fv', role: '1.8× Bldgs · 1.4× Humans (Age III)', stats: '360 HP · 32 dmg · 54 spd' }
+]
+
+const SPEC_ROWS = [
+  ['Villager', 'Unit', 'eco', '~0.6×0.6', '18', '45', '50f', 'Smooth cylinder; carries resource cubes'],
+  ['Hoplite', 'Unit', 'mil', '~0.6×0.6', '22.4', '115', '60f 30g', 'Square pillar + cap + forward wood/steel spear (4-way)'],
+  ['Toxotes', 'Unit', 'mil', '~0.6×0.6', '23', '75', '45w 35g', 'Tapered obelisk + back quiver + directional bow & nocked arrow (4-way)'],
+  ['Hippeus', 'Unit', 'mil', '~1.0×0.5', '20', '140', '50f 60g', 'Directional mount + horse head + rider block + couched lance (4-way)'],
+  ['Hero', 'Unit', 'myth', '~0.7×0.7', '27.2', '165', '85f 55g', 'Tall pillar + golden cap & cape + radiant golden greatsword (4-way)'],
+  ['Colossus', 'Unit', 'myth', '~1.0×1.0', '37.2', '360', '140f 140g 15fv', 'Broad monolith + golden brow + 3D war-hammer with clean striking face (4-way)'],
+  ['Town Center', 'Building', 'eco', '5×5', '98–131', '850', '200w 100s', 'Built on Settlements; grows across Age I / II / III; fires arrows'],
+  ['House', 'Building', 'eco', '2×2', '19', '200', '40w', 'Plain gable roof (22×24×19, matching Depot main block); +5/+8/+12 pop'],
+  ['Resource Depot', 'Building', 'eco', '2×2', '19', '200', '80w', 'Main hall + side bay; drop-off for all resources (+30%/+60%)'],
+  ['Farm', 'Building', 'eco', '3×3', '20.8', '140', '60w', 'Plowed rows + corner granary; 10/14/18 Food per load'],
+  ['Temple', 'Building', 'myth', '3×3', '34', '420', '100w 40s', 'Plinth + 4 corner pillars + gold cap; Favor praying, Heroes & Colossi'],
+  ['Barracks', 'Building', 'mil', '4×4', '59.5', '450', '100w 20s', 'L-shaped garrison + turret banner + courtyard; trains human army'],
+  ['Watch Tower', 'Building', 'mil', '2×2', '45.5', '340', '40w 40s', 'Fortified turret + 4 corner merlons; 7.5–9.5 tile arrow range'],
+  ['Wall', 'Building', 'mil', '1×1', '20.6–24.3', '220', '5s', 'Auto-snapping click-drag segments with corner posts'],
+  ['Gatehouse', 'Building', 'mil', '5×1 / 1×5', '36.7', '420', '30w 15s', 'Converts 5 straight friendly wall tiles; split-depth arch'],
+  ['Settlement', 'Map', 'map', '5×5', '0', '—', 'Neutral', 'Flat isometric plot outline; required foundation for new TCs'],
+  ['Relic', 'Map', 'map', '1×1', '15', '—', 'Neutral', 'Gold cylinder carried by soldiers to TC for passive team buff']
+]
+
+function buildStaticUI() {
+  const swWrap = document.getElementById('teamSwatches')
+  for (const t of TEAMS) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'swatch' + (t.hue === state.hue ? ' active' : '')
+    b.style.background = t.css
+    b.title = t.name
+    b.onclick = () => {
+      state.hue = t.hue
+      swWrap.querySelectorAll('.swatch').forEach(el => el.classList.remove('active'))
+      b.classList.add('active')
+      renderAll()
+    }
+    swWrap.appendChild(b)
+  }
+
+  const dirWrap = document.getElementById('dirBtns')
+  for (const [d, lbl] of [[0, 'SE'], [1, 'SW'], [2, 'NW'], [3, 'NE']]) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'toggle-btn' + (d === state.dir ? ' active' : '')
+    b.style.padding = '2px 7px'
+    b.textContent = lbl
+    b.onclick = () => {
+      state.dir = d
+      dirWrap.querySelectorAll('button').forEach(el => el.classList.remove('active'))
+      b.classList.add('active')
+      renderAll()
+    }
+    dirWrap.appendChild(b)
+  }
+
+  const bindToggle = (id, key) => {
+    const el = document.getElementById(id)
+    el.onclick = () => {
+      state[key] = !state[key]
+      el.classList.toggle('active', state[key])
+      renderAll()
+    }
+  }
+  bindToggle('btnGrid', 'grid')
+  bindToggle('btnWeapons', 'weapons')
+  bindToggle('btnRef', 'refVil')
+  bindToggle('btnFuel', 'fuelHalf')
+
+  const uWrap = document.getElementById('unitCards')
+  uWrap.innerHTML = UNIT_CARDS.map(u => `
+    <div class="u-card">
+      <div class="u-top"><span class="u-name">${u.name}</span><span class="u-cost">${u.cost}</span></div>
+      <div class="u-role">${u.role}</div>
+      <div class="u-stats">${u.stats}</div>
+    </div>
+  `).join('')
+
+  const tb = document.getElementById('specBody')
+  tb.innerHTML = SPEC_ROWS.map(r => `
+    <tr>
+      <td><strong>${r[0]}</strong></td>
+      <td><span class="tag ${r[2]}">${r[1]}</span></td>
+      <td class="num">${r[3]}</td>
+      <td class="num">${r[4]}</td>
+      <td class="num">${r[5]}</td>
+      <td>${r[6]}</td>
+      <td style="white-space:normal">${r[7]}</td>
+    </tr>
+  `).join('')
+}
+
+function renderAll() {
+  renderUnits()
+  renderDirections()
+  renderBuildings()
+  renderAges()
+  renderResources()
+}
+
+buildStaticUI()
+renderAll()
+</script>
+</body>
+</html>

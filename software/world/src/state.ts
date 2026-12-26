@@ -6,7 +6,7 @@ import {
  AGE_SPEC, AI_STYLES, building, buildingLevelHpMult, buildingMaxHp, EASY_DAMAGE, footprint, housePopBonus, isTreeType, item, MAX_POP, names, resourceCapacity, T,
  TEAM_NAME, TEAMS, treeNames, UNIT_SPECS
 } from './config'
-import type { AbilityUpgrade, AiLevel, AiStyle, Axis, GodPower, NextAge, Plan, Resource, Team, UnitKind } from './config'
+import type { AbilityUpgrade, AiLevel, AiStyle, Axis, GodPower, NextAge, Plan, Resource, Team, TechId, UnitKind } from './config'
 import { emit } from './events'
 import { count, gxToPx, gyToPy, idx, px, py } from './grid'
 import type { MapLayout } from './maps'
@@ -18,8 +18,8 @@ export interface WorldObj {
  id: number; type: number; team: Team
  x: number; y: number; w: number; h: number; axis: Axis
  cx: number; cy: number                        // center in world pixels
- tier: number; left: number; maxLeft: number   // resources only
- hp: number; maxHp: number; flash: number; fireCd: number
+ tier: number; left: number; maxLeft: number; growing?: boolean   // resources only
+ hp: number; maxHp: number; flash: number; fireCd: number; oilCd?: number
  level: number
  site?: { plan: Plan; progress: number }       // present while under construction
  queue: UnitKind[]; trainProg: number; autoQueue: UnitKind[]; autoIdx: number
@@ -32,11 +32,12 @@ export interface WorldObj {
  spr?: Sprite; sprKey?: number; wallMask?: number; wallVersion?: number
 }
 export type Stance = 'aggressive' | 'defensive' | 'stand'
+export type Facing = 0 | 1 | 2 | 3 // 0=SE (+X), 1=SW (+Y), 2=NW (-X), 3=NE (-Y)
 export interface Unit {
  id: number; team: Team; kind: UnitKind; i: number
- x: number; y: number; dx: number; dy: number
+ x: number; y: number; dx: number; dy: number; facing: Facing
  route: number[]; goalObj: number; goalAnchor: number; seekResource: '' | Resource
- attackUnit: number; attackObj: number; repairObj: number; attackMoveCell: number
+ attackUnit: number; attackObj: number; repairObj: number; tendObj: number; attackMoveCell: number
  stance: Stance; guardCell: number
  relic: number                                 // -1 if none, else RELIC_SPECS id
  time: number; atkCd: number; cargo: '' | Resource; amount: number
@@ -64,6 +65,8 @@ export const game = {
 export const objs = new Map<number, WorldObj>()
 /** The subset of `objs` that are buildings, in the same order. Skips the ~1000 trees. */
 export const buildings = new Map<number, WorldObj>()
+/** Planted trees currently growing toward full Tall Tree maturity. */
+export const growingTrees = new Set<WorldObj>()
 /** Object id covering each cell, or -1. */
 export const occ = new Int32Array(count).fill(-1)
 export const tcByTeam: number[] = TEAMS.map(() => -1)
@@ -78,6 +81,12 @@ export const teamAge: number[] = TEAMS.map(() => 1)
 export const teamRelics: number[][] = TEAMS.map(() => [])
 export const gpCooldown: Record<GodPower, number>[] = TEAMS.map(() => ({ heal: 0, meteor: 0 }))
 export const teamAbilities: Record<AbilityUpgrade, number>[] = TEAMS.map(() => ({ cooldown: 0, heal: 0, meteor: 0 }))
+const emptyTechs = (): Record<TechId, boolean> => ({
+ boilingOil: false, longSight: false, economyTools: false, plow: false,
+ copperWeapons: false, copperArmor: false, masonry: false, divineFavor: false
+})
+export const teamTechs: Record<TechId, boolean>[] = TEAMS.map(emptyTechs)
+export const hasTech = (team: Team, id: TechId) => teamTechs[team][id]
 
 let nextObjId = 1, nextUnitId = 1
 
@@ -121,9 +130,18 @@ export const relicTowerMult = (team: Team) => 1 + 0.2 * relicCount(team, 3)
 const ageMult = (team: Team, key: 'dmgMult' | 'hpMult') => teamAge[team] >= 2 ? AGE_SPEC[teamAge[team] as NextAge][key] : 1
 /** Damage dealt by a team's soldiers and arrows. Easy computer players hit softly. */
 export const damageMult = (team: Team) => ageMult(team, 'dmgMult') * (1 + 0.15 * relicCount(team, 1)) * (game.seats[team]?.kind === 'ai' && game.seats[team].aiLevel === 'easy' ? EASY_DAMAGE : 1)
+export const unitDamageMult = (team: Team, kind: UnitKind) =>
+ damageMult(team) * (kind === 'myth' ? (hasTech(team, 'divineFavor') ? 1.2 : 1) : kind !== 'villager' && hasTech(team, 'copperWeapons') ? 1.2 : 1)
 export const ageHpMult = (team: Team) => ageMult(team, 'hpMult')
+export const unitHpMult = (team: Team, kind: UnitKind) =>
+ kind === 'villager' ? 1 : ageHpMult(team) * (kind === 'myth' ? (hasTech(team, 'divineFavor') ? 1.2 : 1) : hasTech(team, 'copperArmor') ? 1.2 : 1)
 export const buildingEffectiveMaxHp = (type: number, team: Team, level: number) =>
- Math.round(buildingMaxHp(type) * ageHpMult(team) * buildingLevelHpMult(type, level))
+ Math.round(buildingMaxHp(type) * ageHpMult(team) * buildingLevelHpMult(type, level) * (hasTech(team, 'masonry') ? 1.3 : 1))
+export const techGatherMult = (team: Team, res: Resource) =>
+ res === 'Food' ? (hasTech(team, 'plow') ? 1.25 : 1) : (res === 'Wood' || res === 'Stone' || res === 'Gold') && hasTech(team, 'economyTools') ? 1.25 : 1
+export const techFavorMult = (team: Team) => hasTech(team, 'divineFavor') ? 1.4 : 1
+export const techVisionBonus = (team: Team, buildingType: number) =>
+ hasTech(team, 'longSight') ? (buildingType === T.TOWER ? 4 : buildingType === T.TOWN_CENTER ? 2 : 0) : 0
 
 export function addFavor(team: Team, amount: number) {
  favorAcc[team] += amount
@@ -165,8 +183,10 @@ export const isTree = (o: WorldObj | undefined): o is WorldObj => !!o && isTreeT
 
 /** "Tall tree · 90 Wood", "Farm · Renewable food". */
 export function resourceLabel(o: WorldObj) {
+ if (o.site && isTreeType(o.type)) return `Sapling · Planting (${Math.round(o.site.progress * 100)}%)`
+ if (o.growing) return `Sapling · Growing (${Math.round(o.left / o.maxLeft * 100)}%) · Right-click with villager to tend`
  const name = isTreeType(o.type) ? treeNames[o.tier] : names[o.type]
- return `${name} · ${o.type === T.FARM ? 'Renewable food' : `${o.left} ${item[o.type]}`}`
+ return `${name} · ${o.type === T.FARM ? 'Renewable food' : `${Math.round(o.left)} ${item[o.type]}`}`
 }
 
 // Trees get one of three stable heights from their position.
@@ -203,6 +223,7 @@ export function addObj(t: number, x: number, y: number, axis: Axis = 0, team: Te
 export function removeObj(o: WorldObj) {
  if (!objs.delete(o.id)) return
  buildings.delete(o.id)
+ growingTrees.delete(o)
  for (let dy = 0; dy < o.h; dy++) for (let dx = 0; dx < o.w; dx++) {
   const i = idx(o.x + dx, o.y + dy)
   if (occ[i] === o.id) occ[i] = -1
@@ -214,13 +235,13 @@ export function removeObj(o: WorldObj) {
 
 // ---------------------------------------------------------------- Units
 export function spawnUnit(kind: UnitKind, team: Team, i: number, jitter = true): Unit {
- const hp = Math.round(UNIT_SPECS[kind].hp * (kind === 'villager' ? 1 : ageHpMult(team)))
+ const hp = Math.round(UNIT_SPECS[kind].hp * unitHpMult(team, kind))
  const id = nextUnitId++
  const x = px(i) + (jitter ? 4 * Math.cos(id * 2.4) : 0), y = py(i) + (jitter ? 2.5 * Math.sin(id * 2.4) : 0)
  const u: Unit = {
   id, team, kind, i, x, y, shown: { x, y, bob: 0 },
-  dx: 0, dy: 0, route: [],
-  goalObj: -1, goalAnchor: -1, seekResource: '', attackUnit: -1, attackObj: -1, repairObj: -1, attackMoveCell: -1,
+  dx: 0, dy: 0, facing: 0, route: [],
+  goalObj: -1, goalAnchor: -1, seekResource: '', attackUnit: -1, attackObj: -1, repairObj: -1, tendObj: -1, attackMoveCell: -1,
   stance: 'aggressive', guardCell: -1,
   relic: -1,
   time: 0, atkCd: 0, cargo: '', amount: 0,
@@ -237,11 +258,12 @@ export function removeUnit(u: Unit) {
 }
 
 /** Replaces a unit's target. Anything not given is cleared; `goalAnchor` is left for the caller. */
-export function setOrder(u: Unit, order: { goalObj?: number; attackUnit?: number; attackObj?: number; repairObj?: number; attackMoveCell?: number } = {}) {
+export function setOrder(u: Unit, order: { goalObj?: number; attackUnit?: number; attackObj?: number; repairObj?: number; tendObj?: number; attackMoveCell?: number } = {}) {
  u.goalObj = order.goalObj ?? -1
  u.attackUnit = order.attackUnit ?? -1
  u.attackObj = order.attackObj ?? -1
  u.repairObj = order.repairObj ?? -1
+ u.tendObj = order.tendObj ?? -1
  u.attackMoveCell = order.attackMoveCell ?? -1
  u.seekResource = ''
 }
@@ -254,6 +276,7 @@ export type VillagerTask = Resource | 'build' | 'idle' | 'other'
 export function villagerTask(u: Unit): VillagerTask {
  if (u.cargo) return u.cargo
  if (u.repairObj >= 0 && objs.has(u.repairObj)) return 'build'
+ if (u.tendObj >= 0 && objs.get(u.tendObj)?.growing) return 'build'
  const o = objs.get(u.goalObj)
  if (o?.site) return 'build'
  const resource = o && item[o.type]
@@ -264,7 +287,7 @@ export function villagerTask(u: Unit): VillagerTask {
 
 // ---------------------------------------------------------------- Starting over
 export function loadObjects(l: MapLayout) {
- objs.clear(); buildings.clear(); occ.fill(-1); tcByTeam.fill(-1); nextObjId = 1
+ objs.clear(); buildings.clear(); growingTrees.clear(); occ.fill(-1); tcByTeam.fill(-1); nextObjId = 1
  game.terrain = Uint8Array.from(l.terrain)
  game.mapVersion++
  for (const o of l.objs) addObj(o.t, o.x, o.y, o.a ?? 0, o.m ?? 0)
@@ -279,5 +302,6 @@ export function clearMatch() {
  for (const r of teamRelics) r.length = 0
  for (const cd of gpCooldown) cd.heal = cd.meteor = 0
  for (const ab of teamAbilities) ab.cooldown = ab.heal = ab.meteor = 0
+ for (let t = 0; t < teamTechs.length; t++) teamTechs[t] = emptyTechs()
  for (const st of stocks) st.Food = st.Wood = st.Stone = st.Gold = st.Favor = 0
 }

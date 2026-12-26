@@ -216,6 +216,7 @@ function command({ p, at, ctrl }: Tap, o: WorldObj | null) {
   const resource = item[o.type]
   if (resource) {
    if (!hasSelectedVillagers()) return hint(resourceLabel(o))
+   if (o.growing) { ping(o, '#7ef58a'); return issueCmd({ t: 'tend', ...order }) }
    ping(o, resource === 'Gold' ? GOLD : GREEN)
    return issueCmd({ t: 'gather', ...order })
   }
@@ -250,7 +251,7 @@ canvas.onpointerdown = e => {
  start = pointers.size === 1 ? last : null
  button = e.button; dragged = panning = selecting = false
  if (button !== 0) { ui.wall = null; return }
- if (ui.plan?.type === T.WALL && pointers.size === 1) {
+ if ((ui.plan?.type === T.WALL || ui.plan?.type === T.OLIVE) && pointers.size === 1) {
   const p = toWorld(last.x, last.y), at = cell(p.x, p.y)
   if (at >= 0) { ui.wall = { from: at, axis: -1, cells: [at] }; return }
  }
@@ -289,9 +290,10 @@ canvas.onpointerup = e => {
  panning = false
  if (ui.wall) {
   const { cells } = ui.wall
+  const plant = ui.plan?.type === T.OLIVE
   ui.wall = null
   if (e.button === 0) {
-   issueCmd({ t: 'wallLine', team: game.myTeam, ids: selectedIds(), cells })
+   issueCmd({ t: plant ? 'plantLine' : 'wallLine', team: game.myTeam, ids: selectedIds(), cells })
    if (!e.shiftKey) closeBuild()
   }
  } else if (!start) return
@@ -329,8 +331,13 @@ function dragWall(to: Point) {
  }
  wall.cells = wallLineCells(wall.from, at, wall.axis)
  const open = wall.cells.filter(i => footprintOpen(X(i), Y(i), 1, 1)).length
- const n = Math.min(open, Math.floor(myStock().Stone / plan.stone))
- hint(`Wall ×${n} · ${n * plan.stone} stone${open > n ? ' (stone limit)' : ''} — Release to build`)
+ if (plan.type === T.OLIVE) {
+  const n = Math.min(open, Math.floor(myStock().Wood / plan.wood))
+  hint(`Plant Tree ×${n} · ${n * plan.wood} wood${open > n ? ' (wood limit)' : ''} — Release to plant`)
+ } else {
+  const n = Math.min(open, Math.floor(myStock().Stone / plan.stone))
+  hint(`Wall ×${n} · ${n * plan.stone} stone${open > n ? ' (stone limit)' : ''} — Release to build`)
+ }
 }
 
 function previewPower(s: Point) {
@@ -418,9 +425,13 @@ window.addEventListener('keydown', e => {
   selectText()
  }
  else if (k === 'r' && ui.plan?.type === T.GATE) turnGate()
- else if ((k === 'delete' || k === 'backspace') && ui.menu === 'train') {
-  const btn = document.getElementById('destroyBtn') as HTMLButtonElement | null
-  if (btn && !btn.disabled) btn.click()
+ else if (k === 'delete' || k === 'backspace') {
+  if (ui.menu === 'train') {
+   const btn = document.getElementById('destroyBtn') as HTMLButtonElement | null
+   if (btn && !btn.disabled) btn.click()
+  } else if (!game.editing && selected.size) {
+   $('killBtn').click()
+  }
  }
  else if (k === 'h' || k === 'home') home()
  else if (k === '.' || k === '>') cycleVillagers('idle', e.shiftKey)

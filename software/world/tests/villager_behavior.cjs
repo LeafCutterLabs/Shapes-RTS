@@ -124,6 +124,27 @@ const { useVillage } = require('./village')
    const woodAfter = await p.evaluate(() => window.__oliveBay.stats.Wood)
    console.log(`3. Exhausted rally meander verified! Wood increased ${woodBefore} -> ${woodAfter}`)
 
+   // 5. Kill selected units to free population (button click-twice + Delete key press-twice)
+   const popBefore = await p.evaluate(() => window.__oliveBay.pop.used)
+   // Select 1 villager via idle/Farm chip and delete with #killBtn
+   await p.click('#res_Food')
+   await p.waitForSelector('#killBtn:not([hidden])')
+   await p.click('#killBtn')
+   assert.match(await p.innerText('#killBtn'), /Confirm delete/i)
+   assert.equal(await p.evaluate(() => window.__oliveBay.pop.used), popBefore, 'First click only arms confirmation')
+   await p.click('#killBtn')
+   await p.waitForFunction(n => window.__oliveBay.pop.used === n - 1, popBefore, { timeout: 5000 })
+   assert.equal(await p.evaluate(() => document.getElementById('killBtn').hidden), true, 'Delete button hides once selection is gone')
+
+   // Select 1 more villager and delete via Delete key (twice)
+   await p.click('#res_Food')
+   await p.waitForSelector('#killBtn:not([hidden])')
+   await p.keyboard.press('Delete')
+   assert.match(await p.innerText('#killBtn'), /Confirm delete/i)
+   await p.keyboard.press('Delete')
+   await p.waitForFunction(n => window.__oliveBay.pop.used === n - 2, popBefore, { timeout: 5000 })
+   console.log(`4. Unit deletion freed pop: ${popBefore} -> ${await p.evaluate(() => window.__oliveBay.pop.used)}`)
+
    assert.deepEqual(errors, [])
    await p.close()
   }

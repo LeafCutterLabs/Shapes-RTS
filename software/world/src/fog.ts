@@ -2,7 +2,7 @@
 // Visual/UI layer only — never affects simulation determinism.
 import { building, VISION_BUILDING, VISION_UNIT } from './config'
 import { cell, count, idx, N, toGridX, toGridY } from './grid'
-import { buildings, game, healSprings, isAlly, relicVisionBonus, units } from './state'
+import { buildings, game, healSprings, isAlly, relicVisionBonus, techVisionBonus, units } from './state'
 import type { Unit, WorldObj } from './state'
 
 export const FOG_UNEXPLORED = 0
@@ -68,7 +68,7 @@ export function updateFog() {
  }
  for (const o of buildings.values()) {
   if (!isAlly(my, o.team)) continue
-  const base = o.site ? 4 : (VISION_BUILDING[o.type] ?? 6) + relicVisionBonus(o.team)
+  const base = o.site ? 4 : (VISION_BUILDING[o.type] ?? 6) + relicVisionBonus(o.team) + techVisionBonus(o.team, o.type)
   reveal(o.x + (o.w - 1) / 2, o.y + (o.h - 1) / 2, base + (o.w + o.h) / 4)
  }
  for (const hs of healSprings) {

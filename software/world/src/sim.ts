@@ -3,11 +3,12 @@ import { tickAI } from './ai'
 import { tickGodPowers, tickProjectiles } from './combat'
 import { tickBuildings } from './production'
 import { game, units } from './state'
-import { tickUnit } from './units'
+import { tickUnit, tickTrees } from './units'
 
 export function simStep(dt: number) {
  if (game.editing || game.over) return
  tickBuildings(dt)
+ tickTrees(dt)
  tickGodPowers(dt)
  tickAI(dt)
  tickProjectiles(dt)

@@ -7,11 +7,12 @@ import { emit } from './events'
 import { cell, idx, N, px, py, X, Y } from './grid'
 import { canReach, cellOf, clearLine, forestEdge, goCell, goObj, homeCell, pathToObj, sendToGather, walkable } from './paths'
 import {
- addFavor, damageMult, buildings, game, isAlly, isEnemy, isTree, nextRand, objs, relicGatherMult, removeObj, stocks, teamRelics, townCenter, townCenters, unitById, units
+ addFavor, buildings, game, growingTrees, hasTech, isAlly, isEnemy, isTree, nextRand, objs, relicGatherMult, removeObj, stocks, teamRelics, techFavorMult, techGatherMult, townCenter, townCenters, unitById, unitDamageMult, units
 } from './state'
 import type { Unit, WorldObj } from './state'
 
 const GATHER_TIME = 1.8, LOAD = 10, REPAIR_PER_SECOND = 26, SEEK_SIGHT = 8, DEFENSIVE_LEASH = 6.5
+const TREE_PASSIVE_GROW = 1.8, TREE_TEND_GROW = 8.0
 
 function distFromCell(u: Unit, c: number) {
  const at = cellOf(u)
@@ -25,6 +26,11 @@ function objDistFromCell(o: WorldObj, c: number) {
 }
 
 // ---------------------------------------------------------------- Walking
+function faceToward(u: Unit, dx: number, dy: number) {
+ if (dx * dx + dy * dy < 0.01) return
+ u.facing = dx >= 0 ? (dy >= 0 ? 0 : 3) : (dy >= 0 ? 1 : 2)
+}
+
 function step(u: Unit, dt: number) {
  const route = u.route
  // Skip ahead to the farthest waypoint in a clear straight line.
@@ -35,6 +41,7 @@ function step(u: Unit, dt: number) {
  const last = route.length === 1
  const tx = px(route[0]) + (last ? u.dx : 0), ty = py(route[0]) + (last ? u.dy : 0)
  let dx = tx - u.x, dy = ty - u.y
+ faceToward(u, dx, dy)
  const distance = Math.hypot(dx, dy), reach = dt * (UNIT_SPECS[u.kind].speed + (u.id * 7) % 8)
  if (distance <= reach) { u.x = tx; u.y = ty; u.i = route.shift()!; return }
  dx /= distance; dy /= distance
@@ -66,8 +73,9 @@ const hitSound = (u: Unit, target: { team: number }) => { if (u.team === game.my
 function fightUnit(u: Unit, foe: Unit, dt: number) {
  const spec = UNIT_SPECS[u.kind]
  if (distUnits(u, foe) <= spec.range) {
+  faceToward(u, foe.x - u.x, foe.y - u.y)
   if (!strike(u)) return
-  const dmg = Math.round(spec.dmg * damageMult(u.team))
+  const dmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind))
   if (spec.range > 2) shoot(u, u.x, u.y - 18, foe, dmg, spec.bonusVs)
   else { damageUnit(foe, withBonus(dmg, spec.bonusVs, foe, u.kind)); hitSound(u, foe) }
   return
@@ -100,8 +108,9 @@ function fightBuilding(u: Unit, target: WorldObj, dt: number) {
  const defender = u.kind !== 'villager' && nearestEnemyUnit(u, defendRange)
  if (defender) { u.attackUnit = defender.id; return }
  if (distToObj(u, target) <= spec.range + 0.35) {
+  faceToward(u, target.cx - u.x, target.cy - u.y)
   if (!strike(u)) return
-  const dmg = Math.round(spec.dmg * damageMult(u.team) * (u.kind === 'myth' ? SIEGE_DAMAGE : 1))
+  const dmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind) * (u.kind === 'myth' ? SIEGE_DAMAGE : 1))
   if (spec.range > 2) shoot(u, u.x, u.y - 18, target, dmg)
   else { damageObj(target, dmg); hitSound(u, target) }
   return
@@ -136,7 +145,7 @@ function repair(u: Unit, o: WorldObj, dt: number) {
 
 function nextSite(u: Unit, near: WorldObj): WorldObj | null {
  let best: WorldObj | null = null, bestD = 16
- for (const o of buildings.values()) {
+ for (const o of (isTree(near) ? objs : buildings).values()) {
   if (!o.site || o.team !== u.team) continue
   const d = Math.hypot(o.x - near.x, o.y - near.y)
   if (d < bestD && canReach(cellOf(u), o, u.team)) { bestD = d; best = o }
@@ -144,15 +153,64 @@ function nextSite(u: Unit, near: WorldObj): WorldObj | null {
  return best
 }
 
+function nextGrowingTree(u: Unit, near: WorldObj): WorldObj | null {
+ let best: WorldObj | null = null, bestD = 14
+ for (const o of growingTrees) {
+  if (o.site || !o.growing) continue
+  const d = Math.hypot(o.x - near.x, o.y - near.y)
+  if (d < bestD && canReach(cellOf(u), o, u.team)) { bestD = d; best = o }
+ }
+ return best
+}
+
+function tend(u: Unit, o: WorldObj, dt: number) {
+ if (distToObj(u, o) <= 1.6) {
+  u.route = []; u.time += dt
+  o.left = Math.min(o.maxLeft, o.left + TREE_TEND_GROW * dt)
+  if (u.time >= 0.8) {
+   u.time = 0
+   spawnBurst(o.cx, o.cy - 10, '#7ef58a', 2)
+  }
+  if (o.left < o.maxLeft) return
+  o.growing = false
+  growingTrees.delete(o)
+  u.time = 0
+  const next = nextGrowingTree(u, o)
+  if (next && goObj(u, next)) { u.tendObj = next.id; return }
+  u.tendObj = -1
+  if (u.team === game.myTeam) emit.hint('Forest mature')
+  return
+ }
+ if (!u.route.length) goObj(u, o)
+ if (u.route.length) step(u, dt)
+}
+
+/** Grows all planted saplings passively toward full Tall Tree maturity. */
+export function tickTrees(dt: number) {
+ if (!growingTrees.size) return
+ for (const o of [...growingTrees]) {
+  if (!objs.has(o.id) || o.site) continue
+  o.left = Math.min(o.maxLeft, o.left + TREE_PASSIVE_GROW * dt)
+  if (o.left >= o.maxLeft) {
+   o.growing = false
+   growingTrees.delete(o)
+  }
+ }
+}
+
 function postBuildTask(v: Unit, o: WorldObj) {
  if (v.cargo) return false
+ if (isTree(o) && o.growing) {
+  if (goObj(v, o)) { v.tendObj = o.id; v.goalObj = -1; return true }
+  return false
+ }
  if (o.type === T.FARM || o.type === T.TEMPLE) return sendToGather(v, o)
  if (o.type === T.LUMBER_CAMP || o.type === T.TOWN_CENTER) {
   const from = cellOf(v)
   let best: WorldObj | null = null, bestD = 10
   for (const r of objs.values()) {
    const res = item[r.type]
-   if (!res || res === 'Favor' || (r.type === T.FARM && (r.team !== v.team || r.site))) continue
+   if (!res || res === 'Favor' || r.site || r.growing || (r.type === T.FARM && r.team !== v.team)) continue
    const d = distToObj(v, r)
    if (d < bestD && canReach(from, r, v.team)) { bestD = d; best = r }
   }
@@ -168,6 +226,10 @@ function construct(u: Unit, o: WorldObj, site: NonNullable<WorldObj['site']>, dt
  if (site.progress < 1) return
  delete o.site
  o.hp = o.maxHp
+ if (isTree(o)) {
+  o.growing = true
+  growingTrees.add(o)
+ }
  game.mapVersion++ // a finished gate opens
  for (const v of units) {
   if (v.goalObj !== o.id) continue
@@ -179,8 +241,9 @@ function construct(u: Unit, o: WorldObj, site: NonNullable<WorldObj['site']>, dt
  if (o.team !== game.myTeam) return
  emit.sound('build')
  emit.changed()
- for (const b of buildings.values()) if (b.site && b.team === o.team && b.type === o.type) return
- emit.hint(names[o.type] + ' complete')
+ const tree = o.type === T.OLIVE || o.type === T.PINE
+ for (const b of (tree ? objs : buildings).values()) if (b.site && b.team === o.team && b.type === o.type) return
+ emit.hint(tree ? 'Saplings planted · Villagers will tend them into a full forest' : names[o.type] + ' complete')
 }
 
 function nextTree(u: Unit) {
@@ -245,15 +308,15 @@ function work(u: Unit, dt: number) {
  if (goal.type === T.TEMPLE) {
   if (goal.team !== u.team) { u.goalObj = -1; return }
   u.time += dt
-  addFavor(u.team, 1.2 * templeFavorMult(goal.level) * dt)
+  addFavor(u.team, 1.2 * templeFavorMult(goal.level) * techFavorMult(u.team) * dt)
   return
  }
  const resource = item[goal.type]
  if (!resource) { u.goalObj = -1; return }
- if ((u.time += dt * relicGatherMult(u.team)) < GATHER_TIME) return
+ if ((u.time += dt * relicGatherMult(u.team) * techGatherMult(u.team, resource)) < GATHER_TIME) return
  if (!returnLoad(u)) { u.goalObj = -1; return }
  u.cargo = resource
- if (goal.type === T.FARM) { u.amount = farmFoodLoad(goal.level); return }
+ if (goal.type === T.FARM) { u.amount = farmFoodLoad(goal.level) + (hasTech(u.team, 'plow') ? 3 : 0); return }
  u.amount = Math.min(LOAD, goal.left)
  goal.left -= u.amount
  if (goal.left > 0) return
@@ -262,8 +325,8 @@ function work(u: Unit, dt: number) {
 }
 
 function validSeekTarget(u: Unit, o: WorldObj, res: Resource) {
- if (item[o.type] !== res) return false
- if (o.type === T.FARM && (o.team !== u.team || o.site)) return false
+ if (item[o.type] !== res || o.site || o.growing) return false
+ if (o.type === T.FARM && o.team !== u.team) return false
  return true
 }
 
@@ -333,6 +396,11 @@ export function tickUnit(u: Unit, dt: number) {
   const o = objs.get(u.repairObj)
   if (o && !o.site && o.hp < o.maxHp && isAlly(o.team, u.team)) { repair(u, o, dt); return }
   u.repairObj = -1; u.time = 0
+ }
+ if (u.tendObj >= 0) {
+  const o = objs.get(u.tendObj)
+  if (o && !o.site && o.growing) { tend(u, o, dt); return }
+  u.tendObj = -1; u.time = 0
  }
  // Relic pickup & garrisoning at a friendly Town Center.
  if (u.relic >= 0) {

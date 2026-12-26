@@ -56,10 +56,13 @@ summary{cursor:pointer;list-style:none}
 #plans button.ability-btn{background:linear-gradient(180deg,#f2e1ff,#cfa3f7);border-color:#7d42b8;color:#27103d;font-weight:700}
 #plans button.ability-btn:hover:not(:disabled){background:linear-gradient(180deg,#f9f0ff,#ddb8ff)}
 #plans button.ability-btn.maxed{opacity:.72;cursor:default;background:#e4dce8;border-color:#9e8da8;color:#3d3247}
-#plans button.ability-btn .act-icon{font-size:18px;width:24px;text-align:center;flex-shrink:0}
-#plans button.destroy-btn{background:#fbe1dc;border-color:#c95b49;color:#5c1910;font-weight:700}
-#plans button.destroy-btn:hover{background:#f7c5bc}
-#plans button.destroy-btn.confirming{background:#d93829;border-color:#ffdb87;color:#fff6db;box-shadow:0 0 0 2px #ffdb8788}
+#plans button.ability-btn .act-icon,#plans button.tech-btn .act-icon{font-size:18px;width:24px;text-align:center;flex-shrink:0}
+#plans button.tech-btn{background:linear-gradient(180deg,#ffeed2,#f2c17d);border-color:#b87624;color:#3b2004;font-weight:700}
+#plans button.tech-btn:hover:not(:disabled){background:linear-gradient(180deg,#fff5e4,#ffd08f)}
+#plans button.tech-btn.maxed{opacity:.75;cursor:default;background:#e6dfd1;border-color:#a89b82;color:#4a4030}
+#plans button.destroy-btn,#play button.destroy-btn{background:#fbe1dc;border-color:#c95b49;color:#5c1910;font-weight:700}
+#plans button.destroy-btn:hover,#play button.destroy-btn:hover{background:#f7c5bc}
+#plans button.destroy-btn.confirming,#play button.destroy-btn.confirming{background:#d93829;border-color:#ffdb87;color:#fff6db;box-shadow:0 0 0 2px #ffdb8788}
 #plans button.destroy-btn .act-icon{font-size:16px;font-weight:900;width:22px;text-align:center;flex-shrink:0}
 .age-chip{background:#2a4526!important;border-color:#ffdb8788!important;color:#ffdf8d!important;font-family:Georgia,serif!important;font-weight:700!important}
 .relic-chip{background:#341f47!important;border-color:#d89eff99!important;color:#f3d4ff!important}
@@ -182,7 +185,7 @@ summary{cursor:pointer;list-style:none}
 <footer>
   <div id=plans hidden></div>
   <div id=hint class=panel>Loading village…</div>
-  <div id=play><button id=build>Build</button> <button id=atkMove hidden aria-label="Attack-Move" title="Attack-Move (Q) · Click map to march and fight enemies on sight">⚔ Attack</button> <span id=stances hidden><button type=button id=stanceAgg title="Aggressive stance · Chase enemies on sight">⚔ Aggro</button><button type=button id=stanceDef title="Defensive stance · Guard area and return to post">🛡 Defend</button><button type=button id=stanceHold title="Stand Ground · Hold position and fight only in range">⚓ Hold</button></span> <span id=groups hidden></span> <button id=all>Select all</button> <button type=button id=allMil hidden aria-label="Select all military" title="Select all military units (M) · Double-click to center">⚔ Army</button> <button id=box>Box select</button> <button id=clear>Clear</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power · Click map to call a Meteor Strike">☄ Meteor</button></div>
+  <div id=play><button id=build>Build</button> <button id=atkMove hidden aria-label="Attack-Move" title="Attack-Move (Q) · Click map to march and fight enemies on sight">⚔ Attack</button> <span id=stances hidden><button type=button id=stanceAgg title="Aggressive stance · Chase enemies on sight">⚔ Aggro</button><button type=button id=stanceDef title="Defensive stance · Guard area and return to post">🛡 Defend</button><button type=button id=stanceHold title="Stand Ground · Hold position and fight only in range">⚓ Hold</button></span> <span id=groups hidden></span> <button id=all>Select all</button> <button type=button id=allMil hidden aria-label="Select all military" title="Select all military units (M) · Double-click to center">⚔ Army</button> <button id=box>Box select</button> <button id=clear>Clear</button> <button type=button id=killBtn class=destroy-btn hidden aria-label="Delete selected units" title="Delete selected units (Delete) to free population · Click twice to confirm">✕ Delete</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power · Click map to call a Meteor Strike">☄ Meteor</button></div>
   <div id=editbar hidden><select id=brush aria-label="Map brush"></select><button id=undo>Undo</button><button id=save>Save map</button><button id=exportMap>Export</button><label>Import<input type=file hidden id=upload accept=".json"></label><button id=reset>Original</button></div>
 </footer>
 
