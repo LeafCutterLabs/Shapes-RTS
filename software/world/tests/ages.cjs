@@ -44,12 +44,12 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
    await p.mouse.click(fresh.sx, fresh.sy - 6, { button: 'right' })
   }
 
-  // 2. Gather Wood + Stone and build a Watch Tower (t=15, 2x2, 40w + 40s) + Temple (t=18, 3x3, 100w + 40s) near Blue's Six Shores base!
+  // 2. Gather Wood + Stone and build a Watch Tower (t=15, 2x2, 50w + 50s) + Temple (t=18, 3x3, 100w + 40s) near Blue's Six Shores base!
   await sendAllToObj(o => (o.type === 7 || o.type === 8) && o.x >= 5 && o.x <= 26 && o.y >= 36 && o.y <= 56)
   await p.waitForFunction(() => window.__oliveBay.stats.Wood >= 150, null, { timeout: 75000 })
 
   await sendAllToObj(o => o.type === 9 && o.x === 8)
-  await p.waitForFunction(() => window.__oliveBay.stats.Stone >= 80, null, { timeout: 75000 })
+  await p.waitForFunction(() => window.__oliveBay.stats.Stone >= 90, null, { timeout: 75000 })
 
   await p.click('#all')
   await p.click('#build')
@@ -132,7 +132,7 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
 
   // Finish gathering 640 Food + 490 Gold (from safe southern Gold mine) for Heroic Age III + Colossus!
   await p.waitForFunction(() => window.__oliveBay.stats.Food >= 640, null, { timeout: 75000 })
-  await sendAllToObj(o => o.type === 10 && o.x === 27)
+  await sendAllToObj(o => o.type === 10 && o.x === 27 && o.y > 50)
   await p.waitForFunction(() => window.__oliveBay.stats.Gold >= 490, null, { timeout: 90000 })
 
   // 4. Advance to Heroic Age III (500f + 350g) -> unlock Colossus (at Temple) & Meteor Strike!
@@ -160,14 +160,14 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   // 4b. Upgrade Power Recharge & Meteor Strike+ at the Town Center!
   await sendAllToObj(o => o.type === 6 && o.team === 0)
   await p.waitForFunction(() => window.__oliveBay.stats.Food >= 280, null, { timeout: 75000 })
-  await sendAllToObj(o => o.type === 10 && o.left >= 160 && o.y >= 30)
+  await sendAllToObj(o => o.type === 10 && o.left >= 120 && o.y >= 50)
   await p.waitForFunction(() => window.__oliveBay.stats.Gold >= 160, null, { timeout: 75000 })
   await p.click('#ageBadge')
   await p.waitForSelector('#ab_cooldown')
   await p.waitForSelector('#ab_meteor')
   await p.click('#ab_meteor')
   await p.waitForFunction(() => window.__oliveBay.abilities.meteor === 1, null, { timeout: 5000 })
-  await sendAllToObj(o => o.type === 10 && o.left >= 160 && o.y >= 30)
+  await sendAllToObj(o => o.type === 10 && o.left >= 120 && o.y >= 50)
   await p.waitForFunction(() => window.__oliveBay.stats.Gold >= 120, null, { timeout: 75000 })
   await p.click('#ageBadge')
   await p.waitForSelector('#ab_cooldown')

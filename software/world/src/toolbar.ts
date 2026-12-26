@@ -63,6 +63,9 @@ $('relicChip').onclick = () => {
 const showMute = () => { $('muteBtn').textContent = isMuted() ? '🔇' : '🔊' }
 $('muteBtn').onclick = () => { toggleMute(); showMute() }
 showMute()
+$('keysBtn').onclick = () => { $('keysModal').hidden = !$('keysModal').hidden }
+$('closeKeysBtn').onclick = () => { $('keysModal').hidden = true }
+$('keysModal').onclick = e => { if (e.target === $('keysModal')) $('keysModal').hidden = true }
 
 function powerButton(id: string, power: GodPower, minAge: number, name: string, how: string) {
  $(id).onclick = () => {
@@ -88,6 +91,13 @@ $('atkMove').onclick = () => {
  if (!selected.size) return hint('Select units first, then click Attack-Move (or press Q).')
  setAttackMove(!ui.attackMove)
  hint(ui.attackMove ? 'Attack-Move · Click anywhere on the map (right-click or Esc to cancel)' : 'Attack-Move cancelled')
+}
+$('roamBtn').onclick = () => {
+ unlockSfx()
+ const ids = selectedIds()
+ if (!ids.length) return hint('Select units first, then click Roam (or press O) to explore the map.')
+ issueCmd({ t: 'roam', team: game.myTeam, ids })
+ syncHud()
 }
 function stanceButton(id: string, stance: Stance) {
  $(id).onclick = () => {

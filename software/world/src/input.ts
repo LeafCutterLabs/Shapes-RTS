@@ -6,17 +6,17 @@ import { paint } from './editor'
 import { isObjExplored, isUnitVisible } from './fog'
 import { cell, X, Y } from './grid'
 import { cycleIdleMilitary, cycleVillagers, selectAllMilitary } from './hud'
-import { closeBuild, closeMenus, selectPlanByKey, showTrainMenu, turnGate } from './menus'
+import { closeBuild, closeMenus, selectPlanByKey, showTrainMenu, triggerBuildingKey, turnGate } from './menus'
 import { issueCmd } from './net'
 import { walkable } from './paths'
 import { canPlace, footprintOpen, wallLineCells } from './placement'
 import { canFire } from './production'
 import { objectAt } from './scene'
 import { playSfx, unlockSfx } from './sfx'
-import { game, isAlly, isEnemy, myStock, resourceLabel, teamLabel, units } from './state'
+import { buildings, game, isAlly, isEnemy, myStock, resourceLabel, teamLabel, units } from './state'
 import type { Unit, WorldObj } from './state'
 import { assignControlGroup, hasSelectedVillagers, hint, myUnits, placementAxis, selectControlGroup, selected, selectedIds, selectText, setAttackMove, setBoxing, setPower, ui } from './ui'
-import { $, canvas, home, pan, toScreen, toWorld, view, zoomTo } from './view'
+import { $, canvas, home, lookAt, pan, toScreen, toWorld, view, zoomTo } from './view'
 
 interface Point { x: number; y: number }
 const HEAD = 10 // units are clicked around chest height, above their feet
@@ -379,16 +379,52 @@ function updateCursor(s: Point) {
 
 // ---------------------------------------------------------------- Keyboard
 const held = new Set<string>()
-let lastGroupKey = { n: 0, time: 0 }, lastMilKey = 0
+let lastGroupKey = { n: 0, time: 0 }, lastMilKey = 0, lastProdIdx = -1
 const PAN_KEYS: Record<string, [number, number]> = {
  arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0], arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1]
+}
+
+function cycleProductionBuilding(reverse: boolean) {
+ const list = [...buildings.values()]
+  .filter(o => o.team === game.myTeam && !o.site && canTrain(o.type))
+  .sort((a, b) => a.type - b.type || a.id - b.id)
+ if (!list.length) return
+ lastProdIdx = (lastProdIdx + (reverse ? -1 : 1) + list.length) % list.length
+ const b = list[lastProdIdx]
+ selected.clear()
+ showTrainMenu(b)
+ lookAt(b.cx, b.cy)
+ hint(`${names[b.type]} selected (Tab for next) · Press U to upgrade, or hotkey a unit below`)
+}
+
+function centerSelection() {
+ if (selected.size) {
+  let sx = 0, sy = 0
+  for (const u of selected) { sx += u.x; sy += u.y }
+  lookAt(sx / selected.size, sy / selected.size)
+ } else if (ui.building) {
+  lookAt(ui.building.cx, ui.building.cy)
+ } else home()
 }
 
 window.addEventListener('keydown', e => {
  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
  const k = e.key.toLowerCase()
+ if (!$('keysModal').hidden) { if (k === 'escape' || k === '?' || k === '/') $('keysModal').hidden = true; return }
  if (!$('soloModal').hidden) { if (k === 'escape') $('soloModal').hidden = true; return }
  if (!$('lobby').hidden) return
+ if (k === '?' || (k === '/' && !game.editing)) {
+  e.preventDefault(); $('keysModal').hidden = false; return
+ }
+ // Ctrl+A selects all own units
+ if ((e.ctrlKey || e.metaKey) && k === 'a' && !game.editing) {
+  e.preventDefault(); $('all').click(); return
+ }
+ // Alt+H / Alt+M casts God Powers anytime
+ if (e.altKey && !game.editing) {
+  if (k === 'h') { e.preventDefault(); $('gpHeal').click(); return }
+  if (k === 'm') { e.preventDefault(); $('gpMeteor').click(); return }
+ }
  const digit = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : (k >= '1' && k <= '9' ? Number(k) : 0)
  if (digit >= 1 && digit <= 9 && !game.editing) {
   e.preventDefault()
@@ -403,6 +439,29 @@ window.addEventListener('keydown', e => {
   }
   return
  }
+ // Tab cycles production buildings (TC -> Barracks -> Blacksmith -> Temple)
+ if (k === 'tab' && !game.editing) {
+  e.preventDefault()
+  cycleProductionBuilding(e.shiftKey)
+  return
+ }
+ // Space centers camera on selected units or building (or Home TC)
+ if (k === ' ' && !game.editing) {
+  e.preventDefault()
+  centerSelection()
+  return
+ }
+ // Zoom shortcuts (+ / = and -)
+ if (k === '=' || k === '+') { e.preventDefault(); zoomTo(view.zoom * 1.25); return }
+ if (k === '-' || k === '_') { e.preventDefault(); zoomTo(view.zoom / 1.25); return }
+ // Building menu hotkeys (U = upgrade/age-up, X = destroy, unit train + Shift auto-queue, techs & specs)
+ if (!game.editing && !e.ctrlKey && !e.metaKey && !e.altKey && ui.menu === 'train') {
+  if (triggerBuildingKey(k, e.shiftKey)) {
+   e.preventDefault()
+   held.delete(k)
+   return
+  }
+ }
  if (!game.editing && !e.ctrlKey && !e.metaKey && !e.altKey && (ui.menu === 'build' || hasSelectedVillagers())) {
   if (selectPlanByKey(k)) {
    e.preventDefault()
@@ -411,9 +470,26 @@ window.addEventListener('keydown', e => {
    return
   }
  }
+ // Military stance shortcuts (Z = Aggressive, X = Defensive, C = Stand Ground) when military selected without villagers
+ if (!game.editing && !e.ctrlKey && !e.metaKey && !e.altKey && ui.menu === 'none' && !hasSelectedVillagers() && [...selected].some(u => u.kind !== 'villager')) {
+  if (k === 'z') { e.preventDefault(); $('stanceAgg').click(); return }
+  if (k === 'x') { e.preventDefault(); $('stanceDef').click(); return }
+  if (k === 'c') { e.preventDefault(); $('stanceHold').click(); return }
+ }
+ // Quick God Powers (F = Heal, G = Meteor) & Mute (N) when not in Build mode and no villagers selected
+ if (!game.editing && !e.ctrlKey && !e.metaKey && !e.altKey && ui.menu === 'none' && !hasSelectedVillagers()) {
+  if (k === 'f' && !$('gpHeal').hidden) { e.preventDefault(); $('gpHeal').click(); return }
+  if (k === 'g' && !$('gpMeteor').hidden) { e.preventDefault(); $('gpMeteor').click(); return }
+  if (k === 'n') { e.preventDefault(); $('muteBtn').click(); return }
+ }
  if (k === 'q' && !game.editing && selected.size) {
   setAttackMove(!ui.attackMove)
   hint(ui.attackMove ? 'Attack-Move · Click anywhere on the map (right-click or Esc to cancel)' : 'Attack-Move cancelled')
+  return
+ }
+ if (k === 'o' && !game.editing && !e.ctrlKey && !e.metaKey && !e.altKey && selected.size && ui.menu === 'none') {
+  e.preventDefault()
+  issueCmd({ t: 'roam', team: game.myTeam, ids: selectedIds() })
   return
  }
  if (k in PAN_KEYS) held.add(k)

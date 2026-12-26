@@ -69,6 +69,8 @@ export function syncHud() {
  text('allMil', `⚔ Army (${mil.total})`)
  visible('atkMove', !game.editing && selected.size > 0)
  toggle('atkMove', 'active', ui.attackMove)
+ visible('roamBtn', !game.editing && selected.size > 0)
+ toggle('roamBtn', 'active', selected.size > 0 && [...selected].some(u => u.roaming))
  visible('killBtn', !game.editing && selected.size > 0)
  const selSig = [...selected].map(u => u.id).sort((a, b) => a - b).join(',')
  show('killBtn.sel', selSig, () => {

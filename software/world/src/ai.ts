@@ -140,6 +140,17 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
  }
  if (!idle.length) rebalance(villagers, ratios, tc, counts)
 
+ // 1b. Assign 1-2 villagers to pray at a completed Temple in Age II+ so Favor flows for Colossi.
+ const templeReady = own.find(o => o.type === T.TEMPLE && !o.site)
+ if (templeReady && teamAge[team] >= 2 && villagers.length >= 9) {
+  const targetPrayers = teamAge[team] >= 3 ? 2 : 1
+  const praying = villagers.filter(v => villagerTask(v) === 'Favor').length
+  if (praying < targetPrayers) {
+   const devotee = villagers.find(v => !v.cargo && villagerTask(v) !== 'Favor' && villagerTask(v) !== 'build')
+   if (devotee && goObj(devotee, templeReady)) { devotee.goalObj = templeReady.id; devotee.goalAnchor = -1 }
+  }
+ }
+
  // 2. Build whatever is needed most: room to grow, food, an army, Temple, Blacksmith, defenses.
  const cap = popCap(team), farms = own.filter(o => o.type === T.FARM).length
  const barracks = own.find(o => o.type === T.BARRACKS), temple = own.find(o => o.type === T.TEMPLE)
@@ -155,7 +166,7 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
  else if (farTree) tryBuild(team, T.LUMBER_CAMP, farTree, own, villagers)
  else if (age >= 2 && !temple && !barracks.site) tryBuild(team, T.TEMPLE, tc, own, villagers)
  else if (age >= 2 && !blacksmith && !barracks.site) tryBuild(team, T.BLACKSMITH, tc, own, villagers)
- else if (towers < spec.maxTowers && !barracks.site) tryBuild(team, T.TOWER, tc, own, villagers, true)
+ else if (towers < spec.maxTowers && !barracks.site && (spec.id !== 'rusher' || brain.raids >= 1)) tryBuild(team, T.TOWER, tc, own, villagers, true)
 
  // 3. Advance an Age, or save up for it.
  let saving = false
@@ -176,8 +187,12 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
  if (temple && !temple.site && temple.queue.length < 2 && age >= 3 && soldiers.filter(u => u.kind === 'myth').length < 2 && canPay(team, UNIT_SPECS.myth)) {
   applyCmd({ t: 'train', team, objId: temple.id, kind: 'myth' })
  }
- if (blacksmith && !blacksmith.site && blacksmith.queue.length < 1 && !saving && soldiers.filter(u => isSiegeKind(u.kind)).length < 2 && popUsed(team) < popCap(team)) {
-  const siegeKind = age >= 3 && canPay(team, UNIT_SPECS.trebuchet) ? 'trebuchet' : canPay(team, UNIT_SPECS.catapult) ? 'catapult' : canPay(team, UNIT_SPECS.ballista) ? 'ballista' : null
+ const maxSiege = age >= 3 ? 4 : 3
+ if (blacksmith && !blacksmith.site && blacksmith.queue.length < 1 && !saving && soldiers.filter(u => isSiegeKind(u.kind)).length < maxSiege && popUsed(team) < popCap(team)) {
+  const siegeKind = age >= 3 && canPay(team, UNIT_SPECS.trebuchet) ? 'trebuchet'
+   : canPay(team, UNIT_SPECS.catapult) ? 'catapult'
+   : age >= 2 && canPay(team, UNIT_SPECS.siege_tower) ? 'siege_tower'
+   : canPay(team, UNIT_SPECS.ballista) ? 'ballista' : null
   if (siegeKind) applyCmd({ t: 'train', team, objId: blacksmith.id, kind: siegeKind })
  }
 
@@ -193,10 +208,14 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
   }
  }
 
- // 6. Heal when at least three soldiers are badly hurt.
+ // 6. Cast God Powers: Healing Spring for hurt squads, Meteor Strike in Age III on enemy bases/armies.
  if (age >= 2 && gpCooldown[team].heal <= 0) {
   const hurt = soldiers.filter(u => u.hp < u.maxHp * 0.68)
   if (hurt.length >= 3) applyCmd({ t: 'godPower', team, power: 'heal', wx: hurt[0].x, wy: hurt[0].y })
+ }
+ if (age >= 3 && gpCooldown[team].meteor <= 0) {
+  const foes = units.filter(u => u.hp > 0 && u.kind !== 'villager' && isEnemy(team, u.team))
+  if (foes.length >= 3) applyCmd({ t: 'godPower', team, power: 'meteor', wx: foes[0].x, wy: foes[0].y })
  }
 }
 
@@ -207,7 +226,7 @@ function defendBase(team: Team, spec: AiStyleSpec, tc: WorldObj) {
  if (!intruder) return
  for (const u of units) {
   if (u.team !== team || u.kind === 'villager' || u.attackUnit >= 0) continue
-  if (!u.route.length || spec.id === 'turtle') { u.attackObj = -1; u.attackUnit = intruder.id }
+  if (!u.route.length) { u.attackObj = -1; u.attackUnit = intruder.id }
  }
 }
 
@@ -223,14 +242,16 @@ function raid(team: Team, spec: AiStyleSpec, tc: WorldObj | undefined): number {
  const enemyTcs = [...buildings.values()].filter(o => o.type === T.TOWN_CENTER && isEnemy(team, o.team))
  if (!enemyTcs.length) return 20
  const ready = units.filter(u => u.team === team && u.kind !== 'villager' && !u.route.length && u.attackUnit < 0 && u.attackObj < 0).slice(spec.keepHome)
- if (ready.length < spec.minRaidSize) return 10
+ const brain = brains[team]
+ const need = Math.min(spec.raidMax, spec.minRaidSize + Math.min(4, Math.floor(brain.raids / 2)))
+ if (ready.length < need) return 10
 
  // Usually the closest rival, sometimes a random one.
  const ox = tc ? tc.cx : ready[0].x, oy = tc ? tc.cy : ready[0].y
  const farObj = (o: WorldObj) => Math.hypot(o.cx - ox, o.cy - oy), farUnit = (u: Unit) => Math.hypot(u.x - ox, u.y - oy)
- enemyTcs.sort((a, b) => farObj(a) - farObj(b))
+ const jitter = new Map(enemyTcs.map(o => [o.id, farObj(o) + (nextRand() - 0.5) * 4 * CELL]))
+ enemyTcs.sort((a, b) => jitter.get(a.id)! - jitter.get(b.id)!)
  let victim = enemyTcs.length > 1 && nextRand() < 0.35 ? enemyTcs[Math.floor(nextRand() * enemyTcs.length)] : enemyTcs[0]
- const brain = brains[team]
  if (spec.raidWarning && brain.planned < 0) {
   // Give notice first, and set off when the time is up.
   brain.planned = victim.team

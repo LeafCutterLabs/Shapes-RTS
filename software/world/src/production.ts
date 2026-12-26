@@ -74,7 +74,7 @@ function reachAge(team: Team, age: NextAge) {
 
 export const ARROWS: Record<number, { range: number; reload: number; dmg: number }> = {
  [T.TOWN_CENTER]: { range: 6.5, reload: 1.25, dmg: 12 },
- [T.TOWER]: { range: 7.5, reload: 1.05, dmg: 14 }
+ [T.TOWER]: { range: 7.5, reload: 1.15, dmg: 12 }
 }
 export const canFire = (type: number) => type in ARROWS
 export function buildingArrowStats(o: WorldObj) {

@@ -39,7 +39,7 @@ export interface Unit {
  x: number; y: number; dx: number; dy: number; facing: Facing
  route: number[]; goalObj: number; goalAnchor: number; seekResource: '' | Resource
  attackUnit: number; attackObj: number; repairObj: number; tendObj: number; attackMoveCell: number
- stance: Stance; guardCell: number
+ stance: Stance; guardCell: number; roaming: boolean
  relic: number                                 // -1 if none, else RELIC_SPECS id
  time: number; atkCd: number; oilCd?: number; cargo: '' | Resource; amount: number
  hp: number; maxHp: number; flash: number; frame: number
@@ -89,6 +89,18 @@ const emptyTechs = (): Record<TechId, boolean> => ({
 })
 export const teamTechs: Record<TechId, boolean>[] = TEAMS.map(emptyTechs)
 export const hasTech = (team: Team, id: TechId) => teamTechs[team][id]
+export const SCOUT_STEP = 4, SCOUT_N = 18
+export const teamScouted: Uint16Array[] = TEAMS.map(() => new Uint16Array(SCOUT_N * SCOUT_N))
+const scoutTick: number[] = TEAMS.map(() => 0)
+export function markScouted(team: Team, gx: number, gy: number) {
+ const sx = Math.floor(gx / SCOUT_STEP), sy = Math.floor(gy / SCOUT_STEP)
+ const stamp = ++scoutTick[team] & 0xffff || 1
+ const grid = teamScouted[team]
+ for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+  const nx = sx + dx, ny = sy + dy
+  if (nx >= 0 && nx < SCOUT_N && ny >= 0 && ny < SCOUT_N) grid[ny * SCOUT_N + nx] = stamp
+ }
+}
 export const teamSiegeTowerSpec: ('' | TowerSpec)[] = TEAMS.map(() => '')
 
 let nextObjId = 1, nextUnitId = 1
@@ -256,7 +268,7 @@ export function spawnUnit(kind: UnitKind, team: Team, i: number, jitter = true):
   id, team, kind, i, x, y, shown: { x, y, bob: 0 },
   dx: 0, dy: 0, facing: 0, route: [],
   goalObj: -1, goalAnchor: -1, seekResource: '', attackUnit: -1, attackObj: -1, repairObj: -1, tendObj: -1, attackMoveCell: -1,
-  stance: 'aggressive', guardCell: -1,
+  stance: 'aggressive', guardCell: -1, roaming: false,
   relic: -1,
   time: 0, atkCd: 0, cargo: '', amount: 0,
   hp, maxHp: hp, flash: 0, frame: 0
@@ -272,19 +284,20 @@ export function removeUnit(u: Unit) {
 }
 
 /** Replaces a unit's target. Anything not given is cleared; `goalAnchor` is left for the caller. */
-export function setOrder(u: Unit, order: { goalObj?: number; attackUnit?: number; attackObj?: number; repairObj?: number; tendObj?: number; attackMoveCell?: number } = {}) {
+export function setOrder(u: Unit, order: { goalObj?: number; attackUnit?: number; attackObj?: number; repairObj?: number; tendObj?: number; attackMoveCell?: number; roaming?: boolean } = {}) {
  u.goalObj = order.goalObj ?? -1
  u.attackUnit = order.attackUnit ?? -1
  u.attackObj = order.attackObj ?? -1
  u.repairObj = order.repairObj ?? -1
  u.tendObj = order.tendObj ?? -1
  u.attackMoveCell = order.attackMoveCell ?? -1
+ u.roaming = order.roaming ?? false
  u.seekResource = ''
 }
 
 export const isMilitary = (u: Unit) => u.kind !== 'villager'
 export const isIdleMilitary = (u: Unit) =>
- u.kind !== 'villager' && u.attackUnit < 0 && u.attackObj < 0 && !u.route.length && u.attackMoveCell < 0 && u.goalObj < 0 && u.relic < 0
+ u.kind !== 'villager' && !u.roaming && u.attackUnit < 0 && u.attackObj < 0 && !u.route.length && u.attackMoveCell < 0 && u.goalObj < 0 && u.relic < 0
 
 export type VillagerTask = Resource | 'build' | 'idle' | 'other'
 export function villagerTask(u: Unit): VillagerTask {
@@ -296,7 +309,7 @@ export function villagerTask(u: Unit): VillagerTask {
  const resource = o && item[o.type]
  if (resource) return resource
  if (u.goalAnchor >= 0) return 'Wood'
- return u.attackUnit >= 0 || u.attackObj >= 0 || u.route.length || u.seekResource ? 'other' : 'idle'
+ return u.roaming || u.attackUnit >= 0 || u.attackObj >= 0 || u.route.length || u.seekResource ? 'other' : 'idle'
 }
 
 // ---------------------------------------------------------------- Starting over
@@ -313,6 +326,8 @@ export function clearMatch() {
  projectiles.length = 0; healSprings.length = 0; meteors.length = 0
  teamAge.fill(1)
  favorAcc.fill(0)
+ for (const g of teamScouted) g.fill(0)
+ scoutTick.fill(0)
  for (const r of teamRelics) r.length = 0
  for (const cd of gpCooldown) cd.heal = cd.meteor = 0
  for (const ab of teamAbilities) ab.cooldown = ab.heal = ab.meteor = 0

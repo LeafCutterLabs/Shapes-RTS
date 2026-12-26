@@ -17,7 +17,7 @@ import { lookAtCell, toScreen, view } from './view'
 const screen = (x: number, y: number) => { const s = toScreen(x, y); return { sx: s.x, sy: s.y } }
 const describeUnit = (u: Unit) => ({
  id: u.id, team: u.team, kind: u.kind, x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp,
- cargo: u.cargo, relic: u.relic, attackMoveCell: u.attackMoveCell, stance: u.stance, guardCell: u.guardCell, shown: { ...u.shown }, selected: selected.has(u), ...screen(u.x, u.y - 10)
+ cargo: u.cargo, relic: u.relic, attackMoveCell: u.attackMoveCell, stance: u.stance, guardCell: u.guardCell, roaming: u.roaming, shown: { ...u.shown }, selected: selected.has(u), ...screen(u.x, u.y - 10)
 })
 const describeObj = (o: WorldObj) => ({
  id: o.id, type: o.type, team: o.team, name: names[o.type], x: o.x, y: o.y, w: o.w, h: o.h, axis: o.axis,

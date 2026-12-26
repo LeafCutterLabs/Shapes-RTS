@@ -114,7 +114,7 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
 
   // 3. Accelerate sim just until Rusher launches wave 1 (~2 min game time) and verify Conqueror is still quiet
   await p.evaluate(() => { window.__fast = 10 })
-  await p.waitForFunction(() => window.__oliveBay.aiWaves[1] >= 1, null, { timeout: 30000 })
+  await p.waitForFunction(() => window.__oliveBay.aiWaves[1] >= 1, null, { timeout: 30000, polling: 100 })
   await p.evaluate(() => { window.__fast = 1 })
   const waveCheck = await p.evaluate(() => ({
    waves: window.__oliveBay.aiWaves.slice(1),

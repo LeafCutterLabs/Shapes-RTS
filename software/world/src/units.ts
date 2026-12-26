@@ -7,7 +7,7 @@ import { emit } from './events'
 import { cell, idx, N, px, py, X, Y } from './grid'
 import { canReach, cellOf, clearLine, forestEdge, goCell, goObj, homeCell, pathToObj, sendToGather, walkable } from './paths'
 import {
- addFavor, buildings, game, growingTrees, hasTech, isAlly, isEnemy, isTree, nextRand, objs, relicGatherMult, removeObj, stocks, teamRelics, teamSiegeTowerSpec, techFavorMult, techGatherMult, townCenter, townCenters, unitById, unitDamageMult, unitRange, units
+ addFavor, buildings, game, growingTrees, hasTech, isAlly, isEnemy, isTree, markScouted, nextRand, objs, relicGatherMult, removeObj, SCOUT_N, SCOUT_STEP, stocks, teamRelics, teamScouted, teamSiegeTowerSpec, techFavorMult, techGatherMult, townCenter, townCenters, unitById, unitDamageMult, unitRange, units
 } from './state'
 import type { Unit, WorldObj } from './state'
 
@@ -398,6 +398,39 @@ function meanderForResource(u: Unit) {
  if (!moved) u.seekResource = ''
 }
 
+/** Picks the nearest unexplored (or oldest-visited) walkable land sector for a roaming scout. */
+function nextRoamTarget(u: Unit) {
+ const at = cellOf(u)
+ if (at < 0) return
+ const fx = X(at), fy = Y(at)
+ markScouted(u.team, fx, fy)
+ const grid = teamScouted[u.team]
+ const candidates: { cell: number; score: number }[] = []
+ // Prefer sectors never explored (stamp === 0); once all explored, revisit oldest-visited sectors.
+ for (let sy = 1; sy < SCOUT_N - 1; sy++) for (let sx = 1; sx < SCOUT_N - 1; sx++) {
+  const cx = sx * SCOUT_STEP + 2, cy = sy * SCOUT_STEP + 2
+  const ci = idx(cx, cy)
+  if (!walkable(ci, u.team)) continue
+  const d = Math.hypot(cx - fx, cy - fy)
+  if (d < 5) continue
+  const stamp = grid[sy * SCOUT_N + sx]
+  // Unexplored sectors (stamp === 0) always beat explored ones; add small deterministic jitter so multiple scouts fan out.
+  const score = (stamp === 0 ? 0 : 1000 + stamp) + d + nextRand() * 6
+  candidates.push({ cell: ci, score })
+ }
+ candidates.sort((a, b) => a.score - b.score)
+ for (const c of candidates.slice(0, 8)) {
+  if (goCell(u, c.cell)) return
+ }
+ // Fallback: random nearby walkable step if boxed in
+ for (let tries = 0; tries < 6; tries++) {
+  const angle = nextRand() * Math.PI * 2, dist = 6 + nextRand() * 8
+  const tx = Math.max(4, Math.min(N - 5, Math.round(fx + Math.cos(angle) * dist)))
+  const ty = Math.max(4, Math.min(N - 5, Math.round(fy + Math.sin(angle) * dist)))
+  if (goCell(u, idx(tx, ty))) return
+ }
+}
+
 // ----------------------------------------------------------------
 export function tickUnit(u: Unit, dt: number) {
  u.flash = Math.max(0, u.flash - dt)
@@ -475,6 +508,20 @@ export function tickUnit(u: Unit, dt: number) {
     return
    }
   } else u.goalObj = -1
+ }
+ // Auto-Scout / Roam: explores unexplored & obscured areas without getting stuck fighting.
+ if (u.roaming) {
+  if (u.route.length) {
+   step(u, dt)
+   if ((u.time += dt) >= 0.45) {
+    u.time = 0
+    const at = cellOf(u)
+    if (at >= 0) markScouted(u.team, X(at), Y(at))
+   }
+  } else {
+   nextRoamTarget(u)
+  }
+  return
  }
  // Attack-moving soldiers engage enemies spotted along the way; idle soldiers also pick fights per stance.
  if (u.kind !== 'villager' && u.relic < 0 && (!u.route.length || u.attackMoveCell >= 0)) {

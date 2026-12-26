@@ -63,13 +63,45 @@ export function closeBuild() {
  else closeMenus()
 }
 
+function addKeyBadge(b: HTMLElement, key: string) {
+ b.dataset.hk = key.toLowerCase()
+ const hk = document.createElement('kbd')
+ hk.className = 'hk'; hk.textContent = key.toUpperCase()
+ b.append(hk)
+}
+
+const TRAIN_KEY: Record<UnitKind, string> = {
+ villager: 'v', hero: 'h', infantry: 'i', ranged: 'r', cavalry: 'c', myth: 'm',
+ ballista: 'g', catapult: 'c', siege_tower: 'v', trebuchet: 't'
+}
+const ABILITY_KEY: Record<AbilityUpgrade, string> = { cooldown: 'f', heal: 'e', meteor: 'm' }
+const TECH_KEY: Record<string, string> = {
+ boilingOil: 'o', longSight: 'n', economyTools: 't', plow: 'p',
+ copperWeapons: 'e', copperArmor: 'f', masonry: 'm', divineFavor: 'f', siegeEngineers: 'j'
+}
+
+/** Handles keyboard shortcuts while a building action/train menu is open. */
+export function triggerBuildingKey(key: string, shift: boolean): boolean {
+ if (ui.menu !== 'train') return false
+ const k = key.toLowerCase()
+ const btn = panel.querySelector(`button[data-hk="${k}"]:not(:disabled)`) as HTMLButtonElement | null
+ if (!btn) return false
+ if (shift && btn.dataset.kind) {
+  const auto = document.getElementById('auto_' + btn.dataset.kind) as HTMLButtonElement | null
+  if (auto) { auto.click(); return true }
+ }
+ btn.click()
+ return true
+}
+
 // ---------------------------------------------------------------- Training
 function trainButton(o: WorldObj, kind: UnitKind) {
- const spec = UNIT_SPECS[kind], team = game.myTeam
+ const spec = UNIT_SPECS[kind], team = game.myTeam, hk = TRAIN_KEY[kind]
  const toggleAuto = () => issueCmd({ t: 'toggleAuto', team, objId: o.id, kind })
  const { b, title, small } = iconButton(unitSprite(kind, TEAM_HUE[team]), spec.name, costText([[spec.food, 'f'], [spec.wood, 'w'], [spec.gold, 'g'], [spec.favor, '✦']]))
  b.id = 'train_' + kind; b.dataset.kind = kind
- b.title = `${spec.role} · Left-click to train 1, right-click to toggle Auto-queue`
+ b.title = `${spec.role} · [${hk.toUpperCase()}] train 1, [Shift+${hk.toUpperCase()}] or right-click to toggle Auto-queue`
+ addKeyBadge(b, hk)
  const queued = document.createElement('span')
  queued.className = 'qbadge'
  title.insertBefore(queued, small)
@@ -109,7 +141,8 @@ function ageUpButton(o: WorldObj, target: NextAge) {
  label.className = 'age-lbl'
  title.prepend(label)
  b.id = 'ageUpBtn'; b.className = 'ageup-btn'; b.type = 'button'
- b.title = `Advance to ${spec.name}: ${spec.unlock}`
+ b.title = `Advance to ${spec.name} [U]: ${spec.unlock}`
+ addKeyBadge(b, 'u')
  const percent = () => `${Math.round((o.ageUp?.prog ?? 0) * 100)}%`
  b.onclick = () => {
   if (o.ageUp) return hint(`Advancing to ${spec.name} (${percent()})…`)
@@ -145,7 +178,8 @@ function upgradeButton(o: WorldObj) {
  label.className = 'age-lbl'
  title.prepend(label)
  b.id = 'upgradeBtn'; b.className = 'upgrade-btn'; b.type = 'button'
- b.title = `Upgrade ${names[o.type]} to Lv ${target}: ${spec.desc}`
+ b.title = `Upgrade ${names[o.type]} to Lv ${target} [U]: ${spec.desc}`
+ addKeyBadge(b, 'u')
  const percent = () => `${Math.round((o.upgrade?.prog ?? 0) * 100)}%`
  b.onclick = () => {
   if (o.upgrade) return hint(`Upgrading ${names[o.type]} to Lv ${target} (${percent()})…`)
@@ -173,7 +207,8 @@ function destroyButton(o: WorldObj) {
  icon.className = 'act-icon'; icon.textContent = '✕'
  label.textContent = baseLabel; small.textContent = baseSub
  title.append(label, small); b.append(icon, title)
- b.title = `${baseLabel} ${names[o.type]} (click twice to confirm)`
+ b.title = `${baseLabel} ${names[o.type]} [X or Del] (press twice to confirm)`
+ addKeyBadge(b, 'x')
  let confirming = false, timer = 0
  const reset = () => {
   confirming = false; clearTimeout(timer)
@@ -212,7 +247,8 @@ function abilityUpgradeButton(ability: AbilityUpgrade) {
  const lvSpec = spec.levels[cur], cost = { food: lvSpec.food, gold: lvSpec.gold }
  label.textContent = `${spec.name} Lv ${cur + 1}`
  small.textContent = `${lvSpec.food}f + ${lvSpec.gold}g · ${lvSpec.desc}`
- b.title = `Upgrade ${spec.name} to Lv ${cur + 1}: ${lvSpec.desc}`
+ b.title = `Upgrade ${spec.name} to Lv ${cur + 1} [${ABILITY_KEY[ability].toUpperCase()}]: ${lvSpec.desc}`
+ addKeyBadge(b, ABILITY_KEY[ability])
  b.onclick = () => {
   if (!canPay(team, cost)) return hint(`Gather ${lvSpec.food} food + ${lvSpec.gold} gold to upgrade ${spec.name}.`)
   issueCmd({ t: 'upgradeAbility', team, ability })
@@ -238,7 +274,9 @@ function techButton(spec: TechSpec) {
  const costStr = costText([[spec.food, 'f'], [spec.wood, 'w'], [spec.stone, 's'], [spec.gold, 'g']])
  label.textContent = spec.name
  small.textContent = `${costStr} · ${spec.desc}`
- b.title = `Research ${spec.name}: ${spec.desc}`
+ const thk = TECH_KEY[spec.id]
+ b.title = `Research ${spec.name}${thk ? ` [${thk.toUpperCase()}]` : ''}: ${spec.desc}`
+ if (thk) addKeyBadge(b, thk)
  b.onclick = () => {
   if (!canPay(team, cost)) {
    return hint(`Gather ${costText([[spec.food, ' food'], [spec.wood, ' wood'], [spec.stone, ' stone'], [spec.gold, ' gold']])} to research ${spec.name}.`)
@@ -265,8 +303,10 @@ function towerSpecButton(o: WorldObj, spec: TowerSpec) {
  const label = document.createElement('b')
  label.className = 'age-lbl'
  title.prepend(label)
+ const shk = spec === 'oil' ? 'o' : 'l'
  b.id = 'spec_' + spec; b.className = cls; b.type = 'button'
- b.title = `Choose ${def.name} (mutually exclusive): ${def.desc}`
+ b.title = `Choose ${def.name} [${shk.toUpperCase()}] (mutually exclusive): ${def.desc}`
+ addKeyBadge(b, shk)
  const percent = () => `${Math.round((o.specProg?.prog ?? 0) * 100)}%`
  b.onclick = () => {
   if (o.specProg?.target === spec) return hint(`Upgrading to ${def.name} (${percent()})…`)
@@ -295,8 +335,10 @@ function siegeTowerSpecButton(spec: TowerSpec) {
  const cost = { wood: def.wood, gold: def.gold }
  const costStr = costText([[def.wood, 'w'], [def.gold, 'g']])
  const { b } = iconButton(sprite, `${def.icon} ${def.name}`, `${costStr} · ${def.desc}`)
+ const shk = spec === 'oil' ? 'o' : 'l'
  b.id = 'siege_spec_' + spec; b.className = cls; b.type = 'button'
- b.title = `Choose ${def.name} (mutually exclusive): ${def.desc}`
+ b.title = `Choose ${def.name} [${shk.toUpperCase()}] (mutually exclusive): ${def.desc}`
+ addKeyBadge(b, shk)
  b.onclick = () => {
   if (teamSiegeTowerSpec[team]) return
   if (!canPay(team, cost)) return hint(`Gather ${def.wood} wood + ${def.gold} gold for ${def.name}.`)

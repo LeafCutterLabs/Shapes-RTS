@@ -24,9 +24,9 @@ button,select,label,input{pointer-events:auto;cursor:pointer;background:#fff2cf;
 
 #minimap{inset:auto 12px 12px auto;width:220px;height:110px;cursor:pointer;filter:drop-shadow(0 3px 8px #0a1d2488)}
 footer{right:244px;align-items:flex-end}
-#hint{flex:1 1 180px;min-width:160px;padding:8px 12px}
-#play{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-#play button{padding:8px 10px}
+#hint{flex:1 1 160px;min-width:140px;padding:7px 10px;font-size:13.5px}
+#play{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+#play button{padding:6px 8px;font-size:13px}
 @media(max-width:760px){#minimap{width:132px;height:66px;right:6px;bottom:6px}footer{right:6px}#hint{flex:0 0 calc(100% - 140px);max-width:none}#play,#editbar{flex-basis:calc(100% - 140px);max-width:calc(100% - 140px)}}
 
 details{position:relative;pointer-events:auto}
@@ -74,6 +74,8 @@ summary{cursor:pointer;list-style:none}
 .relic-chip{background:#341f47!important;border-color:#d89eff99!important;color:#f3d4ff!important}
 #atkMove{background:#ffd2b8;border-color:#c95c34;color:#3d1408;font-weight:700}
 #atkMove.active{background:#ff6b3d;color:#fff;box-shadow:0 0 0 2px #fff,0 0 12px #ff7b47}
+#roamBtn{background:#c2f5ff;border-color:#2c9cb8;color:#0b313d;font-weight:700}
+#roamBtn.active{background:#18a2bf;color:#fff;box-shadow:0 0 0 2px #fff,0 0 12px #6cf0ff}
 #stances{display:inline-flex;align-items:stretch}
 #stances button{padding:7px 9px;font-size:13px;font-weight:700;border-radius:0;background:#e8e3d2;color:#23383e;border-color:#b89c62}
 #stances button:first-child{border-top-left-radius:9px;border-bottom-left-radius:9px}
@@ -96,10 +98,15 @@ summary{cursor:pointer;list-style:none}
 #mpBtn{background:#9be3ff;border-color:#4aa3c7;color:#11303d}
 #teamBadge{padding:7px 11px;border-radius:9px;font-size:13px;border:1px solid #ffffff55;color:#fff;font-weight:700}
 
-#banner,#lobby,#soloModal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0a1d2499;pointer-events:auto;z-index:20;padding:12px}
-#banner .box,#lobby .box,#soloModal .box{background:#132f39f8;border:2px solid #ffdb87;border-radius:14px;padding:22px 26px;box-shadow:0 12px 36px #00000077;max-width:580px;width:100%;max-height:92vh;overflow:auto}
+#banner,#lobby,#soloModal,#keysModal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0a1d2499;pointer-events:auto;z-index:20;padding:12px}
+#banner .box,#lobby .box,#soloModal .box,#keysModal .box{background:#132f39f8;border:2px solid #ffdb87;border-radius:14px;padding:22px 26px;box-shadow:0 12px 36px #00000077;max-width:620px;width:100%;max-height:92vh;overflow:auto}
 #banner .box{text-align:center;max-width:420px}
-#banner h2,#lobby h2,#soloModal h2{margin:0 0 6px 0;font:bold 24px Georgia;color:#ffdb87}
+#banner h2,#lobby h2,#soloModal h2,#keysModal h2{margin:0 0 6px 0;font:bold 24px Georgia;color:#ffdb87}
+.keys-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;margin:10px 0 14px;font-size:13px;font-weight:500}
+@media(max-width:560px){.keys-grid{grid-template-columns:1fr}}
+.keys-sec h3{margin:0 0 6px;font:700 13px system-ui;color:#ffdb87;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid #ffdb8733;padding-bottom:3px}
+.keys-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:2px 0;color:#d6e9ec}
+.keys-row kbd{background:#0d222a;border:1px solid #ffdb8766;color:#ffdf8d;border-radius:4px;padding:1px 6px;font:700 11px ui-monospace,monospace;white-space:nowrap}
 #lobby .sub,#soloModal .sub{margin:0 0 14px 0;font-size:13px;font-weight:500;color:#d6e9ec}
 .count-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .count-bar span{font-size:13px;color:#ffdb87;margin-right:4px}
@@ -177,7 +184,8 @@ summary{cursor:pointer;list-style:none}
     <span id=idleMilCount>0</span>
   </button>
   <span class=panel id=fps></span>
-  <button type=button id=muteBtn aria-label="Toggle sound" title="Toggle sound effects">🔊</button>
+  <button type=button id=muteBtn aria-label="Toggle sound" title="Toggle sound effects (N)">🔊</button>
+  <button type=button id=keysBtn aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">⌨ ?</button>
   <details><summary class=panel>Block key</summary><div class=panel id=legend></div></details>
   <button id=soloBtn>Solo setup</button>
   <button id=mpBtn>Multiplayer</button>
@@ -191,7 +199,7 @@ summary{cursor:pointer;list-style:none}
 <footer>
   <div id=plans hidden></div>
   <div id=hint class=panel>Loading village…</div>
-  <div id=play><button id=build>Build</button> <button id=atkMove hidden aria-label="Attack-Move" title="Attack-Move (Q) · Click map to march and fight enemies on sight">⚔ Attack</button> <span id=stances hidden><button type=button id=stanceAgg title="Aggressive stance · Chase enemies on sight">⚔ Aggro</button><button type=button id=stanceDef title="Defensive stance · Guard area and return to post">🛡 Defend</button><button type=button id=stanceHold title="Stand Ground · Hold position and fight only in range">⚓ Hold</button></span> <span id=groups hidden></span> <button id=all>Select all</button> <button type=button id=allMil hidden aria-label="Select all military" title="Select all military units (M) · Double-click to center">⚔ Army</button> <button id=box>Box select</button> <button id=clear>Clear</button> <button type=button id=killBtn class=destroy-btn hidden aria-label="Delete selected units" title="Delete selected units (Delete) to free population · Click twice to confirm">✕ Delete</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power · Click map to call a Meteor Strike">☄ Meteor</button></div>
+  <div id=play><button id=build>Build</button> <button id=atkMove hidden aria-label="Attack-Move" title="Attack-Move [Q] · Click map to march and fight enemies on sight">⚔ Attack</button> <button type=button id=roamBtn hidden aria-label="Auto-Scout Roam" title="Auto-Scout / Roam [O] · Automatically explores unexplored & obscured areas">🧭 Roam</button> <span id=stances hidden><button type=button id=stanceAgg title="Aggressive stance [Z] · Chase enemies on sight">⚔ Aggro</button><button type=button id=stanceDef title="Defensive stance [X] · Guard area and return to post">🛡 Defend</button><button type=button id=stanceHold title="Stand Ground [C] · Hold position and fight only in range">⚓ Hold</button></span> <span id=groups hidden></span> <button id=all title="Select all units [Ctrl+A]">Select all</button> <button type=button id=allMil hidden aria-label="Select all military" title="Select all military units [M] · Double-tap to center">⚔ Army</button> <button id=box>Box select</button> <button id=clear title="Clear selection [Esc]">Clear</button> <button type=button id=killBtn class=destroy-btn hidden aria-label="Delete selected units" title="Delete selected units [Delete] to free population · Press twice to confirm">✕ Delete</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power [F or Alt+H] · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power [G or Alt+M] · Click map to call a Meteor Strike">☄ Meteor</button></div>
   <div id=editbar hidden><select id=brush aria-label="Map brush"></select><button id=undo>Undo</button><button id=save>Save map</button><button id=exportMap>Export</button><label>Import<input type=file hidden id=upload accept=".json"></label><button id=reset>Original</button></div>
 </footer>
 
@@ -260,6 +268,54 @@ summary{cursor:pointer;list-style:none}
       <button id=cancelSoloBtn>Cancel</button>
       <button id=startSoloBtn>Start Solo Match</button>
     </div>
+  </div>
+</div>
+
+<div id=keysModal hidden>
+  <div class=box>
+    <h2>Keyboard Shortcuts</h2>
+    <div class=keys-grid>
+      <div class=keys-sec>
+        <h3>Building Selected</h3>
+        <div class=keys-row><span>Upgrade building / Advance Age</span><kbd>U</kbd></div>
+        <div class=keys-row><span>Destroy / Cancel build (×2)</span><kbd>X / Del</kbd></div>
+        <div class=keys-row><span>TC: Villager / Hero</span><kbd>V / H</kbd></div>
+        <div class=keys-row><span>Barracks: Hoplite / Toxotes / Hippeus</span><kbd>I / R / C</kbd></div>
+        <div class=keys-row><span>Blacksmith: Crossbow / Catapult / Tower / Treb</span><kbd>G / C / V / T</kbd></div>
+        <div class=keys-row><span>Temple: Hero / Colossus</span><kbd>H / M</kbd></div>
+        <div class=keys-row><span>Toggle Auto-queue on unit</span><kbd>Shift + Key</kbd></div>
+        <div class=keys-row><span>Oil / Sun specialization</span><kbd>O / L</kbd></div>
+      </div>
+      <div class=keys-sec>
+        <h3>Villager Quick-Build</h3>
+        <div class=keys-row><span>House / Farm / Resource Depot</span><kbd>H / F / D</kbd></div>
+        <div class=keys-row><span>Barracks / Blacksmith / Temple</span><kbd>B / K / E</kbd></div>
+        <div class=keys-row><span>Watch Tower / Wall / Gate</span><kbd>T / W / G</kbd></div>
+        <div class=keys-row><span>Plant Tree / Town Center</span><kbd>P / C</kbd></div>
+        <div class=keys-row><span>Rotate Gatehouse</span><kbd>R</kbd></div>
+        <div class=keys-row><span>Cycle production buildings</span><kbd>Tab</kbd></div>
+      </div>
+      <div class=keys-sec>
+        <h3>Army &amp; Selection</h3>
+        <div class=keys-row><span>Attack-Move</span><kbd>Q</kbd></div>
+        <div class=keys-row><span>Auto-Scout / Roam fog</span><kbd>O</kbd></div>
+        <div class=keys-row><span>Stances: Aggro / Defend / Hold</span><kbd>Z / X / C</kbd></div>
+        <div class=keys-row><span>Control Groups (assign / add / recall)</span><kbd>Ctrl / Shift / 1–9</kbd></div>
+        <div class=keys-row><span>Idle Villager / Idle Military</span><kbd>. / ,</kbd></div>
+        <div class=keys-row><span>All Military (×2 center) / All Units</span><kbd>M / Ctrl+A</kbd></div>
+        <div class=keys-row><span>Delete selected units (×2)</span><kbd>Del</kbd></div>
+      </div>
+      <div class=keys-sec>
+        <h3>Camera &amp; God Powers</h3>
+        <div class=keys-row><span>Pan camera</span><kbd>WASD / Arrows</kbd></div>
+        <div class=keys-row><span>Zoom in / out</span><kbd>+ / −</kbd></div>
+        <div class=keys-row><span>Center selection / Home TC</span><kbd>Space / H</kbd></div>
+        <div class=keys-row><span>Healing Spring / Meteor Strike</span><kbd>F / G · Alt+H / M</kbd></div>
+        <div class=keys-row><span>Mute sound / Cancel</span><kbd>N / Esc</kbd></div>
+        <div class=keys-row><span>Toggle this cheat sheet</span><kbd>?</kbd></div>
+      </div>
+    </div>
+    <div class=l-actions><button id=closeKeysBtn>Close (Esc)</button></div>
   </div>
 </div>
 

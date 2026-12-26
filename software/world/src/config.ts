@@ -85,7 +85,7 @@ export const plans: Plan[] = [
  { type: T.BARRACKS, key: 'b', wood: 100, stone: 20, work: 18 },
  { type: T.BLACKSMITH, key: 'k', wood: 110, stone: 35, work: 18 },
  { type: T.TEMPLE, key: 'e', wood: 100, stone: 40, work: 18 },
- { type: T.TOWER, key: 't', wood: 40, stone: 40, work: 16 },
+ { type: T.TOWER, key: 't', wood: 50, stone: 50, work: 17 },
  { type: T.WALL, key: 'w', wood: 0, stone: 5, work: 3 },
  { type: T.GATE, key: 'g', wood: 30, stone: 15, work: 14 },
  { type: T.OLIVE, key: 'p', wood: 5, stone: 0, work: 2.5 },
@@ -227,7 +227,7 @@ export const UNIT_SPECS: Record<UnitKind, UnitSpec> = {
  villager: { kind: 'villager', name: 'Villager', role: 'Gather, build & pray', hp: 45, speed: 68, dmg: 6, range: 1.35, reload: 1.15, food: 50, wood: 0, gold: 0, favor: 0, trainTime: 5 },
  infantry: { kind: 'infantry', name: 'Hoplite', role: 'Strong vs Cavalry', hp: 115, speed: 64, dmg: 14, range: 1.4, reload: 1.0, bonusVs: 'cavalry', food: 60, wood: 0, gold: 30, favor: 0, trainTime: 5 },
  ranged: { kind: 'ranged', name: 'Toxotes', role: 'Strong vs Infantry', hp: 75, speed: 66, dmg: 11, range: 5.5, reload: 1.2, bonusVs: 'infantry', food: 0, wood: 45, gold: 35, favor: 0, trainTime: 5 },
- cavalry: { kind: 'cavalry', name: 'Hippeus', role: 'Fast · vs Ranged', hp: 140, speed: 98, dmg: 15, range: 1.5, reload: 1.0, bonusVs: 'ranged', food: 50, wood: 0, gold: 60, favor: 0, trainTime: 6 },
+ cavalry: { kind: 'cavalry', name: 'Hippeus', role: 'Fast · vs Ranged', hp: 160, speed: 102, dmg: 16, range: 1.5, reload: 1.0, bonusVs: 'ranged', food: 50, wood: 0, gold: 60, favor: 0, trainTime: 6 },
  hero: { kind: 'hero', name: 'Hero', role: 'Strong vs Myth · Self-heals', hp: 165, speed: 74, dmg: 18, range: 1.5, reload: 0.95, bonusVs: 'myth', food: 85, wood: 0, gold: 55, favor: 0, trainTime: 6 },
  myth: { kind: 'myth', name: 'Colossus', role: 'Heroic Myth · Strong vs Humans & Buildings', hp: 360, speed: 54, dmg: 32, range: 1.6, reload: 1.25, buildingMult: 1.8, food: 140, wood: 0, gold: 140, favor: 15, trainTime: 8 },
  ballista: { kind: 'ballista', name: 'Giant Crossbow', role: 'Siege · Long-range bolts vs Infantry', hp: 135, speed: 46, dmg: 26, range: 8.0, reload: 1.8, bonusVs: 'infantry', buildingMult: 1.5, projectile: 'bolt', food: 0, wood: 100, gold: 60, favor: 0, trainTime: 7 },
@@ -270,37 +270,37 @@ const NORMAL = { think: 1.5, maxAge: 3 as Age, raidWarning: 0 }
 export const AI_STYLES: Record<AiStyle, AiStyleSpec> = {
  balanced: {
   id: 'balanced', name: 'Standard', desc: 'Balanced economy, mixed army & steady attacks',
-  firstWave: 170, waveEvery: 65, raidMax: 8, maxArmy: 14, minRaidSize: 4, maxTowers: 1, keepHome: 0,
-  mix: ['infantry', 'ranged', 'cavalry'], targetVils: 12,
-  ratios: { Food: 0.40, Wood: 0.25, Stone: 0.10, Gold: 0.25 },
+  firstWave: 165, waveEvery: 60, raidMax: 12, maxArmy: 20, minRaidSize: 4, maxTowers: 1, keepHome: 0,
+  mix: ['infantry', 'ranged', 'cavalry'], targetVils: 13,
+  ratios: { Food: 0.38, Wood: 0.26, Stone: 0.10, Gold: 0.26 },
   defendRadius: 11, targetPref: 'tc', ...NORMAL
  },
  rusher: {
   id: 'rusher', name: 'Rusher', desc: 'Fast Food & Gold economy pumping early Cavalry raids',
-  firstWave: 115, waveEvery: 48, raidMax: 7, maxArmy: 14, minRaidSize: 3, maxTowers: 0, keepHome: 0,
+  firstWave: 115, waveEvery: 48, raidMax: 11, maxArmy: 19, minRaidSize: 3, maxTowers: 1, keepHome: 0,
   mix: ['cavalry', 'cavalry', 'infantry', 'cavalry', 'ranged'], targetVils: 10,
-  ratios: { Food: 0.46, Wood: 0.10, Stone: 0.0, Gold: 0.44 },
-  defendRadius: 7, targetPref: 'economy', ...NORMAL
+  ratios: { Food: 0.44, Wood: 0.14, Stone: 0.04, Gold: 0.38 },
+  defendRadius: 9, targetPref: 'economy', ...NORMAL
  },
  turtle: {
   id: 'turtle', name: 'Defender', desc: 'Mines Stone for Watch Towers with archer defense',
-  firstWave: 235, waveEvery: 95, raidMax: 8, maxArmy: 15, minRaidSize: 4, maxTowers: 3, keepHome: 5,
-  mix: ['ranged', 'ranged', 'infantry', 'ranged'], targetVils: 12,
-  ratios: { Food: 0.28, Wood: 0.30, Stone: 0.22, Gold: 0.20 },
-  defendRadius: 16, targetPref: 'tc', ...NORMAL
+  firstWave: 235, waveEvery: 90, raidMax: 10, maxArmy: 18, minRaidSize: 4, maxTowers: 1, keepHome: 3,
+  mix: ['ranged', 'ranged', 'infantry', 'ranged'], targetVils: 13,
+  ratios: { Food: 0.32, Wood: 0.28, Stone: 0.16, Gold: 0.24 },
+  defendRadius: 14, targetPref: 'tc', ...NORMAL
  },
  archer: {
   id: 'archer', name: 'Marksman', desc: 'Heavy Wood & Gold economy training Toxotes squads',
-  firstWave: 145, waveEvery: 58, raidMax: 8, maxArmy: 15, minRaidSize: 4, maxTowers: 1, keepHome: 0,
-  mix: ['ranged', 'ranged', 'ranged', 'infantry'], targetVils: 12,
-  ratios: { Food: 0.24, Wood: 0.42, Stone: 0.04, Gold: 0.30 },
+  firstWave: 155, waveEvery: 58, raidMax: 11, maxArmy: 19, minRaidSize: 4, maxTowers: 1, keepHome: 0,
+  mix: ['ranged', 'ranged', 'ranged', 'infantry'], targetVils: 13,
+  ratios: { Food: 0.28, Wood: 0.38, Stone: 0.06, Gold: 0.28 },
   defendRadius: 10, targetPref: 'army', ...NORMAL
  },
  boomer: {
   id: 'boomer', name: 'Conqueror', desc: 'Booms villagers early, ages up fast & trains Colossi',
-  firstWave: 215, waveEvery: 68, raidMax: 10, maxArmy: 18, minRaidSize: 5, maxTowers: 1, keepHome: 0,
+  firstWave: 180, waveEvery: 60, raidMax: 14, maxArmy: 24, minRaidSize: 5, maxTowers: 1, keepHome: 0,
   mix: ['cavalry', 'infantry', 'ranged', 'cavalry', 'infantry'], targetVils: 16,
-  ratios: { Food: 0.44, Wood: 0.20, Stone: 0.06, Gold: 0.30 },
+  ratios: { Food: 0.42, Wood: 0.22, Stone: 0.06, Gold: 0.30 },
   defendRadius: 12, targetPref: 'tc', ...NORMAL
  }
 }

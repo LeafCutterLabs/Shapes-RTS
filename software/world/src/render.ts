@@ -93,6 +93,12 @@ const cargoCube = (r: Resource) => resourcePrism(6.5, 6.5, 6.5, cargoColors[r])
 function drawUnit(u: Unit, now: number) {
  const { x, y, bob } = u.shown, big = u.kind === 'myth' || isSiegeKind(u.kind)
  if (selected.has(u)) { disc(x, y, big ? 15 : 10.5, '#fffac6'); disc(x, y, big ? 12.5 : 8.5, '#2582a2') }
+ if (u.roaming && u.team === game.myTeam) {
+  ctx.save()
+  ctx.strokeStyle = '#6cf0ffbb'; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3])
+  ring(x, y, big ? 17 : 12.5, (big ? 17 : 12.5) * 0.46)
+  ctx.restore()
+ }
  disc(x, y, big ? 12.5 : u.kind === 'cavalry' ? 9 : 7, '#382d2377')
  const frac = u.hp / u.maxHp
  let anim = 0

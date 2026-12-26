@@ -22,6 +22,7 @@ import type { Stance, Unit, WorldObj } from './state'
 interface Commands {
  move: { ids: number[]; ci: number; wx: number; wy: number }
  attackMove: { ids: number[]; ci: number; wx: number; wy: number }
+ roam: { ids: number[] }
  setStance: { ids: number[]; stance: Stance }
  pickupRelic: { ids: number[]; objId: number }
  gather: { ids: number[]; objId: number }
@@ -513,6 +514,18 @@ const handlers: Handlers = {
    : stance === 'defensive' ? 'Defensive (guard post & return)'
    : 'Stand Ground (hold position)'
   tell(mine, `${soldiers.length} soldier${soldiers.length === 1 ? '' : 's'} set to ${label}`)
+ },
+
+ roam({ team, ids }, mine) {
+  const group = pickUnits(team, ids)
+  if (!group.length) return
+  const stop = group.every(u => u.roaming)
+  for (const u of group) {
+   if (stop) { u.roaming = false; u.route = [] }
+   else { setOrder(u, { roaming: true }); u.goalAnchor = -1; u.route = [] }
+  }
+  if (mine) { emit.sound('cmd'); emit.changed() }
+  tell(mine, stop ? `${group.length} stopped roaming` : `${group.length} auto-scouting unexplored areas (press O again or right-click to stop)`)
  },
 
  pickupRelic({ team, ids, objId }, mine) {
