@@ -3,10 +3,10 @@ import { abilityHealStats, abilityMeteorStats, AGE_NAME, AGE_ROMAN, RELIC_SPECS,
 import type { GodPower, Resource } from './config'
 import { cooldownRate, GOD_POWERS } from './combat'
 import { closeMenus, updateMenu } from './menus'
-import { game, gpCooldown, isIdleMilitary, isMilitary, myStock, popCap, popUsed, teamAbilities, teamAge, teamRelics, units, villagerTask } from './state'
+import { game, gpCooldown, isIdleMilitary, isMilitary, myStock, popCap, popUsed, teamAbilities, teamAge, teamRelics, townCenter, units, villagerTask } from './state'
 import type { VillagerTask } from './state'
 import { controlGroups, hint, selectControlGroup, selected, setBoxing, ui } from './ui'
-import { $, lookAt } from './view'
+import { $, lookAt, zoomTo } from './view'
 
 export function villagerCounts() {
  const c: Record<VillagerTask, number> = { Food: 0, Wood: 0, Stone: 0, Gold: 0, Favor: 0, build: 0, idle: 0, other: 0 }
@@ -42,6 +42,16 @@ const badge = (id: string, n: number) => show(id + '.badge', n, n => {
 
 export function syncHud() {
  ui.hudDirty = false
+ if (game.watching) {
+  for (const {team, kind} of game.seats) {
+   if (kind !== 'ai') continue
+   const btn = $('watchTeam' + team) as HTMLButtonElement
+   btn.disabled = !townCenter(team)
+   const label = TEAM_NAME[team] + (btn.disabled ? ' - out' : ' / ' + AGE_ROMAN[teamAge[team]] + ' / ' + popUsed(team))
+   if (btn.textContent !== label) btn.textContent = label
+  }
+  return
+ }
  const team = game.myTeam, used = popUsed(team), cap = popCap(team), counts = villagerCounts(), age = teamAge[team]
  text('popVal', `${used}/${cap}`)
  toggle('popChip', 'full', used >= cap)
@@ -119,8 +129,29 @@ export function syncHud() {
 
 export function updateTeamBadge() {
  const el = $('teamBadge'), rivals = game.seats.filter(s => s.kind === 'ai')
+ const panel = $('spectators'), speed = $('watchSpeed') as HTMLSelectElement
+ panel.hidden = !game.watching
+ panel.replaceChildren(speed)
+ speed.value = '1'
+ speed.onchange = () => { game.watchSpeed = Number(speed.value); speed.blur() }
  el.hidden = game.mode === 'classic'
  el.style.background = game.mode === 'solo' && !rivals.length ? '#2b8a57' : TEAM_CSS[game.myTeam]
+ if (game.watching) {
+  el.textContent = 'God View | ' + rivals.length + ' AI | Age / Population'
+  el.style.background = '#18374a'
+  for (const { team, name } of rivals) {
+   const btn = document.createElement('button')
+   btn.id = 'watchTeam' + team
+   btn.style.setProperty('--team', TEAM_CSS[team])
+   btn.title = name + ' - focus Town Center'
+   btn.onclick = () => {
+    const tc = townCenter(team)
+    if (tc) { zoomTo(1); lookAt(tc.cx, tc.cy) }
+   }
+   panel.append(btn)
+  }
+  return
+ }
  if (game.mode === 'lan') el.textContent = `${TEAM_NAME[game.myTeam]} · ${game.seats[game.myTeam].name || TEAM_NAME[game.myTeam]}`
  else if (!rivals.length) el.textContent = 'Solo · Peaceful Sandbox'
  else el.textContent = `Solo · ${rivals.length} AI (${rivals.length > 1 && new Set(rivals.map(s => s.allyGroup)).size === 1 ? 'All vs You' : 'FFA'})${rivals[0].aiLevel === 'easy' ? ' · Easy' : ''}`

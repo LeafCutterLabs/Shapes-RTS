@@ -15,6 +15,7 @@ export const post = (path: string, body: Record<string, unknown> = {}) => fetch(
 })
 
 export function issueCmd(cmd: GameCmd) {
+ if (game.watching) return
  if (game.mode !== 'lan') applyCmd(cmd)
  else if (lan.pid) post('cmd', { cmd }).catch(() => { })
 }

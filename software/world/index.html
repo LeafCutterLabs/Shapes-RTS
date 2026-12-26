@@ -133,6 +133,11 @@ summary{cursor:pointer;list-style:none}
 .lan-box{background:#0d222a;border:1px solid #e9cb8c55;border-radius:8px;padding:8px 12px;font:13px monospace;color:#9be3ff;margin-bottom:14px;word-break:break-all}
 .l-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
 #startMpBtn,#startSoloBtn{background:#7cf29c;border-color:#34a853;color:#0e2e19;font-weight:700}
+body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){display:none!important}
+#spectators{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+#spectators button{border-left:6px solid var(--team);font-size:13px}
+#spectators button:disabled{opacity:.65}
+@media(max-width:760px){#spectators{max-width:calc(100% - 140px)}}
 </style>
 <canvas></canvas>
 <header>
@@ -197,6 +202,7 @@ summary{cursor:pointer;list-style:none}
   <button id=minus aria-label="Zoom out">−</button>
 </aside>
 <footer>
+  <div id=spectators hidden><select id=watchSpeed aria-label="Playback speed"><option value=0>Pause</option><option value=1 selected>1&times;</option><option value=2>2&times;</option><option value=4>4&times;</option><option value=8>8&times;</option></select></div>
   <div id=plans hidden></div>
   <div id=hint class=panel>Loading village…</div>
   <div id=play><button id=build>Build</button> <button id=atkMove hidden aria-label="Attack-Move" title="Attack-Move [Q] · Click map to march and fight enemies on sight">⚔ Attack</button> <button type=button id=roamBtn hidden aria-label="Auto-Scout Roam" title="Auto-Scout / Roam [O] · Automatically explores unexplored & obscured areas">🧭 Roam</button> <span id=stances hidden><button type=button id=stanceAgg title="Aggressive stance [Z] · Chase enemies on sight">⚔ Aggro</button><button type=button id=stanceDef title="Defensive stance [X] · Guard area and return to post">🛡 Defend</button><button type=button id=stanceHold title="Stand Ground [C] · Hold position and fight only in range">⚓ Hold</button></span> <span id=groups hidden></span> <button id=all title="Select all units [Ctrl+A]">Select all</button> <button type=button id=allMil hidden aria-label="Select all military" title="Select all military units [M] · Double-tap to center">⚔ Army</button> <button id=box>Box select</button> <button id=clear title="Clear selection [Esc]">Clear</button> <button type=button id=killBtn class=destroy-btn hidden aria-label="Delete selected units" title="Delete selected units [Delete] to free population · Press twice to confirm">✕ Delete</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power [F or Alt+H] · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power [G or Alt+M] · Click map to call a Meteor Strike">☄ Meteor</button></div>
@@ -239,7 +245,8 @@ summary{cursor:pointer;list-style:none}
     <h2>Solo Skirmish Setup</h2>
     <p class=sub>Choose 0 enemies for a peaceful sandbox, or battle 1–5 AI rivals with different playstyles.</p>
     <div class=count-bar id=soloCountBar>
-      <span>AI Enemies:</span>
+      <label><input type=checkbox id=godView> God View &middot; Watch AI</label>
+      <span id=countLabel>AI Enemies:</span>
       <button class=count-btn data-n=0>0</button>
       <button class=count-btn data-n=1>1</button>
       <button class=count-btn data-n=2>2</button>
@@ -253,7 +260,7 @@ summary{cursor:pointer;list-style:none}
         <option value=normal selected>Normal AI</option>
       </select>
       <select id=soloMap aria-label="Solo map">
-        <option value=six_shores>Six Shores (0–5 AI)</option>
+        <option value=six_shores>Six Shores (0–5 rivals)</option>
         <option value=olive_bay>Olive Bay (Classic · 0–1 AI)</option>
         <option value=custom>My Saved Custom Map</option>
       </select>

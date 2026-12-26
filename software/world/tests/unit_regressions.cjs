@@ -9,6 +9,8 @@ const { text } = esbuild.buildSync({
    export { count, idx } from './src/grid'
    export { drawFuelSprite } from './src/sprites'
    export { addObj, clearMatch, game, loadObjects, objs, spawnUnit, teamTechs, unitRange } from './src/state'
+   export { damageObj } from './src/combat'
+   export { emit } from './src/events'
    export { tickUnit } from './src/units'
   `,
   resolveDir: path.join(__dirname, '..'),
@@ -127,3 +129,18 @@ resetFlatMap()
 }
 
 console.log('ALL UNIT & SPRITE REGRESSION TESTS PASSED!')
+
+// A spectator has no stake in Blue's survival.
+{
+ resetFlatMap()
+ game.watching = true
+ game.seats = ['Blue', 'Red', 'Green'].map((name, team) => ({ team, name, kind: 'ai', allyGroup: team }))
+ const bases = game.seats.map(({ team }) => addObj(T.TOWN_CENTER, 10 + team * 15, 10, 0, team))
+ let winner
+ mod.exports.emit.gameOver = (_, name) => { winner = name }
+ mod.exports.damageObj(bases[0], Infinity)
+ assert.equal(game.over, '')
+ assert.equal(winner, undefined)
+ mod.exports.damageObj(bases[1], Infinity)
+ assert.equal(winner, 'Green')
+}

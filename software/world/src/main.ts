@@ -46,7 +46,7 @@ function frame(now: number) {
  frames++
  if (now - fpsAt > 1000) { $('fps').textContent = Math.round(frames * 1000 / (now - fpsAt)) + ' FPS'; frames = 0; fpsAt = now }
  tickInput(dt)
- if (game.mode !== 'lan') simStep(dt) // LAN matches step when the server sends a turn
+ if (game.mode !== 'lan') for (let i = 0; i < game.watchSpeed; i++) simStep(dt) // LAN matches step when the server sends a turn
  tickSmooth(dt, game.mode === 'lan')
  tickParticles(dt)
  tickPings(dt)

@@ -18,6 +18,8 @@ import { clearControlGroups, hint, selected, selectText, setAttackMove, setPower
 import { $, home } from './view'
 
 export interface SoloConfig {
+ watching?: boolean
+ blueStyle?: AiStyle
  enemyCount: number
  mapName: 'six_shores' | 'olive_bay' | 'custom'
  diplomacy: 'ffa' | 'all_vs_me'
@@ -54,10 +56,14 @@ function spawnVillagers({ team, kind }: SeatInfo) {
 
 // ---------------------------------------------------------------- Starting a match
 interface Setup {
+ watching?: boolean
  mode: typeof game.mode; myTeam: Team; seats: SeatInfo[]; layout: MapLayout; seed: number
  firstRaid: (team: Team) => number
 }
 function begin(s: Setup) {
+ game.watching = !!s.watching
+ game.watchSpeed = 1
+ document.body.classList.toggle('watching', game.watching)
  game.mode = s.mode; game.myTeam = s.myTeam; game.seats = s.seats
  closeMenus(); selected.clear(); clearControlGroups(); setPower(null); setAttackMove(false)
  clearMatch(); clearEffects(); clearAlerts(); resetFog()
@@ -92,14 +98,14 @@ export function startClassic() {
 }
 
 export function startSolo(cfg: SoloConfig) {
- const enemies = Math.max(0, Math.min(5, Math.round(cfg.enemyCount)))
- soloConfig = { ...cfg, styles: cfg.styles.slice(0, 5), mapName: enemies > 1 ? 'six_shores' : cfg.mapName }
+ const enemies = Math.max(cfg.watching ? 1 : 0, Math.min(5, Math.round(cfg.enemyCount)))
+ soloConfig = { ...cfg, styles: cfg.styles.slice(0, 5), mapName: cfg.watching || enemies > 1 ? 'six_shores' : cfg.mapName }
  try { localStorage.oliveBayLevel = cfg.level } catch { }
- const allied = cfg.diplomacy === 'all_vs_me', { mapName } = soloConfig
+ const allied = !cfg.watching && cfg.diplomacy === 'all_vs_me', { mapName } = soloConfig
  const seats = TEAMS.map((team): SeatInfo => {
-  if (team === 0) return { ...localPlayer }
+  if (team === 0 && !cfg.watching) return { ...localPlayer }
   if (team > enemies) return emptySeat(team)
-  const aiStyle = cfg.styles[team - 1] ?? AI_STYLE_ORDER[(team - 1) % AI_STYLE_ORDER.length]
+  const aiStyle = team === 0 ? cfg.blueStyle ?? 'balanced' : cfg.styles[team - 1] ?? AI_STYLE_ORDER[(team - 1) % AI_STYLE_ORDER.length]
   return { team, kind: 'ai', pid: null, name: `${TEAM_NAME[team]} (${AI_STYLES[aiStyle].name})`, allyGroup: allied ? 1 : team, aiStyle, aiLevel: cfg.level }
  })
  let layout: MapLayout
@@ -110,7 +116,7 @@ export function startSolo(cfg: SoloConfig) {
  }
  setEditing(false)
  begin({
-  mode: 'solo', myTeam: 0, seats, layout,
+  mode: 'solo', watching: cfg.watching, myTeam: 0, seats, layout,
   seed: 1337 + enemies * 97 + (allied ? 31 : 7),
   firstRaid: t => seats[t].kind !== 'ai' ? 9999 : cfg.level === 'easy' ? easyFirstRaid(seats[t]) : AI_STYLES[seats[t].aiStyle!].firstWave + (t - 1) * 4
  })
@@ -144,6 +150,10 @@ export function showResult(outcome: 'victory' | 'defeat', winner: string) {
   : lan ? `${winner || TEAM_NAME[game.myTeam]} wins the match!`
   : rivals > 1 ? `You defeated all ${rivals} AI rivals and claimed the island!`
   : 'You defeated the enemy outpost and secured the island!'
+ if (game.watching) {
+  $('bannerTitle').textContent = 'Match complete'
+  $('bannerMsg').textContent = winner ? winner + ' wins!' : 'Draw'
+ }
  $('restartBtn').textContent = lan ? 'Back to Lobby' : 'Play again'
  $('bannerSetupBtn').hidden = lan
  $('banner').hidden = false

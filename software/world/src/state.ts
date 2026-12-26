@@ -53,6 +53,7 @@ export interface Projectile {
 
 // ---------------------------------------------------------------- Match state
 export const game = {
+ watching: false, watchSpeed: 1,
  myTeam: 0 as Team,
  mode: 'classic' as 'classic' | 'solo' | 'lan',
  editing: false,

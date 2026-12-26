@@ -129,7 +129,7 @@ function checkMatchEnd() {
  for (const o of buildings.values()) {
   if (o.type === T.TOWN_CENTER && game.seats[o.team].kind !== 'empty') alive.add(game.seats[o.team].allyGroup)
  }
- const survived = alive.has(game.seats[game.myTeam].allyGroup)
+ const survived = game.watching || alive.has(game.seats[game.myTeam].allyGroup)
  if (survived && alive.size > 1) return
  const winners = playing.filter(s => alive.has(s.allyGroup)).map(s => s.name || TEAM_NAME[s.team])
  game.over = survived ? 'victory' : 'defeat'

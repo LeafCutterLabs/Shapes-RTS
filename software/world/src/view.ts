@@ -1,5 +1,5 @@
 // The camera, the canvas and conversions between screen and world pixels.
-import { gxToPx, gyToPy } from './grid'
+import { CELL, N, gxToPx, gyToPy } from './grid'
 import { game, townCenter } from './state'
 
 export const $ = (id: string) => document.getElementById(id)!
@@ -24,7 +24,7 @@ export const toScreen = (x: number, y: number) => ({ x: (x - view.x) * view.zoom
 /** Zooms while keeping the world point under (x, y) still. */
 export function zoomTo(zoom: number, x = view.w / 2, y = view.h / 2) {
  const p = toWorld(x, y)
- view.zoom = clamp(zoom, 0.38, 2.7)
+ view.zoom = clamp(zoom, game.watching ? 0.12 : 0.38, 2.7)
  view.x = p.x - (x - view.w / 2) / view.zoom; view.y = p.y - (y - view.h / 2) / view.zoom
 }
 export function pan(dx: number, dy: number) {
@@ -35,6 +35,11 @@ export function lookAt(x: number, y: number) { view.x = x; view.y = y }
 export const lookAtCell = (gx: number, gy: number) => lookAt(gxToPx(gx, gy), gyToPy(gx, gy))
 
 export function home() {
+ if (game.watching) {
+  lookAt(0, 0)
+  view.zoom = Math.max(0.12, Math.min(view.w / (2 * N * CELL + 80), (view.h - 150) / (N * CELL)))
+  return
+ }
  const tc = townCenter(game.myTeam)
  lookAt(tc ? tc.cx : 0, tc ? tc.cy + 20 : 20)
  view.zoom = Math.max(0.56, Math.min(view.w / 1060, view.h / 660, 1.35))

@@ -34,6 +34,7 @@ function closestUnit(list: Unit[], p: Point, reach: number): Unit | undefined {
 interface Tap { p: Point; at: number; shift: boolean; ctrl: boolean; right: boolean; touch: boolean }
 
 function tap(e: PointerEvent) {
+ if (game.watching) return
  unlockSfx()
  const p = toWorld(e.clientX, e.clientY), at = cell(p.x, p.y)
  const t: Tap = { p, at, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, right: e.button === 2, touch: e.pointerType === 'touch' }
@@ -250,6 +251,7 @@ canvas.onpointerdown = e => {
  pointers.set(e.pointerId, last)
  start = pointers.size === 1 ? last : null
  button = e.button; dragged = panning = selecting = false
+ if (game.watching) return
  if (button !== 0) { ui.wall = null; return }
  if ((ui.plan?.type === T.WALL || ui.plan?.type === T.OLIVE) && pointers.size === 1) {
   const p = toWorld(last.x, last.y), at = cell(p.x, p.y)
@@ -272,7 +274,7 @@ canvas.onpointermove = e => {
  if (!start) return
  if (Math.hypot(p.x - start.x, p.y - start.y) > 5) dragged = true
  if (ui.wall) dragWall(p)
- else if (dragged && (button !== 0 || (e.pointerType === 'touch' && !selecting))) {
+ else if (dragged && (game.watching || button !== 0 || (e.pointerType === 'touch' && !selecting))) {
   panning = true
   canvas.style.cursor = 'grabbing'
   pan((last.x - p.x) / view.zoom, (last.y - p.y) / view.zoom)
@@ -415,6 +417,13 @@ window.addEventListener('keydown', e => {
  if (!$('lobby').hidden) return
  if (k === '?' || (k === '/' && !game.editing)) {
   e.preventDefault(); $('keysModal').hidden = false; return
+ }
+ if (game.watching) {
+  if (k in PAN_KEYS) held.add(k)
+  else if (k === 'h' || k === 'home') home()
+  else if (k === 'n') $('muteBtn').click()
+  else if (['=', '+', '-', '_'].includes(k)) zoomTo(view.zoom * ('=+'.includes(k) ? 1.25 : 0.8))
+  return
  }
  // Ctrl+A selects all own units
  if ((e.ctrlKey || e.metaKey) && k === 'a' && !game.editing) {

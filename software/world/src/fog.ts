@@ -56,6 +56,10 @@ function reveal(cx: number, cy: number, radius: number) {
 
 /** Recomputes live vision for the local player's alliance. */
 export function updateFog() {
+ if (game.watching) {
+  if (fog[0] !== FOG_VISIBLE) { fog.fill(FOG_VISIBLE); fogVersion++ }
+  return
+ }
  if (game.editing) return
  prevFog.set(fog)
  for (let i = 0; i < count; i++) if (fog[i] === FOG_VISIBLE) fog[i] = FOG_EXPLORED
