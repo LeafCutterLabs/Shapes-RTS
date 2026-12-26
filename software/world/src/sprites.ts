@@ -1,5 +1,5 @@
 // Draws every building, unit and resource as cached isometric block art.
-import { T } from './config'
+import { isSiegeKind, T } from './config'
 import type { UnitKind } from './config'
 import { CELL } from './grid'
 
@@ -61,10 +61,10 @@ export class Sprite {
  }
 }
 
-function isoHelpers(c: CanvasRenderingContext2D, hue: number, ghost: boolean, swap = false) {
+function isoHelpers(c: CanvasRenderingContext2D, hue: number, ghost: boolean, swap = false, sat = 76) {
  const paint = (light: number) =>
-  ghost ? `hsla(${hue} 70% ${Math.min(82, light + 12)}% / 0.16)` : `hsl(${hue} 76% ${light}%)`
- const stroke = ghost ? `hsla(${hue} 76% 78% / 0.56)` : `hsl(${hue} 76% 24%)`
+  ghost ? `hsla(${hue} ${Math.min(sat, 70)}% ${Math.min(82, light + 12)}% / 0.16)` : `hsl(${hue} ${sat}% ${light}%)`
+ const stroke = ghost ? `hsla(${hue} ${sat}% 78% / 0.56)` : `hsl(${hue} ${sat}% 24%)`
  const proj = (x: number, y: number, z: number): [number, number] => {
   const ax = swap ? y : x
   const ay = swap ? x : y
@@ -171,14 +171,19 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    if (tier >= 2) gold.slab(12, merlZ, 4)
   })
  } else if (t === T.HOUSE) {
-  // House: 2x2 cell footprint, sized to match the Resource Depot's main block (22x24x19)
-  sp = new Sprite(84, 72, 42, 46, (c, ghost) => {
+  // House: 2x2 cell footprint, seamless single gable growing taller on upgrade (variant 0=Lv 1, 1=Lv 2, 2=Lv 3)
+  const tier = Math.max(0, Math.min(2, variant))
+  sp = new Sprite(84, 98, 42, 72, (c, ghost) => {
    const { face } = isoHelpers(c, hue, ghost)
-   const sx = 11, sy = 12, eave = 12, ridge = 19
+   const gold = isoHelpers(c, 45, ghost)
+   const sx = 11, sy = 12
+   const eave = 12 + tier * 8
+   const ridge = eave + 7 + tier * 0.5
    face(59, [-sx, -sy, eave], [0, -sy, ridge], [0, sy, ridge], [-sx, sy, eave])
    face(41, [-sx, sy, 0], [sx, sy, 0], [sx, sy, eave], [0, sy, ridge], [-sx, sy, eave])
    face(53, [sx, -sy, 0], [sx, sy, 0], [sx, sy, eave], [sx, -sy, eave])
    face(69, [0, -sy, ridge], [0, sy, ridge], [sx, sy, eave], [sx, -sy, eave])
+   if (tier >= 2) gold.box(-1.5, -sy - 0.3, ridge - 1, 3, sy * 2 + 0.6, 2.2)
   })
  } else if (t === T.FARM) {
   // Farm: 3x3 cells = 51x51 world units
@@ -212,6 +217,17 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    face(66, [-18.5, -19.5, 59], [-4, -19.5, 56], [-4, -19.5, 47], [-18.5, -19.5, 50])
    // Low training rack block in front courtyard
    box(6, 6, 5, 14, 14, 7)
+  })
+ } else if (t === T.BLACKSMITH) {
+  // Blacksmith: 3x3 clean geometric forge (plinth, workshop hall, tall chimney stack, side forge hearth)
+  sp = new Sprite(118, 118, 59, 84, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const gold = isoHelpers(c, 36, ghost, false, 84)
+   team.slab(46, 0, 4)
+   team.box(-19, -19, 4, 24, 30, 19)
+   team.box(-19, -19, 23, 9, 9, 17)
+   team.box(7, -8, 4, 11, 16, 8)
+   gold.box(9, -6, 12, 7, 12, 2.2)
   })
  } else if (t === T.TEMPLE) {
   // Temple: 3x3 clean geometric sanctuary (stepped plinth, inner block, 4 corner pillars, flat roof)
@@ -436,6 +452,76 @@ function rotBox(
  helpers.box(minX, minY, z0, Math.abs(x1 - x0), Math.abs(y1 - y0), dz)
 }
 
+/** True 3D isometric wheel standing vertically on a siege engine's left/right flank. */
+function drawWheel(c: CanvasRenderingContext2D, f: number, r: number, z: number, rad: number, dir: number, ghost: boolean, hue: number) {
+ const pts: [number, number][] = []
+ for (let k = 0; k < 12; k++) {
+  const a = (k / 12) * Math.PI * 2
+  pts.push(projLocal(f + Math.cos(a) * rad, r, z + Math.sin(a) * rad, dir))
+ }
+ c.beginPath()
+ c.moveTo(pts[0][0], pts[0][1])
+ for (let k = 1; k < pts.length; k++) c.lineTo(pts[k][0], pts[k][1])
+ c.closePath()
+ c.fillStyle = ghost ? `hsla(${hue} 70% 62% / 0.14)` : '#5c3c1e'
+ c.fill()
+ c.lineWidth = ghost ? 1.0 : 1.35
+ c.strokeStyle = ghost ? `hsla(${hue} 76% 78% / 0.6)` : '#23160c'
+ c.stroke()
+ if (!ghost) {
+  // Subtle cross-spokes
+  c.strokeStyle = '#382210'; c.lineWidth = 0.9
+  for (const [a, b] of [[0, 6], [3, 9]]) {
+   c.beginPath(); c.moveTo(pts[a][0], pts[a][1]); c.lineTo(pts[b][0], pts[b][1]); c.stroke()
+  }
+ }
+}
+
+/** Draws a dark recessed vertical arrow slit on a face in local (f, r, z) coordinates. */
+function drawSlit(c: CanvasRenderingContext2D, f0: number, r0: number, f1: number, r1: number, z0: number, z1: number, dir: number, ghost: boolean, flash = false) {
+ const p0 = projLocal(f0, r0, z0, dir), p1 = projLocal(f1, r1, z0, dir)
+ const p2 = projLocal(f1, r1, z1, dir), p3 = projLocal(f0, r0, z1, dir)
+ c.beginPath(); c.moveTo(p0[0], p0[1]); c.lineTo(p1[0], p1[1]); c.lineTo(p2[0], p2[1]); c.lineTo(p3[0], p3[1]); c.closePath()
+ c.fillStyle = ghost ? 'rgba(255,255,255,0.2)' : (flash ? '#fff099' : '#131d2b')
+ c.fill()
+}
+
+/** Draws a hinged 3D wooden drawbridge pivoting from (fBase, zBase) at angleRad (0=horizontal lowered, PI/2=vertical raised) with chains. */
+function drawBridge(c: CanvasRenderingContext2D, fBase: number, zBase: number, len: number, halfW: number, angleRad: number, dir: number, ghost: boolean, hue: number) {
+ const cf = Math.cos(angleRad), sf = Math.sin(angleRad)
+ const fTip = fBase + cf * len, zTip = zBase + sf * len
+ const thick = 2.0
+ // Thickness normal pointing outward/upward from the bridge hinge
+ const nf = sf * thick, nz = cf * thick
+ const poly = (light: number, pts: [number, number][]) => {
+  c.beginPath(); c.moveTo(pts[0][0], pts[0][1])
+  for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1])
+  c.closePath()
+  c.fillStyle = ghost ? `hsla(${hue} 70% ${Math.min(82, light + 12)}% / 0.16)` : `hsl(30 38% ${light}%)`
+  c.fill()
+  c.lineWidth = ghost ? 1.0 : 1.15
+  c.strokeStyle = ghost ? `hsla(${hue} 76% 78% / 0.56)` : 'hsl(30 38% 22%)'
+  c.stroke()
+ }
+ const p = (f: number, r: number, z: number) => projLocal(f, r, z, dir)
+ // Visible side thickness edge (whichever r flank faces camera)
+ const rSide = depthLocal(0, 1, dir) >= 0 ? halfW : -halfW
+ poly(40, [p(fBase, rSide, zBase), p(fTip, rSide, zTip), p(fTip + nf, rSide, zTip + nz), p(fBase + nf, rSide, zBase + nz)])
+ // Front lip edge
+ poly(48, [p(fTip, -halfW, zTip), p(fTip, halfW, zTip), p(fTip + nf, halfW, zTip + nz), p(fTip + nf, -halfW, zTip + nz)])
+ // Main plank deck face
+ poly(62, [p(fBase + nf, -halfW, zBase + nz), p(fBase + nf, halfW, zBase + nz), p(fTip + nf, halfW, zTip + nz), p(fTip + nf, -halfW, zTip + nz)])
+ // Drawbridge chains from upper tower to bridge tip when lowered/angled
+ if (!ghost && angleRad < 1.35) {
+  c.strokeStyle = '#2d3542'; c.lineWidth = 1.05
+  for (const r of [-halfW + 0.6, halfW - 0.6]) {
+   const [t0, t1] = p(fBase, r, zBase + 17)
+   const [b0, b1] = p(fTip + nf * 0.5, r, zTip + nz * 0.5)
+   c.beginPath(); c.moveTo(t0, t1); c.lineTo(b0, b1); c.stroke()
+  }
+ }
+}
+
 function drawUnitWeapon(c: CanvasRenderingContext2D, kind: UnitKind, hue: number, ghost: boolean, dir: number) {
  if (kind === 'villager') return
  const monoDark = ghost ? `hsla(${hue} 76% 78% / 0.6)` : `hsl(${hue} 76% 24%)`
@@ -556,10 +642,14 @@ function drawUnitWeapon(c: CanvasRenderingContext2D, kind: UnitKind, hue: number
 
 // Distinct, directional geometric team-colored unit sprites with signature weapons (and matching wireframe shells for fuel-gauge health).
 const unitCache = new Map<number, Sprite>()
-const UNIT_KIND_INDEX: Record<UnitKind, number> = { villager: 0, infantry: 1, ranged: 2, cavalry: 3, hero: 4, myth: 5 }
-export function unitSprite(kind: UnitKind, hue: number, dir = 0): Sprite {
+const UNIT_KIND_INDEX: Record<UnitKind, number> = {
+ villager: 0, infantry: 1, ranged: 2, cavalry: 3, hero: 4, myth: 5,
+ ballista: 6, catapult: 7, siege_tower: 8, trebuchet: 9
+}
+export function unitSprite(kind: UnitKind, hue: number, dir = 0, anim = 0): Sprite {
  const d = kind === 'villager' ? 0 : (dir & 3)
- const key = (hue * 8 + UNIT_KIND_INDEX[kind]) * 4 + d
+ const a = isSiegeKind(kind) ? (anim & 3) : 0
+ const key = ((hue * 16 + UNIT_KIND_INDEX[kind]) * 4 + d) * 4 + a
  const saved = unitCache.get(key)
  if (saved) return saved
 
@@ -623,7 +713,7 @@ export function unitSprite(kind: UnitKind, hue: number, dir = 0): Sprite {
    if (capeInFront) rotBox(gold, -7.2, -4.2, 3, 2.2, 8.4, 17, d)
    if (weaponInFront) drawUnitWeapon(c, 'hero', hue, ghost, d)
   })
- } else {
+ } else if (kind === 'myth') {
   // Colossus (Myth): broad monolith + golden crown + directional visor brow + 3D war-hammer with hammer face
   sp = new Sprite(68, 70, 34, 55, (c, ghost) => {
    const team = isoHelpers(c, hue, ghost)
@@ -635,6 +725,160 @@ export function unitSprite(kind: UnitKind, hue: number, dir = 0): Sprite {
    if (browInFront) rotBox(gold, 6.5, -5.4, 20.5, 3.0, 10.8, 4.5, d)
    gold.box(-6.2, -6.2, 27, 12.4, 12.4, 6.5)
    if (weaponInFront) drawUnitWeapon(c, 'myth', hue, ghost, d)
+  })
+ } else if (kind === 'ballista') {
+  // Giant Crossbow: wheeled team carriage + wooden prod + bowstring + tipped steel bolt (4-step fire anim)
+  sp = new Sprite(68, 58, 34, 40, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const wood = isoHelpers(c, 30, ghost, false, 38)
+   const steel = isoHelpers(c, 215, ghost, false, 14)
+   const outline = ghost ? `hsla(${hue} 76% 78% / 0.56)` : '#231c15'
+   const rNear = depthLocal(0, 1, d) >= 0 ? 6.2 : -6.2
+   const rFar = -rNear
+   drawWheel(c, -1, rFar, 4.2, 4.2, d, ghost, hue)
+   rotBox(team, -8, -5.5, 2.5, 16, 11, 6.5, d)
+   drawWheel(c, -1, rNear, 4.2, 4.2, d, ghost, hue)
+   rotBox(wood, -9, -2, 9, 19, 4, 3.5, d)
+   rotBox(wood, 3.5, -13, 9.5, 3.5, 26, 3.5, d)
+   // Bowstring animates: 0=cocked back, 1/2=snapped forward, 3=half-drawn
+   const strF = a === 0 ? -4.5 : a === 3 ? 0.0 : 4.8
+   const [sL0, sL1] = projLocal(5.0, -12.5, 12.2, d)
+   const [sM0, sM1] = projLocal(strF, 0, 12.6, d)
+   const [sR0, sR1] = projLocal(5.0, 12.5, 12.2, d)
+   c.strokeStyle = ghost ? outline : '#f0e6cc'; c.lineWidth = 1.05
+   c.beginPath(); c.moveTo(sL0, sL1); c.lineTo(sM0, sM1); c.lineTo(sR0, sR1); c.stroke()
+   // Steel bolt + metallic diamond tip (loaded on 0, half-loaded on 3, fired on 1/2)
+   if (a === 0 || a === 3) {
+    const shift = a === 3 ? -4.5 : 0
+    rotBox(steel, -3.5 + shift, -1.0, 12.5, 16.5, 2.0, 2.0, d)
+    const [tipX, tipY] = projLocal(18.5 + shift, 0, 13.5, d)
+    const [bLX, bLY] = projLocal(12.8 + shift, -2.5, 13.5, d)
+    const [bRX, bRY] = projLocal(12.8 + shift, 2.5, 13.5, d)
+    c.fillStyle = ghost ? `hsla(${hue} 70% 74% / 0.16)` : '#dce6f2'
+    c.strokeStyle = outline; c.lineWidth = 0.95
+    c.beginPath(); c.moveTo(tipX, tipY); c.lineTo(bLX, bLY); c.lineTo(bRX, bRY); c.closePath()
+    c.fill(); c.stroke()
+   } else if (a === 1 && !ghost) {
+    const [fx, fy] = projLocal(14, 0, 13.5, d)
+    c.fillStyle = '#fff199'
+    c.beginPath(); c.arc(fx, fy, 3.2, 0, Math.PI * 2); c.fill()
+   }
+  })
+ } else if (kind === 'catapult') {
+  // Catapult: wheeled wooden frame + team front mantlet + wide-swing 4-step throwing arm & stone boulder
+  sp = new Sprite(80, 74, 40, 54, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const wood = isoHelpers(c, 30, ghost, false, 38)
+   const rock = isoHelpers(c, 215, ghost, false, 14)
+   const outline = ghost ? `hsla(${hue} 76% 78% / 0.56)` : '#2a1f16'
+   const rNear = depthLocal(0, 1, d) >= 0 ? 7.4 : -7.4
+   const rFar = -rNear
+   drawWheel(c, -6.5, rFar, 3.5, 3.5, d, ghost, hue)
+   drawWheel(c, 6.5, rFar, 3.5, 3.5, d, ghost, hue)
+   rotBox(wood, -10, -7, 2.2, 20, 14, 6.0, d)
+   drawWheel(c, -6.5, rNear, 3.5, 3.5, d, ghost, hue)
+   drawWheel(c, 6.5, rNear, 3.5, 3.5, d, ghost, hue)
+   rotBox(team, 4.5, -7.2, 8.2, 5.5, 14.4, 9.5, d)
+   // Wide ~160° swing arc: 0=cocked down on deck, 1=whipped far forward (fire!), 2=upright rebound, 3=winching back
+   const armEnd: [number, number] = a === 0 ? [-13.5, 9.8] : a === 1 ? [13.5, 32.0] : a === 2 ? [4.5, 31.5] : [-10.0, 16.5]
+   const [a0x, a0y] = projLocal(4.5, 0, 10.5, d)
+   const [a1x, a1y] = projLocal(armEnd[0], 0, armEnd[1], d)
+   c.strokeStyle = outline; c.lineWidth = ghost ? 1.4 : 4.2
+   c.beginPath(); c.moveTo(a0x, a0y); c.lineTo(a1x, a1y); c.stroke()
+   if (!ghost) {
+    c.strokeStyle = '#8b5e34'; c.lineWidth = 2.4
+    c.beginPath(); c.moveTo(a0x, a0y); c.lineTo(a1x, a1y); c.stroke()
+   }
+   if (a === 0 || a === 3) {
+    rotBox(rock, armEnd[0] - 3.0, -3.1, Math.max(8.2, armEnd[1] - 2.0), 6.0, 6.2, 5.8, d)
+   } else if (a === 1 && !ghost) {
+    c.fillStyle = '#fff199cc'
+    c.beginPath(); c.arc(a1x, a1y, 4.0, 0, Math.PI * 2); c.fill()
+   }
+  })
+ } else if (kind === 'siege_tower') {
+  // Siege Tower: wheeled base + tall seamless team tower + arrow slits + hinged drawbridge lowering anim
+  sp = new Sprite(86, 86, 43, 66, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const wood = isoHelpers(c, 30, ghost, false, 38)
+   const rampInFront = depthLocal(1, 0, d) >= 0
+   const rNear = depthLocal(0, 1, d) >= 0 ? 8.4 : -8.4
+   const rFar = -rNear
+   // Drawbridge hinge angle: 0=raised upright (88°), 1=lowering (40°), 2=fully lowered bridge (0°), 3=raising (48°)
+   const bridgeAngle = a === 0 ? 1.53 : a === 1 ? 0.70 : a === 2 ? 0.0 : 0.84
+   const drawRamp = () => drawBridge(c, 8.6, 17.0, 16.5, 4.9, bridgeAngle, d, ghost, hue)
+   if (!rampInFront) drawRamp()
+   drawWheel(c, -5.5, rFar, 3.5, 3.5, d, ghost, hue)
+   drawWheel(c, 5.5, rFar, 3.5, 3.5, d, ghost, hue)
+   rotBox(wood, -9, -8, 2.2, 18, 16, 7.5, d)
+   drawWheel(c, -5.5, rNear, 3.5, 3.5, d, ghost, hue)
+   drawWheel(c, 5.5, rNear, 3.5, 3.5, d, ghost, hue)
+   rotBox(team, -8.5, -7.5, 9.7, 17, 15, 27.5, d)
+   // Clean vertical arrow slits on the visible upper tower faces
+   const frontVis = depthLocal(1, 0, d) >= 0
+   const rightVis = depthLocal(0, 1, d) >= 0
+   const flash = a === 1
+   if (frontVis) {
+    drawSlit(c, 8.6, -4.5, 8.6, -2.9, 25, 32, d, ghost, flash)
+    drawSlit(c, 8.6, 2.9, 8.6, 4.5, 25, 32, d, ghost, flash)
+   }
+   if (rightVis) {
+    drawSlit(c, -4.2, 7.6, -2.6, 7.6, 25, 32, d, ghost, false)
+    drawSlit(c, 2.6, 7.6, 4.2, 7.6, 25, 32, d, ghost, false)
+   } else {
+    drawSlit(c, -4.2, -7.6, -2.6, -7.6, 25, 32, d, ghost, false)
+    drawSlit(c, 2.6, -7.6, 4.2, -7.6, 25, 32, d, ghost, false)
+   }
+   rotBox(team, -9.2, -8.2, 37.2, 18.4, 16.4, 4, d)
+   if (rampInFront) drawRamp()
+  })
+ } else {
+  // Trebuchet: wheeled wooden base + team A-frame tower + big-swing counterweight, beam & flaming boulder anim
+  sp = new Sprite(94, 98, 47, 78, (c, ghost) => {
+   const team = isoHelpers(c, hue, ghost)
+   const wood = isoHelpers(c, 30, ghost, false, 38)
+   const steel = isoHelpers(c, 215, ghost, false, 14)
+   const fire = isoHelpers(c, 26, ghost, false, 88)
+   const outline = ghost ? `hsla(${hue} 76% 78% / 0.56)` : '#2a1f16'
+   const rNear = depthLocal(0, 1, d) >= 0 ? 8.4 : -8.4
+   const rFar = -rNear
+   // Swinging counterweight pendulum hanging from front arm tip bFront across pivot (0, 30.5)
+   const bFront: [number, number] = a === 0 ? [7.5, 36.5] : a === 1 ? [-3.5, 22.0] : a === 2 ? [1.5, 21.5] : [7.5, 33.5]
+   const bTip: [number, number] = a === 0 ? [-16.5, 9.2] : a === 1 ? [11.5, 51.0] : a === 2 ? [-2.5, 49.0] : [-13.5, 22.0]
+   const cwF = a === 0 ? 8.5 : a === 1 ? -5.5 : a === 2 ? 3.5 : 7.8
+   const cwZ = a === 0 ? 21.5 : a === 1 ? 8.5 : a === 2 ? 8.0 : 18.0
+   const weightInFront = depthLocal(cwF, 0, d) >= 0
+   const drawWeight = () => {
+    const [h0x, h0y] = projLocal(bFront[0], 0, bFront[1], d)
+    const [h1x, h1y] = projLocal(cwF, 0, cwZ + 8.5, d)
+    c.strokeStyle = ghost ? outline : '#3a424e'; c.lineWidth = ghost ? 1.0 : 2.0
+    c.beginPath(); c.moveTo(h0x, h0y); c.lineTo(h1x, h1y); c.stroke()
+    rotBox(steel, cwF - 3.6, -4.4, cwZ, 7.2, 8.8, 8.8, d)
+   }
+   drawWheel(c, -7, rFar, 3.4, 3.4, d, ghost, hue)
+   drawWheel(c, 7, rFar, 3.4, 3.4, d, ghost, hue)
+   rotBox(wood, -11, -8, 2.2, 22, 16, 4.8, d)
+   drawWheel(c, -7, rNear, 3.4, 3.4, d, ghost, hue)
+   drawWheel(c, 7, rNear, 3.4, 3.4, d, ghost, hue)
+   if (!weightInFront) drawWeight()
+   rotBox(team, -3, -6, 7, 6, 12, 23.5, d)
+   if (weightInFront) drawWeight()
+   const [b0x, b0y] = projLocal(bFront[0], 0, bFront[1], d)
+   const [b1x, b1y] = projLocal(bTip[0], 0, bTip[1], d)
+   c.strokeStyle = outline; c.lineWidth = ghost ? 1.4 : 4.4
+   c.beginPath(); c.moveTo(b0x, b0y); c.lineTo(b1x, b1y); c.stroke()
+   if (!ghost) {
+    c.strokeStyle = '#8b5e34'; c.lineWidth = 2.5
+    c.beginPath(); c.moveTo(b0x, b0y); c.lineTo(b1x, b1y); c.stroke()
+   }
+   if (a === 0 || a === 3) {
+    rotBox(fire, bTip[0] - 3.2, -3.2, Math.max(7.2, bTip[1] - 2.0), 6.4, 6.4, 6.4, d)
+   } else if (a === 1 && !ghost) {
+    c.fillStyle = '#ff9838dd'
+    c.beginPath(); c.arc(b1x, b1y, 5.4, 0, Math.PI * 2); c.fill()
+    c.fillStyle = '#fff199'
+    c.beginPath(); c.arc(b1x, b1y, 2.8, 0, Math.PI * 2); c.fill()
+   }
   })
  }
 

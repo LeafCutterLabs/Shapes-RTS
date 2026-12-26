@@ -1,5 +1,5 @@
 // Draws one frame.
-import { building, cargoColors, colors, footprint, T, TEAM_HUE } from './config'
+import { building, cargoColors, colors, footprint, isSiegeKind, T, TEAM_HUE, UNIT_SPECS } from './config'
 import type { Resource } from './config'
 import { AREA_SQUASH, areaDistance, powerBuildingRadius, powerRadius } from './combat'
 import { particles, pings, shockwaves } from './effects'
@@ -86,11 +86,18 @@ function drawLevelPips(o: WorldObj, sp: Sprite) {
 
 const cargoCube = (r: Resource) => resourcePrism(6.5, 6.5, 6.5, cargoColors[r])
 function drawUnit(u: Unit, now: number) {
- const { x, y, bob } = u.shown, big = u.kind === 'myth'
- if (selected.has(u)) { disc(x, y, big ? 14 : 10.5, '#fffac6'); disc(x, y, big ? 11.5 : 8.5, '#2582a2') }
- disc(x, y, big ? 11.5 : u.kind === 'cavalry' ? 9 : 7, '#382d2377')
+ const { x, y, bob } = u.shown, big = u.kind === 'myth' || isSiegeKind(u.kind)
+ if (selected.has(u)) { disc(x, y, big ? 15 : 10.5, '#fffac6'); disc(x, y, big ? 12.5 : 8.5, '#2582a2') }
+ disc(x, y, big ? 12.5 : u.kind === 'cavalry' ? 9 : 7, '#382d2377')
  const frac = u.hp / u.maxHp
- drawFuelSprite(ctx, unitSprite(u.kind, TEAM_HUE[u.team], u.facing), x, y + bob, frac, u.flash > 0, frac < 0.25 && Math.sin(now * 0.016) > 0)
+ let anim = 0
+ if (isSiegeKind(u.kind) && u.atkCd > 0) {
+  const elapsed = 1 - u.atkCd / UNIT_SPECS[u.kind].reload
+  if (elapsed < 0.18) anim = 1
+  else if (elapsed < 0.45) anim = 2
+  else if (elapsed < 0.82) anim = 3
+ }
+ drawFuelSprite(ctx, unitSprite(u.kind, TEAM_HUE[u.team], u.facing, anim), x, y + bob, frac, u.flash > 0, frac < 0.25 && Math.sin(now * 0.016) > 0)
  if (u.cargo) drawSprite(cargoCube(u.cargo), x, y - 22 + bob)
  if (u.relic >= 0) {
   ctx.strokeStyle = '#f5c2ffaa'; ctx.lineWidth = 1.6
@@ -161,12 +168,23 @@ function drawHealSprings() {
 const flight = (p: { t: number; dur: number }) => Math.max(0, Math.min(1, (p.t - drawDelay()) / p.dur))
 
 function drawProjectiles() {
- ctx.lineWidth = 2.4
  for (const p of projectiles) {
-  const at = (f: number): [number, number] => [p.sx + (p.tx - p.sx) * f, p.sy + (p.ty - p.sy) * f - Math.sin(f * Math.PI) * 26]
-  const f = flight(p)
-  ctx.strokeStyle = p.color
-  ctx.beginPath(); ctx.moveTo(...at(Math.max(0, f - 0.12))); ctx.lineTo(...at(f)); ctx.stroke()
+  const arc = p.kind === 'fireboulder' ? 84 : p.kind === 'boulder' ? 56 : p.kind === 'bolt' ? 14 : 26
+  const at = (f: number): [number, number] => [p.sx + (p.tx - p.sx) * f, p.sy + (p.ty - p.sy) * f - Math.sin(f * Math.PI) * arc]
+  const f = flight(p), [x, y] = at(f)
+  if (p.kind === 'boulder' || p.kind === 'fireboulder') {
+   const fire = p.kind === 'fireboulder'
+   ctx.strokeStyle = fire ? '#ff9c38aa' : '#9aa4b266'
+   ctx.lineWidth = fire ? 6.5 : 3.5
+   ctx.beginPath(); ctx.moveTo(...at(Math.max(0, f - 0.16))); ctx.lineTo(x, y); ctx.stroke()
+   ctx.fillStyle = fire ? '#ff5722' : '#6c7585'
+   ctx.beginPath(); ctx.arc(x, y, fire ? 6.2 : 4.6, 0, TAU); ctx.fill()
+   ctx.strokeStyle = fire ? '#fff199' : '#323842'; ctx.lineWidth = 1.2; ctx.stroke()
+  } else {
+   ctx.lineWidth = p.kind === 'bolt' ? 3.2 : 2.4
+   ctx.strokeStyle = p.color
+   ctx.beginPath(); ctx.moveTo(...at(Math.max(0, f - (p.kind === 'bolt' ? 0.16 : 0.12)))); ctx.lineTo(x, y); ctx.stroke()
+  }
  }
 }
 

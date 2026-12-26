@@ -1,5 +1,5 @@
 // What each unit does every step: fight, repair, build, gather and walk.
-import { farmFoodLoad, item, lumberCampBonus, names, RELIC_SPECS, SIEGE_DAMAGE, T, templeFavorMult, UNIT_SPECS } from './config'
+import { farmFoodLoad, isSiegeKind, item, lumberCampBonus, names, RELIC_SPECS, T, templeFavorMult, UNIT_SPECS } from './config'
 import type { Resource } from './config'
 import { damageObj, damageUnit, distToObj, distUnits, nearestEnemyBuilding, nearestEnemyUnit, nearestEnemyWall, shoot, withBonus } from './combat'
 import { spawnBurst } from './effects'
@@ -7,7 +7,7 @@ import { emit } from './events'
 import { cell, idx, N, px, py, X, Y } from './grid'
 import { canReach, cellOf, clearLine, forestEdge, goCell, goObj, homeCell, pathToObj, sendToGather, walkable } from './paths'
 import {
- addFavor, buildings, game, growingTrees, hasTech, isAlly, isEnemy, isTree, nextRand, objs, relicGatherMult, removeObj, stocks, teamRelics, techFavorMult, techGatherMult, townCenter, townCenters, unitById, unitDamageMult, units
+ addFavor, buildings, game, growingTrees, hasTech, isAlly, isEnemy, isTree, nextRand, objs, relicGatherMult, removeObj, stocks, teamRelics, techFavorMult, techGatherMult, townCenter, townCenters, unitById, unitDamageMult, unitRange, units
 } from './state'
 import type { Unit, WorldObj } from './state'
 
@@ -71,12 +71,12 @@ function strike(u: Unit) {
 const hitSound = (u: Unit, target: { team: number }) => { if (u.team === game.myTeam || target.team === game.myTeam) emit.sound('hit') }
 
 function fightUnit(u: Unit, foe: Unit, dt: number) {
- const spec = UNIT_SPECS[u.kind]
- if (distUnits(u, foe) <= spec.range) {
+ const spec = UNIT_SPECS[u.kind], range = unitRange(u.team, u.kind)
+ if (distUnits(u, foe) <= range) {
   faceToward(u, foe.x - u.x, foe.y - u.y)
   if (!strike(u)) return
   const dmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind))
-  if (spec.range > 2) shoot(u, u.x, u.y - 18, foe, dmg, spec.bonusVs)
+  if (range > 2) shoot(u, u.x, u.y - 22, foe, dmg, spec.bonusVs, { kind: spec.projectile, splash: spec.splash, buildingMult: spec.buildingMult })
   else { damageUnit(foe, withBonus(dmg, spec.bonusVs, foe, u.kind)); hitSound(u, foe) }
   return
  }
@@ -84,7 +84,7 @@ function fightUnit(u: Unit, foe: Unit, dt: number) {
  if (u.stance === 'defensive' && u.attackMoveCell < 0 && u.guardCell >= 0) {
   const foeCell = cellOf(foe)
   const foeDist = foeCell >= 0 ? Math.hypot(X(foeCell) - X(u.guardCell), Y(foeCell) - Y(u.guardCell)) : Infinity
-  if (distFromCell(u, u.guardCell) > DEFENSIVE_LEASH || foeDist > DEFENSIVE_LEASH + spec.range) {
+  if (distFromCell(u, u.guardCell) > DEFENSIVE_LEASH || foeDist > DEFENSIVE_LEASH + range) {
    u.attackUnit = -1
    goCell(u, u.guardCell)
    return
@@ -103,16 +103,16 @@ function fightUnit(u: Unit, foe: Unit, dt: number) {
 }
 
 function fightBuilding(u: Unit, target: WorldObj, dt: number) {
- const spec = UNIT_SPECS[u.kind]
- const defendRange = u.stance === 'stand' ? spec.range : Math.max(3.5, spec.range)
- const defender = u.kind !== 'villager' && nearestEnemyUnit(u, defendRange)
+ const spec = UNIT_SPECS[u.kind], range = unitRange(u.team, u.kind)
+ const defendRange = u.stance === 'stand' ? range : Math.max(3.5, range)
+ const defender = u.kind !== 'villager' && !isSiegeKind(u.kind) && nearestEnemyUnit(u, defendRange)
  if (defender) { u.attackUnit = defender.id; return }
- if (distToObj(u, target) <= spec.range + 0.35) {
+ if (distToObj(u, target) <= range + 0.35) {
   faceToward(u, target.cx - u.x, target.cy - u.y)
   if (!strike(u)) return
-  const dmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind) * (u.kind === 'myth' ? SIEGE_DAMAGE : 1))
-  if (spec.range > 2) shoot(u, u.x, u.y - 18, target, dmg)
-  else { damageObj(target, dmg); hitSound(u, target) }
+  const baseDmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind))
+  if (range > 2) shoot(u, u.x, u.y - 24, target, baseDmg, undefined, { kind: spec.projectile, splash: spec.splash, buildingMult: spec.buildingMult })
+  else { damageObj(target, Math.round(baseDmg * (spec.buildingMult ?? 1))); hitSound(u, target) }
   return
  }
  if (u.stance === 'stand') { u.attackObj = -1; u.route = []; return }

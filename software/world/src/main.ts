@@ -30,7 +30,7 @@ emit.gameOver = showResult
 emit.ageReached = (team, age) => {
  if (team !== game.myTeam) return
  playSfx('ageUp')
- if (ui.building?.type === T.TOWN_CENTER || ui.building?.type === T.TEMPLE) showTrainMenu(ui.building) // new units to train
+ if (ui.building?.type === T.TOWN_CENTER || ui.building?.type === T.TEMPLE || ui.building?.type === T.BLACKSMITH) showTrainMenu(ui.building) // new units to train
  ui.hudDirty = true
  hint(`${AGE_SPEC[age].name} reached! ${AGE_SPEC[age].unlock}`)
 }

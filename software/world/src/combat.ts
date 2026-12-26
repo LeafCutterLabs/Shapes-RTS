@@ -1,6 +1,6 @@
 // Damage, targeting, projectiles, God Powers and winning.
 import { abilityCooldownRate, abilityHealStats, abilityMeteorStats, BONUS_DAMAGE, HERO_VS_MYTH, MYTH_VS_HUMAN, T, TEAM_HUE, TEAM_NAME } from './config'
-import type { GodPower, Team, UnitKind } from './config'
+import type { GodPower, ProjectileKind, Team, UnitKind } from './config'
 import { healSparkle, shockwaves, spawnBurst, tickShockwaves } from './effects'
 import { emit } from './events'
 import { cell, idx, toGridX, toGridY, valid, X, Y } from './grid'
@@ -137,13 +137,20 @@ function checkMatchEnd() {
 }
 
 // ---------------------------------------------------------------- Projectiles
-export function shoot(from: { team: Team }, sx: number, sy: number, target: Unit | WorldObj, dmg: number, bonusVs?: UnitKind) {
+export function shoot(
+ from: { team: Team }, sx: number, sy: number, target: Unit | WorldObj, dmg: number, bonusVs?: UnitKind,
+ opts?: { kind?: ProjectileKind; splash?: number; buildingMult?: number }
+) {
  const atUnit = 'kind' in target
  const tx = atUnit ? target.x : target.cx, ty = atUnit ? target.y - 12 : target.cy - 18
+ const kind = opts?.kind ?? 'arrow'
+ const speed = kind === 'fireboulder' ? 185 : kind === 'boulder' ? 210 : kind === 'bolt' ? 320 : 260
+ const maxDur = kind === 'fireboulder' || kind === 'boulder' ? 1.1 : 0.55
  projectiles.push({
-  sx, sy, tx, ty, t: 0, dur: Math.max(0.16, Math.min(0.55, Math.hypot(tx - sx, ty - sy) / 260)),
+  sx, sy, tx, ty, t: 0, dur: Math.max(0.16, Math.min(maxDur, Math.hypot(tx - sx, ty - sy) / speed)),
   dmg, team: from.team, bonusVs, targetUnit: atUnit ? target.id : -1, targetObj: atUnit ? -1 : target.id,
-  color: `hsl(${TEAM_HUE[from.team]} 90% 78%)`
+  color: kind === 'fireboulder' ? '#ff7a29' : kind === 'boulder' ? '#8c96a6' : kind === 'bolt' ? '#e8f4ff' : `hsl(${TEAM_HUE[from.team]} 90% 78%)`,
+  kind, splash: opts?.splash, buildingMult: opts?.buildingMult
  })
  emit.sound('arrow')
 }
@@ -154,8 +161,29 @@ export function tickProjectiles(dt: number) {
   if ((p.t += dt) < p.dur) continue
   projectiles.splice(k, 1)
   const u = unitById.get(p.targetUnit), o = objs.get(p.targetObj)
+  const bMult = p.buildingMult ?? 1
   if (u) damageUnit(u, withBonus(p.dmg, p.bonusVs, u))
-  else if (o) damageObj(o, p.dmg)
+  else if (o) damageObj(o, Math.round(p.dmg * bMult))
+  if (p.splash && p.splash > 0) {
+   const sx = u ? u.x : o ? o.cx : p.tx, sy = u ? u.y : o ? o.cy : p.ty
+   const gx = toGridX(sx, sy), gy = toGridY(sx, sy)
+   const fire = p.kind === 'fireboulder'
+   spawnBurst(p.tx, p.ty, fire ? '#ff7a29' : '#9aa4b2', fire ? 14 : 9)
+   if (fire) shockwaves.push({ x: sx, y: sy, age: 0, dur: 0.35, maxR: 48, color: '#ff8a3d' })
+   for (const v of units.slice()) {
+    if (v.id === p.targetUnit || v.hp <= 0 || !isEnemy(p.team, v.team)) continue
+    if (Math.hypot(toGridX(v.x, v.y) - gx, toGridY(v.x, v.y) - gy) <= p.splash) {
+     damageUnit(v, Math.max(1, Math.round(p.dmg * 0.5)))
+    }
+   }
+   for (const b of [...buildings.values()]) {
+    if (b.id === p.targetObj || !isEnemy(p.team, b.team)) continue
+    const nx = Math.max(b.x, Math.min(b.x + b.w - 1, gx)), ny = Math.max(b.y, Math.min(b.y + b.h - 1, gy))
+    if (Math.hypot(gx - nx, gy - ny) <= p.splash) {
+     damageObj(b, Math.max(1, Math.round(p.dmg * bMult * 0.5)))
+    }
+   }
+  }
  }
 }
 

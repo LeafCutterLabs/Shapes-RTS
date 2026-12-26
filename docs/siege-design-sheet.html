@@ -1,0 +1,876 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shapes RTS · Blacksmith, Siege Engines &amp; Upgrades Sheet</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    color: var(--foreground, #1e293b);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 12px;
+  }
+  .swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: var(--radius, 8px);
+    background: var(--card, rgba(127,127,127,0.08));
+    border: 1px solid var(--border, rgba(127,127,127,0.22));
+  }
+  .swatches .lbl {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground, #64748b);
+    margin-right: 2px;
+  }
+  .swatch {
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    padding: 0;
+  }
+  .swatch.active {
+    border-color: var(--foreground, #fff);
+    transform: scale(1.15);
+  }
+  .toggle-btn {
+    padding: 5px 9px;
+    border-radius: var(--radius, 8px);
+    border: 1px solid var(--border, rgba(127,127,127,0.28));
+    background: var(--card, rgba(127,127,127,0.08));
+    color: var(--foreground, inherit);
+    font: 600 11.5px var(--font-sans, system-ui);
+    cursor: pointer;
+  }
+  .toggle-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #fff);
+    border-color: transparent;
+  }
+  .section {
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border-radius: var(--radius, 10px);
+    background: var(--card, rgba(127,127,127,0.07));
+    border: 1px solid var(--border, rgba(127,127,127,0.22));
+  }
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+  .sec-title { font-weight: 700; font-size: 13.5px; margin: 0; }
+  .sec-sub {
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+  canvas.sheet {
+    display: block;
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid rgba(0,0,0,0.18);
+  }
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  @media (max-width: 480px) {
+    .card-grid { grid-template-columns: 1fr; }
+  }
+  .u-card {
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border, rgba(127,127,127,0.2));
+    background: var(--secondary, rgba(127,127,127,0.07));
+    font-size: 11.5px;
+  }
+  .u-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+    margin-bottom: 2px;
+  }
+  .u-name { font-weight: 700; font-size: 12px; }
+  .u-cost {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 10.5px;
+    color: var(--muted-foreground, #64748b);
+  }
+  .u-role {
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+    margin-bottom: 3px;
+  }
+  .u-stats {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 10.5px;
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="swatches" id="teamSwatches">
+    <span class="lbl">Team:</span>
+  </div>
+  <div class="swatches" id="dirBtns">
+    <span class="lbl">Facing:</span>
+  </div>
+  <button type="button" class="toggle-btn active" id="btnGrid">Grid + Footprints</button>
+  <button type="button" class="toggle-btn active" id="btnRef">Ref Villager</button>
+  <button type="button" class="toggle-btn" id="btnAnim">▶ Play Fire Loop</button>
+  <button type="button" class="toggle-btn" id="btnFuel">50% Fuel HP</button>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">1. Siege Engines — 1.9× Silhouette &amp; Scale Study</div>
+    <div class="sec-sub">Wheeled · Crossbow tip · Tower arrow slits · Click "Play Fire Loop" to animate</div>
+  </div>
+  <canvas class="sheet" id="cvSiege" width="696" height="226" style="height:226px"></canvas>
+  <div class="card-grid" id="siegeCards"></div>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">1b. 4-Step Firing / Attack Animation Breakdown</div>
+    <div class="sec-sub">Step 1: Ready · Step 2: Fire / Release · Step 3: Follow-Through · Step 4: Reloading</div>
+  </div>
+  <canvas class="sheet" id="cvAnim" width="696" height="390" style="height:390px"></canvas>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">2. Siege 4-Way Directional Turnaround (SE · SW · NW · NE)</div>
+    <div class="sec-sub">1.35× scale · auto-rotates toward movement &amp; siege targets</div>
+  </div>
+  <canvas class="sheet" id="cvDirs" width="696" height="390" style="height:390px"></canvas>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">3. Blacksmith (3×3) — 1:1 Scale &amp; 1.6× Detail View</div>
+    <div class="sec-sub">110w 35s · 440 HP · Researches Copper Weapons, Copper Armor &amp; Siege Engineers</div>
+  </div>
+  <canvas class="sheet" id="cvSmith" width="696" height="210" style="height:210px"></canvas>
+</div>
+
+<div class="section">
+  <div class="sec-head">
+    <div class="sec-title">4. Upgraded Building Visuals (Lv 1 → Lv 2 → Lv 3)</div>
+    <div class="sec-sub">True 1:1 scale · Houses, Watch Towers, Walls &amp; Gatehouses grow taller with upgrades</div>
+  </div>
+  <canvas class="sheet" id="cvUpgrades" width="696" height="334" style="height:334px"></canvas>
+</div>
+
+<script>
+const CELL = 17
+const TEAMS = [
+  { name: 'Blue', hue: 214, css: '#3482e6' },
+  { name: 'Red', hue: 4, css: '#e0483e' },
+  { name: 'Gold', hue: 42, css: '#d99e1a' },
+  { name: 'Purple', hue: 278, css: '#9c52e0' },
+  { name: 'Teal', hue: 174, css: '#1da69a' },
+  { name: 'Orange', hue: 22, css: '#e8702a' }
+]
+const T = { HOUSE: 5, GATE: 12, WALL: 13, TOWER: 15, BLACKSMITH: 19 }
+let state = { hue: 214, dir: 0, anim: 0, playing: false, grid: true, refVil: true, fuelHalf: false }
+
+function measureVerticalBounds(mask, pxW, pxH, scale) {
+  let minRow = pxH, maxRow = 0
+  for (let r = 0; r < pxH; r++) {
+    const off = r * pxW * 4
+    for (let c = 0; c < pxW; c++) {
+      if (mask[off + c * 4 + 3] > 24) {
+        if (r < minRow) minRow = r
+        if (r > maxRow) maxRow = r
+        break
+      }
+    }
+  }
+  return minRow > maxRow ? [0, pxH / scale] : [minRow / scale, (maxRow + 1) / scale]
+}
+
+function makeSprite(w, h, ox, oy, draw) {
+  const scale = 2
+  const renderPass = ghost => {
+    const cvs = document.createElement('canvas')
+    cvs.width = Math.ceil(w * scale); cvs.height = Math.ceil(h * scale)
+    const c = cvs.getContext('2d')
+    c.scale(scale, scale); c.translate(ox, oy)
+    c.lineJoin = 'round'; c.lineCap = 'round'
+    draw(c, ghost)
+    return { cvs, c }
+  }
+  const solid = renderPass(false)
+  const ghost = renderPass(true)
+  const mask = solid.c.getImageData(0, 0, solid.cvs.width, solid.cvs.height).data
+  const [topY, botY] = measureVerticalBounds(mask, solid.cvs.width, solid.cvs.height, scale)
+  return { image: solid.cvs, shell: ghost.cvs, w, h, ox, oy, topY, botY }
+}
+
+function isoHelpers(c, hue, ghost, swap = false, sat = 76) {
+  const paint = l => ghost ? `hsla(${hue} ${Math.min(sat, 70)}% ${Math.min(82, l + 12)}% / 0.16)` : `hsl(${hue} ${sat}% ${l}%)`
+  const stroke = ghost ? `hsla(${hue} ${sat}% 78% / 0.56)` : `hsl(${hue} ${sat}% 24%)`
+  const proj = (x, y, z) => {
+    const ax = swap ? y : x, ay = swap ? x : y
+    return [ax - ay, (ax + ay) / 2 - z]
+  }
+  function face(light, ...pts) {
+    c.beginPath()
+    for (let i = 0; i < pts.length; i++) {
+      const [sx, sy] = proj(pts[i][0], pts[i][1], pts[i][2])
+      if (i === 0) c.moveTo(sx, sy); else c.lineTo(sx, sy)
+    }
+    c.closePath()
+    c.fillStyle = paint(light); c.fill()
+    c.lineWidth = ghost ? 1.0 : 1.15; c.strokeStyle = stroke; c.stroke()
+  }
+  function box(x, y, z, a, b, h) {
+    const X = x + a, Y = y + b, Z = z + h
+    if (!swap) {
+      face(41, [x, Y, z], [X, Y, z], [X, Y, Z], [x, Y, Z])
+      face(53, [X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z])
+      face(69, [x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z])
+    } else {
+      face(53, [x, Y, z], [X, Y, z], [X, Y, Z], [x, Y, Z])
+      face(41, [X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z])
+      face(69, [x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z])
+    }
+  }
+  function slab(size, z, h) { box(-size / 2, -size / 2, z, size, size, h) }
+  return { face, box, slab }
+}
+
+function drawCylinder(c, hue, ghost, baseY, r, h) {
+  const ry = r * 0.5
+  const stroke = ghost ? `hsla(${hue} 76% 78% / 0.65)` : `hsl(${hue} 76% 24%)`
+  c.beginPath()
+  c.moveTo(-r, baseY - h); c.lineTo(-r, baseY)
+  c.ellipse(0, baseY, r, ry, 0, Math.PI, 0, true)
+  c.lineTo(r, baseY - h); c.closePath()
+  if (ghost) c.fillStyle = `hsla(${hue} 70% 62% / 0.14)`
+  else {
+    const grad = c.createLinearGradient(-r, 0, r, 0)
+    grad.addColorStop(0, `hsl(${hue} 76% 36%)`)
+    grad.addColorStop(0.58, `hsl(${hue} 76% 56%)`)
+    grad.addColorStop(1, `hsl(${hue} 76% 45%)`)
+    c.fillStyle = grad
+  }
+  c.fill(); c.lineWidth = ghost ? 1.0 : 1.15; c.strokeStyle = stroke; c.stroke()
+  c.beginPath(); c.ellipse(0, baseY - h, r, ry, 0, 0, Math.PI * 2)
+  c.fillStyle = ghost ? `hsla(${hue} 70% 74% / 0.16)` : `hsl(${hue} 76% 70%)`
+  c.fill(); c.strokeStyle = stroke; c.stroke()
+}
+
+function rotIso(f, r, z, dir) {
+  if (dir === 0) return [f, r, z]
+  if (dir === 1) return [-r, f, z]
+  if (dir === 2) return [-f, -r, z]
+  return [r, -f, z]
+}
+function projLocal(f, r, z, dir) {
+  const [wx, wy, wz] = rotIso(f, r, z, dir)
+  return [wx - wy, (wx + wy) / 2 - wz]
+}
+function depthLocal(f, r, dir) {
+  const [wx, wy] = rotIso(f, r, 0, dir)
+  return wx + wy
+}
+function rotBox(helpers, f0, r0, z0, df, dr, dz, dir) {
+  const [x0, y0] = rotIso(f0, r0, z0, dir)
+  const [x1, y1] = rotIso(f0 + df, r0 + dr, z0, dir)
+  helpers.box(Math.min(x0, x1), Math.min(y0, y1), z0, Math.abs(x1 - x0), Math.abs(y1 - y0), dz)
+}
+
+function drawWheel(c, f, r, z, rad, dir, ghost, hue) {
+  const pts = []
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2
+    pts.push(projLocal(f + Math.cos(a) * rad, r, z + Math.sin(a) * rad, dir))
+  }
+  c.beginPath(); c.moveTo(pts[0][0], pts[0][1])
+  for (let k = 1; k < pts.length; k++) c.lineTo(pts[k][0], pts[k][1])
+  c.closePath()
+  c.fillStyle = ghost ? `hsla(${hue} 70% 62% / 0.14)` : '#5c3c1e'; c.fill()
+  c.lineWidth = ghost ? 1.0 : 1.35
+  c.strokeStyle = ghost ? `hsla(${hue} 76% 78% / 0.6)` : '#23160c'; c.stroke()
+  if (!ghost) {
+    c.strokeStyle = '#382210'; c.lineWidth = 0.9
+    for (const [a, b] of [[0, 6], [3, 9]]) {
+      c.beginPath(); c.moveTo(pts[a][0], pts[a][1]); c.lineTo(pts[b][0], pts[b][1]); c.stroke()
+    }
+  }
+}
+
+function drawSlit(c, f0, r0, f1, r1, z0, z1, dir, ghost, flash = false) {
+  const p0 = projLocal(f0, r0, z0, dir), p1 = projLocal(f1, r1, z0, dir)
+  const p2 = projLocal(f1, r1, z1, dir), p3 = projLocal(f0, r0, z1, dir)
+  c.beginPath(); c.moveTo(p0[0], p0[1]); c.lineTo(p1[0], p1[1]); c.lineTo(p2[0], p2[1]); c.lineTo(p3[0], p3[1]); c.closePath()
+  c.fillStyle = ghost ? 'rgba(255,255,255,0.2)' : (flash ? '#fff099' : '#131d2b'); c.fill()
+}
+
+function drawBridge(c, fBase, zBase, len, halfW, angleRad, dir, ghost, hue) {
+  const cf = Math.cos(angleRad), sf = Math.sin(angleRad)
+  const fTip = fBase + cf * len, zTip = zBase + sf * len
+  const thick = 2.0, nf = sf * thick, nz = cf * thick
+  const poly = (light, pts) => {
+    c.beginPath(); c.moveTo(pts[0][0], pts[0][1])
+    for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1])
+    c.closePath()
+    c.fillStyle = ghost ? `hsla(${hue} 70% ${Math.min(82, light + 12)}% / 0.16)` : `hsl(30 38% ${light}%)`
+    c.fill(); c.lineWidth = ghost ? 1.0 : 1.15
+    c.strokeStyle = ghost ? `hsla(${hue} 76% 78% / 0.56)` : 'hsl(30 38% 22%)'; c.stroke()
+  }
+  const p = (f, r, z) => projLocal(f, r, z, dir)
+  const rSide = depthLocal(0, 1, dir) >= 0 ? halfW : -halfW
+  poly(40, [p(fBase, rSide, zBase), p(fTip, rSide, zTip), p(fTip + nf, rSide, zTip + nz), p(fBase + nf, rSide, zBase + nz)])
+  poly(48, [p(fTip, -halfW, zTip), p(fTip, halfW, zTip), p(fTip + nf, halfW, zTip + nz), p(fTip + nf, -halfW, zTip + nz)])
+  poly(62, [p(fBase + nf, -halfW, zBase + nz), p(fBase + nf, halfW, zBase + nz), p(fTip + nf, halfW, zTip + nz), p(fTip + nf, -halfW, zTip + nz)])
+  if (!ghost && angleRad < 1.35) {
+    c.strokeStyle = '#2d3542'; c.lineWidth = 1.05
+    for (const r of [-halfW + 0.6, halfW - 0.6]) {
+      const [t0, t1] = p(fBase, r, zBase + 17)
+      const [b0, b1] = p(fTip + nf * 0.5, r, zTip + nz * 0.5)
+      c.beginPath(); c.moveTo(t0, t1); c.lineTo(b0, b1); c.stroke()
+    }
+  }
+}
+
+function unitSprite(kind, hue, dir = 0, anim = 0) {
+  const d = dir & 3, a = anim & 3
+  if (kind === 'villager') {
+    const r = 5.4, h = 18, ry = r * 0.5, pad = 4
+    return makeSprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
+      drawCylinder(c, hue, ghost, 0, r, h)
+    })
+  } else if (kind === 'ballista') {
+    return makeSprite(68, 58, 34, 40, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const wood = isoHelpers(c, 30, ghost, false, 38)
+      const steel = isoHelpers(c, 215, ghost, false, 14)
+      const outline = ghost ? `hsla(${hue} 76% 78% / 0.56)` : '#231c15'
+      const rNear = depthLocal(0, 1, d) >= 0 ? 6.2 : -6.2, rFar = -rNear
+      drawWheel(c, -1, rFar, 4.2, 4.2, d, ghost, hue)
+      rotBox(team, -8, -5.5, 2.5, 16, 11, 6.5, d)
+      drawWheel(c, -1, rNear, 4.2, 4.2, d, ghost, hue)
+      rotBox(wood, -9, -2, 9, 19, 4, 3.5, d)
+      rotBox(wood, 3.5, -13, 9.5, 3.5, 26, 3.5, d)
+      const strF = a === 0 ? -4.5 : a === 3 ? 0.0 : 4.8
+      const [sL0, sL1] = projLocal(5.0, -12.5, 12.2, d)
+      const [sM0, sM1] = projLocal(strF, 0, 12.6, d)
+      const [sR0, sR1] = projLocal(5.0, 12.5, 12.2, d)
+      c.strokeStyle = ghost ? outline : '#f0e6cc'; c.lineWidth = 1.05
+      c.beginPath(); c.moveTo(sL0, sL1); c.lineTo(sM0, sM1); c.lineTo(sR0, sR1); c.stroke()
+      if (a === 0 || a === 3) {
+        const shift = a === 3 ? -4.5 : 0
+        rotBox(steel, -3.5 + shift, -1.0, 12.5, 16.5, 2.0, 2.0, d)
+        const [tipX, tipY] = projLocal(18.5 + shift, 0, 13.5, d)
+        const [bLX, bLY] = projLocal(12.8 + shift, -2.5, 13.5, d)
+        const [bRX, bRY] = projLocal(12.8 + shift, 2.5, 13.5, d)
+        c.fillStyle = ghost ? `hsla(${hue} 70% 74% / 0.16)` : '#dce6f2'
+        c.strokeStyle = outline; c.lineWidth = 0.95
+        c.beginPath(); c.moveTo(tipX, tipY); c.lineTo(bLX, bLY); c.lineTo(bRX, bRY); c.closePath()
+        c.fill(); c.stroke()
+      } else if (a === 1 && !ghost) {
+        const [fx, fy] = projLocal(14, 0, 13.5, d)
+        c.fillStyle = '#fff199'
+        c.beginPath(); c.arc(fx, fy, 3.2, 0, Math.PI * 2); c.fill()
+      }
+    })
+  } else if (kind === 'catapult') {
+    return makeSprite(80, 74, 40, 54, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const wood = isoHelpers(c, 30, ghost, false, 38)
+      const rock = isoHelpers(c, 215, ghost, false, 14)
+      const outline = ghost ? `hsla(${hue} 76% 78% / 0.56)` : '#2a1f16'
+      const rNear = depthLocal(0, 1, d) >= 0 ? 7.4 : -7.4, rFar = -rNear
+      drawWheel(c, -6.5, rFar, 3.5, 3.5, d, ghost, hue)
+      drawWheel(c, 6.5, rFar, 3.5, 3.5, d, ghost, hue)
+      rotBox(wood, -10, -7, 2.2, 20, 14, 6.0, d)
+      drawWheel(c, -6.5, rNear, 3.5, 3.5, d, ghost, hue)
+      drawWheel(c, 6.5, rNear, 3.5, 3.5, d, ghost, hue)
+      rotBox(team, 4.5, -7.2, 8.2, 5.5, 14.4, 9.5, d)
+      const armEnd = a === 0 ? [-13.5, 9.8] : a === 1 ? [13.5, 32.0] : a === 2 ? [4.5, 31.5] : [-10.0, 16.5]
+      const [a0x, a0y] = projLocal(4.5, 0, 10.5, d)
+      const [a1x, a1y] = projLocal(armEnd[0], 0, armEnd[1], d)
+      c.strokeStyle = outline; c.lineWidth = ghost ? 1.4 : 4.2
+      c.beginPath(); c.moveTo(a0x, a0y); c.lineTo(a1x, a1y); c.stroke()
+      if (!ghost) {
+        c.strokeStyle = '#8b5e34'; c.lineWidth = 2.4
+        c.beginPath(); c.moveTo(a0x, a0y); c.lineTo(a1x, a1y); c.stroke()
+      }
+      if (a === 0 || a === 3) rotBox(rock, armEnd[0] - 3.0, -3.1, Math.max(8.2, armEnd[1] - 2.0), 6.0, 6.2, 5.8, d)
+      else if (a === 1 && !ghost) {
+        c.fillStyle = '#fff199cc'
+        c.beginPath(); c.arc(a1x, a1y, 4.0, 0, Math.PI * 2); c.fill()
+      }
+    })
+  } else if (kind === 'siege_tower') {
+    return makeSprite(86, 86, 43, 66, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const wood = isoHelpers(c, 30, ghost, false, 38)
+      const rampInFront = depthLocal(1, 0, d) >= 0
+      const rNear = depthLocal(0, 1, d) >= 0 ? 8.4 : -8.4, rFar = -rNear
+      const bridgeAngle = a === 0 ? 1.53 : a === 1 ? 0.70 : a === 2 ? 0.0 : 0.84
+      const drawRamp = () => drawBridge(c, 8.6, 17.0, 16.5, 4.9, bridgeAngle, d, ghost, hue)
+      if (!rampInFront) drawRamp()
+      drawWheel(c, -5.5, rFar, 3.5, 3.5, d, ghost, hue)
+      drawWheel(c, 5.5, rFar, 3.5, 3.5, d, ghost, hue)
+      rotBox(wood, -9, -8, 2.2, 18, 16, 7.5, d)
+      drawWheel(c, -5.5, rNear, 3.5, 3.5, d, ghost, hue)
+      drawWheel(c, 5.5, rNear, 3.5, 3.5, d, ghost, hue)
+      rotBox(team, -8.5, -7.5, 9.7, 17, 15, 27.5, d)
+      const frontVis = depthLocal(1, 0, d) >= 0, rightVis = depthLocal(0, 1, d) >= 0, flash = a === 1
+      if (frontVis) {
+        drawSlit(c, 8.6, -4.5, 8.6, -2.9, 25, 32, d, ghost, flash)
+        drawSlit(c, 8.6, 2.9, 8.6, 4.5, 25, 32, d, ghost, flash)
+      }
+      if (rightVis) {
+        drawSlit(c, -4.2, 7.6, -2.6, 7.6, 25, 32, d, ghost, false)
+        drawSlit(c, 2.6, 7.6, 4.2, 7.6, 25, 32, d, ghost, false)
+      } else {
+        drawSlit(c, -4.2, -7.6, -2.6, -7.6, 25, 32, d, ghost, false)
+        drawSlit(c, 2.6, -7.6, 4.2, -7.6, 25, 32, d, ghost, false)
+      }
+      rotBox(team, -9.2, -8.2, 37.2, 18.4, 16.4, 4, d)
+      if (rampInFront) drawRamp()
+    })
+  } else {
+    return makeSprite(94, 98, 47, 78, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const wood = isoHelpers(c, 30, ghost, false, 38)
+      const steel = isoHelpers(c, 215, ghost, false, 14)
+      const fire = isoHelpers(c, 26, ghost, false, 88)
+      const outline = ghost ? `hsla(${hue} 76% 78% / 0.56)` : '#2a1f16'
+      const rNear = depthLocal(0, 1, d) >= 0 ? 8.4 : -8.4, rFar = -rNear
+      const bFront = a === 0 ? [7.5, 36.5] : a === 1 ? [-3.5, 22.0] : a === 2 ? [1.5, 21.5] : [7.5, 33.5]
+      const bTip = a === 0 ? [-16.5, 9.2] : a === 1 ? [11.5, 51.0] : a === 2 ? [-2.5, 49.0] : [-13.5, 22.0]
+      const cwF = a === 0 ? 8.5 : a === 1 ? -5.5 : a === 2 ? 3.5 : 7.8
+      const cwZ = a === 0 ? 21.5 : a === 1 ? 8.5 : a === 2 ? 8.0 : 18.0
+      const weightInFront = depthLocal(cwF, 0, d) >= 0
+      const drawWeight = () => {
+        const [h0x, h0y] = projLocal(bFront[0], 0, bFront[1], d)
+        const [h1x, h1y] = projLocal(cwF, 0, cwZ + 8.5, d)
+        c.strokeStyle = ghost ? outline : '#3a424e'; c.lineWidth = ghost ? 1.0 : 2.0
+        c.beginPath(); c.moveTo(h0x, h0y); c.lineTo(h1x, h1y); c.stroke()
+        rotBox(steel, cwF - 3.6, -4.4, cwZ, 7.2, 8.8, 8.8, d)
+      }
+      drawWheel(c, -7, rFar, 3.4, 3.4, d, ghost, hue)
+      drawWheel(c, 7, rFar, 3.4, 3.4, d, ghost, hue)
+      rotBox(wood, -11, -8, 2.2, 22, 16, 4.8, d)
+      drawWheel(c, -7, rNear, 3.4, 3.4, d, ghost, hue)
+      drawWheel(c, 7, rNear, 3.4, 3.4, d, ghost, hue)
+      if (!weightInFront) drawWeight()
+      rotBox(team, -3, -6, 7, 6, 12, 23.5, d)
+      if (weightInFront) drawWeight()
+      const [b0x, b0y] = projLocal(bFront[0], 0, bFront[1], d)
+      const [b1x, b1y] = projLocal(bTip[0], 0, bTip[1], d)
+      c.strokeStyle = outline; c.lineWidth = ghost ? 1.4 : 4.4
+      c.beginPath(); c.moveTo(b0x, b0y); c.lineTo(b1x, b1y); c.stroke()
+      if (!ghost) {
+        c.strokeStyle = '#8b5e34'; c.lineWidth = 2.5
+        c.beginPath(); c.moveTo(b0x, b0y); c.lineTo(b1x, b1y); c.stroke()
+      }
+      if (a === 0 || a === 3) rotBox(fire, bTip[0] - 3.2, -3.2, Math.max(7.2, bTip[1] - 2.0), 6.4, 6.4, 6.4, d)
+      else if (a === 1 && !ghost) {
+        c.fillStyle = '#ff9838dd'; c.beginPath(); c.arc(b1x, b1y, 5.4, 0, Math.PI * 2); c.fill()
+        c.fillStyle = '#fff199'; c.beginPath(); c.arc(b1x, b1y, 2.8, 0, Math.PI * 2); c.fill()
+      }
+    })
+  }
+}
+
+function structureSprite(t, hue, variant = 0) {
+  if (t === T.BLACKSMITH) {
+    return makeSprite(118, 118, 59, 84, (c, ghost) => {
+      const team = isoHelpers(c, hue, ghost)
+      const gold = isoHelpers(c, 36, ghost, false, 84)
+      team.slab(46, 0, 4)
+      team.box(-19, -19, 4, 24, 30, 19)
+      team.box(-19, -19, 23, 9, 9, 17)
+      team.box(7, -8, 4, 11, 16, 8)
+      gold.box(9, -6, 12, 7, 12, 2.2)
+    })
+  } else if (t === T.HOUSE) {
+    const tier = Math.max(0, Math.min(2, variant))
+    return makeSprite(84, 98, 42, 72, (c, ghost) => {
+      const { face } = isoHelpers(c, hue, ghost)
+      const gold = isoHelpers(c, 45, ghost)
+      const sx = 11, sy = 12
+      const eave = 12 + tier * 8
+      const ridge = eave + 7 + tier * 0.5
+      face(59, [-sx, -sy, eave], [0, -sy, ridge], [0, sy, ridge], [-sx, sy, eave])
+      face(41, [-sx, sy, 0], [sx, sy, 0], [sx, sy, eave], [0, sy, ridge], [-sx, sy, eave])
+      face(53, [sx, -sy, 0], [sx, sy, 0], [sx, sy, eave], [sx, -sy, eave])
+      face(69, [0, -sy, ridge], [0, sy, ridge], [sx, sy, eave], [sx, -sy, eave])
+      if (tier >= 2) gold.box(-1.5, -sy - 0.3, ridge - 1, 3, sy * 2 + 0.6, 2.2)
+    })
+  } else if (t === T.TOWER) {
+    const tier = Math.max(0, Math.min(2, variant))
+    return makeSprite(86, 146, 43, 118, (c, ghost) => {
+      const { box, slab } = isoHelpers(c, hue, ghost)
+      const gold = isoHelpers(c, 45, ghost)
+      const baseW = 28 + tier * 2, baseH = 6 + tier * 2
+      const shaftW = 19 + tier * 1.5, shaftH = 30 + tier * 14
+      const topZ = baseH + shaftH, rimW = 23 + tier * 2, rimH = 5 + tier * 0.8
+      const merlZ = topZ + rimH, merlH = 4.5 + tier, mOff = rimW / 2 - 5
+      slab(baseW, 0, baseH)
+      if (tier >= 1) slab(shaftW + 4, baseH, 3.5)
+      slab(shaftW, baseH, shaftH)
+      if (tier >= 1) gold.slab(rimW - 1, topZ - 1.5, 2)
+      slab(rimW, topZ, rimH)
+      for (const [mx, my] of [[-rimW / 2, -rimW / 2], [mOff, -rimW / 2], [-rimW / 2, mOff], [mOff, mOff]]) {
+        box(mx, my, merlZ, 5, 5, merlH)
+      }
+      if (tier >= 2) gold.slab(12, merlZ, 4)
+    })
+  } else if (t === T.GATE) {
+    const swap = (variant & 1) === 1
+    const tier = Math.max(0, Math.min(2, variant >> 1))
+    return makeSprite(124, 136, 62, 96, (c, ghost) => {
+      const { face, box } = isoHelpers(c, hue, ghost, swap)
+      const gold = isoHelpers(c, 45, ghost, swap)
+      const hSpan = 42.5, tw = 15 + tier, td = 12 + tier, th = 31 + tier * 11
+      const archZ = 16 + tier * 5, archH = 8 + tier * 2
+      box(-hSpan, -td / 2, 0, tw, td, th)
+      box(-hSpan - 1, -td / 2 - 1, th, tw + 2, td + 2, 3.5)
+      if (tier >= 1) gold.box(-hSpan + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.6 + tier * 0.8)
+      else box(-hSpan + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
+      box(-27.5, -4.2, archZ, 55, 8.4, archH)
+      box(-27.5, -5.2, archZ + archH, 55, 10.4, 3 + tier * 0.5)
+      face(24, [-26, 4.2, archZ], [26, 4.2, archZ], [26, 4.2, archZ + 2.5], [-26, 4.2, archZ + 2.5])
+      box(hSpan - tw, -td / 2, 0, tw, td, th)
+      box(hSpan - tw - 1, -td / 2 - 1, th, tw + 2, td + 2, 3.5)
+      if (tier >= 1) gold.box(hSpan - tw + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.6 + tier * 0.8)
+      else box(hSpan - tw + 1, -td / 2 + 1, th + 3.5, tw - 2, td - 2, 2.2)
+    })
+  } else {
+    const m = variant & 15, tier = Math.max(0, Math.min(2, variant >> 4))
+    const nx = (m & 1) !== 0, px = (m & 2) !== 0, ny = (m & 4) !== 0, py = (m & 8) !== 0
+    return makeSprite(50, 76, 25, 58, (c, ghost) => {
+      const { box } = isoHelpers(c, hue, ghost)
+      const gold = isoHelpers(c, 45, ghost)
+      const half = CELL / 2, wt = 6.2 + tier * 0.8, wh = 18 + tier * 8, capH = 2.6 + tier * 0.5
+      const cap = (x, y, w, d, z, h) => (tier >= 2 ? gold.box : box)(x, y, z, w, d, h)
+      if (nx && px && !ny && !py) {
+        box(-half, -wt / 2, 0, CELL, wt, wh); cap(-half, -wt / 2 - 0.9, CELL, wt + 1.8, wh, capH)
+      } else {
+        const ps = 8.4 + tier * 1.0, ph = 21.5 + tier * 9
+        box(-ps / 2, -ps / 2, 0, ps, ps, ph)
+        cap(-ps / 2 - 1, -ps / 2 - 1, ps + 2, ps + 2, ph, 2.8 + tier * 0.5)
+      }
+    })
+  }
+}
+
+function drawFuelSprite(ctx, sp, x, y, frac, scale = 1) {
+  const dx = x - sp.ox * scale, dy = y - sp.oy * scale, sw = sp.w * scale, sh = sp.h * scale
+  if (frac >= 0.995) { ctx.drawImage(sp.image, dx, dy, sw, sh); return }
+  ctx.drawImage(sp.shell, dx, dy, sw, sh)
+  const cutY = (sp.botY - (sp.botY - sp.topY) * frac) * scale
+  ctx.save(); ctx.beginPath(); ctx.rect(dx, dy + cutY, sw, sh - cutY); ctx.clip()
+  ctx.drawImage(sp.image, dx, dy, sw, sh); ctx.restore()
+}
+
+function setupCanvas(id, cssW, cssH) {
+  const cv = document.getElementById(id), dpr = 2
+  cv.width = cssW * dpr; cv.height = cssH * dpr
+  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr)
+  return { ctx, w: cssW, h: cssH }
+}
+
+function drawGrassMat(ctx, w, h, showGrid = true) {
+  const grad = ctx.createLinearGradient(0, 0, 0, h)
+  grad.addColorStop(0, '#6a9644'); grad.addColorStop(1, '#588236')
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h)
+  if (showGrid) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)'; ctx.lineWidth = 0.8
+    ctx.beginPath()
+    for (let x = -h * 2; x < w + h * 2; x += 34) {
+      ctx.moveTo(x, 0); ctx.lineTo(x + h * 2, h)
+      ctx.moveTo(x, h); ctx.lineTo(x + h * 2, 0)
+    }
+    ctx.stroke()
+  }
+}
+
+function drawFootprint(ctx, cx, cy, cellsX, cellsY, scale = 1) {
+  const a = cellsX * CELL * scale / 2, b = cellsY * CELL * scale / 2
+  const p = (x, y) => [cx + (x - y), cy + (x + y) / 2]
+  const pts = [p(-a, -b), p(a, -b), p(a, b), p(-a, b)]
+  ctx.save(); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1])
+  for (let i = 1; i < 4; i++) ctx.lineTo(pts[i][0], pts[i][1])
+  ctx.closePath(); ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.52)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore()
+}
+
+function drawShadow(ctx, x, y, rx, ry) {
+  ctx.save(); ctx.beginPath(); ctx.ellipse(x, y + 1, rx, ry, 0, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(18,30,12,0.28)'; ctx.fill(); ctx.restore()
+}
+
+function drawLabel(ctx, x, y, title, sub) {
+  ctx.save(); ctx.textAlign = 'center'
+  ctx.font = '700 11px system-ui, -apple-system, sans-serif'
+  ctx.fillStyle = 'rgba(15,23,12,0.55)'; ctx.fillText(title, x, y + 1)
+  ctx.fillStyle = '#ffffff'; ctx.fillText(title, x, y)
+  if (sub) {
+    ctx.font = '600 9.5px ui-monospace, monospace'
+    ctx.fillStyle = 'rgba(240,250,235,0.88)'; ctx.fillText(sub, x, y + 12)
+  }
+  ctx.restore()
+}
+
+function renderSiege() {
+  const { ctx, w, h } = setupCanvas('cvSiege', 696, 226)
+  drawGrassMat(ctx, w, h, state.grid)
+  const frac = state.fuelHalf ? 0.5 : 1.0
+  const sc = 1.9, baseY = 172
+  const list = [
+    { kind: 'villager', name: 'Ref Villager', sub: 'Z:18 · Scale', x: 64 },
+    { kind: 'ballista', name: 'Giant Crossbow', sub: 'Age I · Z:17', x: 184 },
+    { kind: 'catapult', name: 'Catapult', sub: 'Age I · Z:31', x: 334 },
+    { kind: 'siege_tower', name: 'Siege Tower', sub: 'Age II · Z:47', x: 478 },
+    { kind: 'trebuchet', name: 'Trebuchet', sub: 'Age III · Z:47', x: 618 }
+  ]
+  for (const u of list) {
+    if (u.kind === 'villager' && !state.refVil) continue
+    if (state.grid) drawFootprint(ctx, u.x, baseY, u.kind === 'villager' ? 0.8 : 1.3, u.kind === 'villager' ? 0.8 : 1.3, sc)
+    drawShadow(ctx, u.x, baseY, u.kind === 'villager' ? 11 : 22, u.kind === 'villager' ? 5.5 : 11)
+    const sp = unitSprite(u.kind, state.hue, state.dir, state.anim)
+    drawFuelSprite(ctx, sp, u.x, baseY, u.kind === 'villager' ? 1 : frac, sc)
+    drawLabel(ctx, u.x, baseY + 30, u.name, u.sub)
+  }
+}
+
+function renderAnimMatrix() {
+  const { ctx, w, h } = setupCanvas('cvAnim', 696, 390)
+  drawGrassMat(ctx, w, h, state.grid)
+  const frac = state.fuelHalf ? 0.5 : 1.0
+  const sc = 1.2
+  const cols = [
+    { a: 0, name: '1. Ready / Loaded', x: 168 },
+    { a: 1, name: '2. Fire / Release!', x: 320 },
+    { a: 2, name: '3. Follow-Through', x: 472 },
+    { a: 3, name: '4. Reloading', x: 618 }
+  ]
+  const rows = [
+    { kind: 'ballista', label: 'Crossbow', y: 92 },
+    { kind: 'catapult', label: 'Catapult', y: 178 },
+    { kind: 'siege_tower', label: 'Siege Twr', y: 278 },
+    { kind: 'trebuchet', label: 'Trebuchet', y: 374 }
+  ]
+  ctx.save()
+  ctx.font = '700 10.5px system-ui, -apple-system, sans-serif'
+  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'
+  for (const col of cols) ctx.fillText(col.name, col.x, 16)
+  ctx.textAlign = 'left'
+  ctx.font = '700 10.5px ui-monospace, monospace'
+  ctx.fillStyle = 'rgba(245,255,240,0.92)'
+  for (const row of rows) {
+    ctx.fillText(row.label, 12, row.y - 12)
+    for (const col of cols) {
+      drawShadow(ctx, col.x, row.y, 15, 7.5)
+      const sp = unitSprite(row.kind, state.hue, state.dir, col.a)
+      drawFuelSprite(ctx, sp, col.x, row.y, frac, sc)
+    }
+  }
+  ctx.restore()
+}
+
+function renderDirs() {
+  const { ctx, w, h } = setupCanvas('cvDirs', 696, 390)
+  drawGrassMat(ctx, w, h, state.grid)
+  const frac = state.fuelHalf ? 0.5 : 1.0
+  const sc = 1.25
+  const cols = [
+    { kind: 'ballista', name: 'Giant Crossbow', x: 146 },
+    { kind: 'catapult', name: 'Catapult', x: 300 },
+    { kind: 'siege_tower', name: 'Siege Tower', x: 454 },
+    { kind: 'trebuchet', name: 'Trebuchet', x: 606 }
+  ]
+  const dirs = [
+    { d: 0, label: 'SE ↘', y: 106 },
+    { d: 1, label: 'SW ↙', y: 196 },
+    { d: 2, label: 'NW ↖', y: 286 },
+    { d: 3, label: 'NE ↗', y: 374 }
+  ]
+  ctx.save()
+  ctx.font = '700 11px system-ui, -apple-system, sans-serif'
+  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'
+  for (const col of cols) ctx.fillText(col.name, col.x, 16)
+  ctx.textAlign = 'left'
+  ctx.font = '700 10.5px ui-monospace, monospace'
+  ctx.fillStyle = 'rgba(245,255,240,0.92)'
+  for (const row of dirs) {
+    ctx.fillText(row.label, 14, row.y - 12)
+    for (const col of cols) {
+      drawShadow(ctx, col.x, row.y, 15, 7.5)
+      const sp = unitSprite(col.kind, state.hue, row.d)
+      drawFuelSprite(ctx, sp, col.x, row.y, frac, sc)
+    }
+  }
+  ctx.restore()
+}
+
+function renderSmith() {
+  const { ctx, w, h } = setupCanvas('cvSmith', 696, 210)
+  drawGrassMat(ctx, w, h, state.grid)
+  const frac = state.fuelHalf ? 0.5 : 1.0
+  const sp = structureSprite(T.BLACKSMITH, state.hue, 0)
+  const vil = unitSprite('villager', state.hue, 0)
+
+  // Left: True 1:1 gameplay scale
+  const x1 = 152, y1 = 136
+  if (state.grid) drawFootprint(ctx, x1, y1, 3, 3, 1)
+  drawFuelSprite(ctx, sp, x1, y1, frac, 1)
+  if (state.refVil) {
+    drawShadow(ctx, x1 + 42, y1 + 14, 5.5, 2.8)
+    drawFuelSprite(ctx, vil, x1 + 42, y1 + 14, 1, 1)
+  }
+  drawLabel(ctx, x1, y1 + 46, 'Blacksmith (1:1 Gameplay)', '3×3 · Peak Z:40')
+
+  // Right: 1.5x detail close-up
+  const x2 = 472, y2 = 138
+  if (state.grid) drawFootprint(ctx, x2, y2, 3, 3, 1.45)
+  drawFuelSprite(ctx, sp, x2, y2, frac, 1.45)
+  if (state.refVil) {
+    drawShadow(ctx, x2 + 64, y2 + 20, 8, 4)
+    drawFuelSprite(ctx, vil, x2 + 64, y2 + 20, 1, 1.45)
+  }
+  drawLabel(ctx, x2, y2 + 48, 'Blacksmith (1.45× Detail View)', 'Hall · Chimney Stack · Glowing Hearth')
+}
+
+function renderUpgrades() {
+  const { ctx, w, h } = setupCanvas('cvUpgrades', 696, 334)
+  drawGrassMat(ctx, w, h, state.grid)
+  const frac = state.fuelHalf ? 0.5 : 1.0
+
+  // Row 1: Houses Lv 1-3 & Watch Towers Lv 1-3
+  const r1Y = 128
+  const row1 = [
+    { t: T.HOUSE, v: 0, name: 'House Lv 1', sub: 'Z:19', fp: [2, 2], x: 64 },
+    { t: T.HOUSE, v: 1, name: 'House Lv 2', sub: 'Z:27.5', fp: [2, 2], x: 152 },
+    { t: T.HOUSE, v: 2, name: 'House Lv 3', sub: 'Z:36 · Gold', fp: [2, 2], x: 240 },
+    { t: T.TOWER, v: 0, name: 'Tower Lv 1', sub: 'Z:46', fp: [2, 2], x: 382 },
+    { t: T.TOWER, v: 1, name: 'Tower Lv 2', sub: 'Z:63', fp: [2, 2], x: 492 },
+    { t: T.TOWER, v: 2, name: 'Tower Lv 3', sub: 'Z:82 · Gold', fp: [2, 2], x: 604 }
+  ]
+  for (const b of row1) {
+    if (state.grid) drawFootprint(ctx, b.x, r1Y, b.fp[0], b.fp[1])
+    drawFuelSprite(ctx, structureSprite(b.t, state.hue, b.v), b.x, r1Y, frac, 1)
+    drawLabel(ctx, b.x, r1Y + 32, b.name, b.sub)
+  }
+
+  // Row 2: Walls Lv 1-3 & Gatehouses Lv 1-3
+  const r2Y = 286
+  const row2 = [
+    { t: T.WALL, v: 3, name: 'Wall Lv 1', sub: 'Z:21', fp: [1, 1], x: 54 },
+    { t: T.WALL, v: 3 | (1 << 4), name: 'Wall Lv 2', sub: 'Z:29', fp: [1, 1], x: 118 },
+    { t: T.WALL, v: 3 | (2 << 4), name: 'Wall Lv 3', sub: 'Z:38 · Gold', fp: [1, 1], x: 184 },
+    { t: T.GATE, v: 0, name: 'Gate Lv 1', sub: 'Z:37', fp: [5, 1], x: 318 },
+    { t: T.GATE, v: 2, name: 'Gate Lv 2', sub: 'Z:49 · Gold', fp: [5, 1], x: 462 },
+    { t: T.GATE, v: 4, name: 'Gate Lv 3', sub: 'Z:61 · Gold', fp: [5, 1], x: 608 }
+  ]
+  for (const b of row2) {
+    if (state.grid) drawFootprint(ctx, b.x, r2Y, b.fp[0], b.fp[1])
+    drawFuelSprite(ctx, structureSprite(b.t, state.hue, b.v), b.x, r2Y, frac, 1)
+    drawLabel(ctx, b.x, r2Y + 30, b.name, b.sub)
+  }
+}
+
+const SIEGE_CARDS = [
+  { name: 'Giant Crossbow', cost: '100w 60g · Age I', role: '1.6× vs Infantry · 1.5× Bldgs · Fast steel bolts', stats: '135 HP · 26 dmg · 8.0 rng · 46 spd' },
+  { name: 'Catapult', cost: '120w 80g · Age I', role: '2.4× vs Buildings · 2.0-tile splash boulders', stats: '175 HP · 36 dmg · 8.5 rng · 42 spd' },
+  { name: 'Siege Tower', cost: '140w 80g · Age II', role: '2.5× vs Buildings · Heavy armored assault tower', stats: '480 HP · 28 dmg · 4.5 rng · 44 spd' },
+  { name: 'Trebuchet', cost: '180w 130g · Age III', role: '3.2× vs Buildings · 2.6-tile flaming splash boulders', stats: '220 HP · 58 dmg · 11.5 rng · 34 spd' }
+]
+
+function buildUI() {
+  const swWrap = document.getElementById('teamSwatches')
+  for (const t of TEAMS) {
+    const b = document.createElement('button')
+    b.type = 'button'; b.className = 'swatch' + (t.hue === state.hue ? ' active' : '')
+    b.style.background = t.css; b.title = t.name
+    b.onclick = () => {
+      state.hue = t.hue
+      swWrap.querySelectorAll('.swatch').forEach(el => el.classList.remove('active'))
+      b.classList.add('active'); renderAll()
+    }
+    swWrap.appendChild(b)
+  }
+  const dirWrap = document.getElementById('dirBtns')
+  for (const [d, lbl] of [[0, 'SE'], [1, 'SW'], [2, 'NW'], [3, 'NE']]) {
+    const b = document.createElement('button')
+    b.type = 'button'; b.className = 'toggle-btn' + (d === state.dir ? ' active' : '')
+    b.style.padding = '2px 7px'; b.textContent = lbl
+    b.onclick = () => {
+      state.dir = d
+      dirWrap.querySelectorAll('button').forEach(el => el.classList.remove('active'))
+      b.classList.add('active'); renderAll()
+    }
+    dirWrap.appendChild(b)
+  }
+  const bind = (id, key) => {
+    const el = document.getElementById(id)
+    el.onclick = () => { state[key] = !state[key]; el.classList.toggle('active', state[key]); renderAll() }
+  }
+  bind('btnGrid', 'grid'); bind('btnRef', 'refVil'); bind('btnFuel', 'fuelHalf')
+
+  const animBtn = document.getElementById('btnAnim')
+  let timer = null
+  animBtn.onclick = () => {
+    state.playing = !state.playing
+    animBtn.classList.toggle('active', state.playing)
+    animBtn.textContent = state.playing ? '⏸ Pause Loop' : '▶ Play Fire Loop'
+    if (state.playing) {
+      timer = setInterval(() => { state.anim = (state.anim + 1) & 3; renderSiege() }, 550)
+    } else {
+      clearInterval(timer); state.anim = 0; renderSiege()
+    }
+  }
+
+  document.getElementById('siegeCards').innerHTML = SIEGE_CARDS.map(u => `
+    <div class="u-card">
+      <div class="u-top"><span class="u-name">${u.name}</span><span class="u-cost">${u.cost}</span></div>
+      <div class="u-role">${u.role}</div>
+      <div class="u-stats">${u.stats}</div>
+    </div>
+  `).join('')
+}
+
+function renderAll() {
+  renderSiege()
+  renderAnimMatrix()
+  renderDirs()
+  renderSmith()
+  renderUpgrades()
+}
+
+buildUI()
+renderAll()
+</script>
+</body>
+</html>

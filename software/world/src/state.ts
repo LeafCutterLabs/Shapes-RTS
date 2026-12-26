@@ -3,10 +3,10 @@
 // So simulation code must not use Math.random, the clock, or anything about the local player
 // to decide what happens. Use nextRand() for gameplay randomness.
 import {
- AGE_SPEC, AI_STYLES, building, buildingLevelHpMult, buildingMaxHp, EASY_DAMAGE, footprint, housePopBonus, isTreeType, item, MAX_POP, names, resourceCapacity, T,
+ AGE_SPEC, AI_STYLES, building, buildingLevelHpMult, buildingMaxHp, EASY_DAMAGE, footprint, housePopBonus, isSiegeKind, isTreeType, item, MAX_POP, names, resourceCapacity, T,
  TEAM_NAME, TEAMS, treeNames, UNIT_SPECS
 } from './config'
-import type { AbilityUpgrade, AiLevel, AiStyle, Axis, GodPower, NextAge, Plan, Resource, Team, TechId, UnitKind } from './config'
+import type { AbilityUpgrade, AiLevel, AiStyle, Axis, GodPower, NextAge, Plan, ProjectileKind, Resource, Team, TechId, UnitKind } from './config'
 import { emit } from './events'
 import { count, gxToPx, gyToPy, idx, px, py } from './grid'
 import type { MapLayout } from './maps'
@@ -47,6 +47,7 @@ export interface Unit {
 export interface Projectile {
  sx: number; sy: number; tx: number; ty: number; t: number; dur: number
  dmg: number; team: Team; bonusVs?: UnitKind; targetUnit: number; targetObj: number; color: string
+ kind?: ProjectileKind; splash?: number; buildingMult?: number
 }
 
 // ---------------------------------------------------------------- Match state
@@ -83,7 +84,7 @@ export const gpCooldown: Record<GodPower, number>[] = TEAMS.map(() => ({ heal: 0
 export const teamAbilities: Record<AbilityUpgrade, number>[] = TEAMS.map(() => ({ cooldown: 0, heal: 0, meteor: 0 }))
 const emptyTechs = (): Record<TechId, boolean> => ({
  boilingOil: false, longSight: false, economyTools: false, plow: false,
- copperWeapons: false, copperArmor: false, masonry: false, divineFavor: false
+ copperWeapons: false, copperArmor: false, masonry: false, divineFavor: false, siegeEngineers: false
 })
 export const teamTechs: Record<TechId, boolean>[] = TEAMS.map(emptyTechs)
 export const hasTech = (team: Team, id: TechId) => teamTechs[team][id]
@@ -131,7 +132,13 @@ const ageMult = (team: Team, key: 'dmgMult' | 'hpMult') => teamAge[team] >= 2 ? 
 /** Damage dealt by a team's soldiers and arrows. Easy computer players hit softly. */
 export const damageMult = (team: Team) => ageMult(team, 'dmgMult') * (1 + 0.15 * relicCount(team, 1)) * (game.seats[team]?.kind === 'ai' && game.seats[team].aiLevel === 'easy' ? EASY_DAMAGE : 1)
 export const unitDamageMult = (team: Team, kind: UnitKind) =>
- damageMult(team) * (kind === 'myth' ? (hasTech(team, 'divineFavor') ? 1.2 : 1) : kind !== 'villager' && hasTech(team, 'copperWeapons') ? 1.2 : 1)
+ damageMult(team) * (
+  kind === 'myth' ? (hasTech(team, 'divineFavor') ? 1.2 : 1)
+   : isSiegeKind(kind) ? (hasTech(team, 'siegeEngineers') ? 1.25 : 1)
+   : kind !== 'villager' && hasTech(team, 'copperWeapons') ? 1.2 : 1
+ )
+export const unitRange = (team: Team, kind: UnitKind) =>
+ UNIT_SPECS[kind].range + (isSiegeKind(kind) && hasTech(team, 'siegeEngineers') ? 1.5 : 0)
 export const ageHpMult = (team: Team) => ageMult(team, 'hpMult')
 export const unitHpMult = (team: Team, kind: UnitKind) =>
  kind === 'villager' ? 1 : ageHpMult(team) * (kind === 'myth' ? (hasTech(team, 'divineFavor') ? 1.2 : 1) : hasTech(team, 'copperArmor') ? 1.2 : 1)

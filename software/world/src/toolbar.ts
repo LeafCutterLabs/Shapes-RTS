@@ -155,7 +155,7 @@ function legend(sprite: Sprite, text: string) {
  $('legend').append(entry)
 }
 for (const k of UNIT_KINDS) legend(unitSprite(k, TEAM_HUE[0]), `${UNIT_SPECS[k].name} (${UNIT_SPECS[k].role})`)
-for (const t of [T.OLIVE, T.STONE, T.GOLD, T.FARM, T.TOWN_CENTER, T.HOUSE, T.LUMBER_CAMP, T.BARRACKS, T.TEMPLE, T.TOWER, T.GATE, T.WALL, T.SETTLEMENT, T.RELIC]) {
+for (const t of [T.OLIVE, T.STONE, T.GOLD, T.FARM, T.TOWN_CENTER, T.HOUSE, T.LUMBER_CAMP, T.BARRACKS, T.BLACKSMITH, T.TEMPLE, T.TOWER, T.GATE, T.WALL, T.SETTLEMENT, T.RELIC]) {
  const [w, h] = footprint(t), name = t === T.FARM ? 'Farm / Food' : item[t] === 'Wood' ? 'Wood' : names[t]
  const prism = () => { const [a, b, tall] = resourceBox(t, 1); return resourcePrism(a, b, tall, colors[t]) }
  const sp = t === T.SETTLEMENT ? settlementSprite() : t === T.RELIC ? relicSprite(0) : building(t) ? structure(t, TEAM_HUE[0], t === T.WALL ? 3 : 0) : prism()

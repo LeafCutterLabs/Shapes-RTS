@@ -1,5 +1,5 @@
 // Computer opponents. They gather, pay for everything and issue the same commands as a player.
-import { AGE_SPEC, aiSpec, footprint, MAX_POP, planFor, T, UNIT_SPECS } from './config'
+import { AGE_SPEC, aiSpec, footprint, isSiegeKind, MAX_POP, planFor, T, UNIT_SPECS } from './config'
 import type { AiStyleSpec, GatherResource, NextAge, Team } from './config'
 import { applyCmd } from './commands'
 import { nearestEnemyWall } from './combat'
@@ -140,9 +140,10 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
  }
  if (!idle.length) rebalance(villagers, ratios, tc, counts)
 
- // 2. Build whatever is needed most: room to grow, food, an army, Temple, defenses.
+ // 2. Build whatever is needed most: room to grow, food, an army, Temple, Blacksmith, defenses.
  const cap = popCap(team), farms = own.filter(o => o.type === T.FARM).length
  const barracks = own.find(o => o.type === T.BARRACKS), temple = own.find(o => o.type === T.TEMPLE)
+ const blacksmith = own.find(o => o.type === T.BLACKSMITH)
  const towers = own.filter(o => o.type === T.TOWER).length
  const age = teamAge[team]
  const tree = own.filter(o => o.type === T.LUMBER_CAMP).length < 3 ? findResource(team, 'Wood', tc) : null
@@ -153,6 +154,7 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
  else if (!barracks) tryBuild(team, T.BARRACKS, tc, own, villagers)
  else if (farTree) tryBuild(team, T.LUMBER_CAMP, farTree, own, villagers)
  else if (age >= 2 && !temple && !barracks.site) tryBuild(team, T.TEMPLE, tc, own, villagers)
+ else if (age >= 2 && !blacksmith && !barracks.site) tryBuild(team, T.BLACKSMITH, tc, own, villagers)
  else if (towers < spec.maxTowers && !barracks.site) tryBuild(team, T.TOWER, tc, own, villagers, true)
 
  // 3. Advance an Age, or save up for it.
@@ -173,6 +175,10 @@ function runEconomy(team: Team, spec: AiStyleSpec, tc: WorldObj) {
  }
  if (temple && !temple.site && temple.queue.length < 2 && age >= 3 && soldiers.filter(u => u.kind === 'myth').length < 2 && canPay(team, UNIT_SPECS.myth)) {
   applyCmd({ t: 'train', team, objId: temple.id, kind: 'myth' })
+ }
+ if (blacksmith && !blacksmith.site && blacksmith.queue.length < 1 && !saving && soldiers.filter(u => isSiegeKind(u.kind)).length < 2 && popUsed(team) < popCap(team)) {
+  const siegeKind = age >= 3 && canPay(team, UNIT_SPECS.trebuchet) ? 'trebuchet' : canPay(team, UNIT_SPECS.catapult) ? 'catapult' : canPay(team, UNIT_SPECS.ballista) ? 'ballista' : null
+  if (siegeKind) applyCmd({ t: 'train', team, objId: blacksmith.id, kind: siegeKind })
  }
 
  // 5. Train the style's army mix at the Barracks.

@@ -159,7 +159,7 @@ export function tickBuildings(dt: number) {
   }
   if (o.type === T.TEMPLE) addFavor(o.team, 0.35 * templeFavorMult(o.level) * techFavorMult(o.team) * dt)
   tryAutoQueue(o)
-  const trainMult = o.type === T.BARRACKS ? barracksTrainMult(o.level) : o.type === T.TEMPLE ? templeFavorMult(o.level) : 1
+  const trainMult = (o.type === T.BARRACKS || o.type === T.BLACKSMITH) ? barracksTrainMult(o.level) : o.type === T.TEMPLE ? templeFavorMult(o.level) : 1
   if (o.queue.length && (o.trainProg += dt * trainMult / UNIT_SPECS[o.queue[0]].trainTime) >= 1) finishTraining(o)
   defend(o, dt)
  }

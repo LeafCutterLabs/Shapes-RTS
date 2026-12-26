@@ -3,7 +3,7 @@
 // Two items need an order only if their sprites overlap on screen. Trees, walls and buildings never move,
 // so their overlaps are worked out once, when they appear, and kept as a graph. Each frame adds only the
 // moving units to that graph and walks it from back to front.
-import { building, colors, isTreeType, resourceBox, T, TEAM_HUE } from './config'
+import { building, colors, isSiegeKind, isTreeType, resourceBox, T, TEAM_HUE } from './config'
 import { isObjExplored, isUnitVisible } from './fog'
 import { cell, N, toGridX, toGridY } from './grid'
 import { wallMask } from './placement'
@@ -171,8 +171,8 @@ export function visibleItems(): Item[] {
   const it = unitItems[k] ??= newItem()
   it.u = u
   // Covers the sprite, its weapon, carried cargo, shadow and selection ring.
-  const { x, y } = u.shown
-  it.sx1 = x - 27; it.sx2 = x + 29; it.sy1 = y - 56; it.sy2 = y + 15
+  const { x, y } = u.shown, big = isSiegeKind(u.kind)
+  it.sx1 = x - (big ? 40 : 27); it.sx2 = x + (big ? 40 : 29); it.sy1 = y - (big ? 72 : 56); it.sy2 = y + (big ? 20 : 15)
   if (it.sx2 < L || it.sx1 > R || it.sy2 < U || it.sy1 > D) return
   const gx = toGridX(x, y), gy = toGridY(x, y)
   it.x1 = gx + 0.25; it.x2 = gx + 0.75; it.y1 = gy + 0.25; it.y2 = gy + 0.75
@@ -239,7 +239,7 @@ export function spriteFor(o: WorldObj, part: Item['part'] = null): Sprite {
  if (building(o.type)) {
   const v = o.type === T.GATE ? o.axis | (tier << 1)
    : o.type === T.TOWN_CENTER ? teamAge[o.team] - 1
-   : o.type === T.TOWER ? tier
+   : (o.type === T.TOWER || o.type === T.HOUSE) ? tier
    : 0
   return structure(o.type, hue, v)
  }

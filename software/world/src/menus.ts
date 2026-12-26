@@ -127,7 +127,7 @@ function upgradeButton(o: WorldObj) {
  const nextTier = Math.max(0, Math.min(2, o.level))
  const variant = o.type === T.WALL ? (3 | (nextTier << 4))
   : o.type === T.GATE ? (o.axis | (nextTier << 1))
-  : o.type === T.TOWER ? nextTier
+  : (o.type === T.TOWER || o.type === T.HOUSE) ? nextTier
   : 0
  const sprite = structure(o.type, TEAM_HUE[team], variant)
  if (o.level >= MAX_BUILDING_LEVEL) {
