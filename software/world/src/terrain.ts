@@ -1,7 +1,7 @@
 // The ground is painted once into an offscreen canvas and copied to the screen each frame.
 import { WATER } from './config'
 import { CELL, count, N, px, py, X, Y } from './grid'
-import { brushCells, flatView, LEVEL, relief } from './elevation'
+import { brushCells, editable, flatView, LEVEL, relief } from './elevation'
 import { game } from './state'
 import { ctx, view } from './view'
 
@@ -58,16 +58,19 @@ export function paintTerrain() {
    g.moveTo(x - 17, y); g.lineTo(x, y + 8.5); g.lineTo(x + 17, y)
   }
   g.lineWidth = 1; g.strokeStyle = '#122f3b70'; g.stroke()
+ } else {
+  // A match never sculpts the ground. Bake its hills once along with the base texture.
+  g.save(); drawRelief(g); g.restore()
  }
 }
 
-function tile(x: number, y: number) {
- ctx.beginPath()
- ctx.moveTo(x - 17, y); ctx.lineTo(x, y - 8.5); ctx.lineTo(x + 17, y); ctx.lineTo(x, y + 8.5)
- ctx.closePath()
+function tile(x: number, y: number, ctxOverride = ctx) {
+ ctxOverride.beginPath()
+ ctxOverride.moveTo(x - 17, y); ctxOverride.lineTo(x, y - 8.5); ctxOverride.lineTo(x + 17, y); ctxOverride.lineTo(x, y + 8.5)
+ ctxOverride.closePath()
 }
 
-function drawRelief() {
+function drawRelief(ctx: CanvasRenderingContext2D) {
  const h = game.heights, flat = flatView()
  if (!h) return
  const side = (x: number, y: number, dx: number, drop: number) => {
@@ -82,9 +85,9 @@ function drawRelief() {
   const z = h[i], east = X(i) + 1 < N ? h[i+1] : 0, south = Y(i) + 1 < N ? h[i+N] : 0
   if (!z && (flat || (east >= 0 && south >= 0 && !(X(i) && h[i-1] < 0) && !(Y(i) && h[i-N] < 0)))) continue
   const x = px(i), y = py(i) - (flat ? 0 : LEVEL * z)
-  if (Math.abs(x - view.x) > right || Math.abs(y - view.y) > bottom) continue
+  if (game.editing && (Math.abs(x - view.x) > right || Math.abs(y - view.y) > bottom)) continue
   side(x, y, 17, (z-east)*LEVEL); side(x, y, -17, (z-south)*LEVEL)
-  tile(x, y)
+  tile(x, y, ctx)
   ctx.fillStyle = PALETTE[game.terrain[i]]; ctx.fill()
   ctx.fillStyle = z > 0 ? '#fff1a4' : '#173e56'
   ctx.globalAlpha = Math.min(.65, Math.abs(z) * .09); ctx.fill(); ctx.globalAlpha = 1
@@ -98,7 +101,20 @@ function drawRelief() {
 
 export function drawHover() {
  const i = relief.hover
- if (!game.editing || i < 0 || i >= count) return
+ if (!game.editing) return
+ if (relief.live) {
+  const w = CELL * N / 2, top = -w - CELL/2, mid = top + w/2
+  ctx.save()
+  ctx.beginPath()
+  ctx.moveTo(0, top); ctx.lineTo(w, mid); ctx.lineTo(0, top+w)
+  if (relief.live === 4) ctx.lineTo(-w, mid)
+  ctx.closePath()
+  ctx.strokeStyle = '#ffe697'; ctx.lineWidth = 2 / view.zoom; ctx.stroke()
+  ctx.rect(-2*w, top, 4*w, 2*w)
+  ctx.fillStyle = '#071f3390'; ctx.fill('evenodd')
+  ctx.restore()
+ }
+ if (i < 0 || i >= count || !editable(i)) return
  const z = game.heights?.[i] ?? 0, x = px(i), y = py(i) - (flatView() ? 0 : LEVEL * z)
  ctx.save()
  for (const j of brushCells(i)) {
@@ -119,5 +135,5 @@ export function drawTerrain() {
  const sx = Math.max(0, OX + view.x - vw / 2), sy = Math.max(0, OY + view.y - vh / 2)
  const sw = Math.min(sheet.width - sx, vw), sh = Math.min(sheet.height - sy, vh)
  ctx.drawImage(sheet, sx, sy, sw, sh, sx - OX, sy - OY, sw, sh)
- ctx.save(); drawRelief(); ctx.restore()
+ if (game.editing) { ctx.save(); drawRelief(ctx); ctx.restore() }
 }

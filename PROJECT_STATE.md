@@ -65,6 +65,10 @@ Design idea (unimplemented, user leaning toward): **Fuel-gauge diegetic health &
 
 ## Completed work
 
+- Astra implemented random elevation and four/eight-player Mirror and Live mirror in software/world/index.html, software/world/src (mirror.ts, maps, editor, elevation, terrain, config, state, match, ai, solo, lobby) and software/world/serve.cjs. The source is the top diamond or its right triangle. Town centers and clear starting aprons are automatic. Random guarantees wood, gold and stone in the smallest source. Play Map fills rivals with AI. Saved custom maps support Solo and LAN. Build passed, 29/30 prior suites passed together and ages.cjs passed on standalone rerun after a timeout. software/world/tests/mirror_maps.cjs passed for 96 layouts. software/world/tests/mirror_editor.cjs passed including 8 seats in LAN with one human and seven bots.
+
+- Astra pushed terrain editor 4242ffd to main. Build and elevation and slope tests passed. GitHub Pages succeeded, live controls verified and live world.js matched software/world/world.js byte for byte.
+
 - Astra added elevation painting in software/world/index.html and software/world/src (editor, elevation, input, maps, match, paths, render, scene, state, terrain). Left/right drag changes each square once per stroke with grouped undo. Three 6px levels match the 18px villager body. All eight neighbors and movement are limited to two levels. The +/-24 range bounds picking costs. Flat grid exposes obscured tiles. Optional heights preserve older maps. Build and 28 existing suites passed during development. Final build and software/world/tests/elevation.cjs and software/world/tests/slope.cjs passed.
 
 - Astra published editor commit fc71973 from main. GitHub Pages succeeded and live HTML and JS include the size selector and random generator.

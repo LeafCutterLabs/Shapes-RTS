@@ -1,6 +1,6 @@
 // Game rules and balance numbers. Change costs, stats and AI personalities here.
 
-export type Team = 0 | 1 | 2 | 3 | 4 | 5
+export type Team = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
 export type Axis = 0 | 1
 export type Resource = 'Food' | 'Wood' | 'Stone' | 'Gold' | 'Favor'
 export type GatherResource = 'Food' | 'Wood' | 'Stone' | 'Gold'
@@ -12,10 +12,10 @@ export type TechId = 'longSight' | 'economyTools' | 'plow' | 'copperWeapons' | '
 export type Age = 1 | 2 | 3
 export type NextAge = 2 | 3
 
-export const TEAMS: Team[] = [0, 1, 2, 3, 4, 5]
-export const TEAM_HUE = [214, 4, 42, 278, 174, 22]          // Blue, Red, Gold, Purple, Teal, Orange
-export const TEAM_NAME = ['Blue', 'Red', 'Gold', 'Purple', 'Teal', 'Orange']
-export const TEAM_CSS = ['#3482e6', '#e0483e', '#d99e1a', '#9c52e0', '#1da69a', '#e8702a']
+export const TEAMS: Team[] = [0, 1, 2, 3, 4, 5, 6, 7]
+export const TEAM_HUE = [214, 4, 42, 278, 174, 22, 320, 104]          // Blue, Red, Gold, Purple, Teal, Orange
+export const TEAM_NAME = ['Blue', 'Red', 'Gold', 'Purple', 'Teal', 'Orange', 'Pink', 'Green']
+export const TEAM_CSS = ['#3482e6', '#e0483e', '#d99e1a', '#9c52e0', '#1da69a', '#e8702a', '#e75ca7', '#78bb40']
 export const RESOURCES: Resource[] = ['Food', 'Wood', 'Stone', 'Gold', 'Favor']
 /** Every player, human or computer, begins with this many villagers, a Town Center and nothing else. */
 export const STARTING_VILLAGERS = 5
@@ -58,6 +58,7 @@ const SIZE: Record<number, [number, number]> = {
 }
 const GATE_TURNED: [number, number] = [1, 5], ONE_CELL: [number, number] = [1, 1]
 export function footprint(t: number, axis: Axis = 0): readonly [number, number] {
+ if (t === T.GOLD && axis) return [3, 2]
  return t === T.GATE && axis ? GATE_TURNED : SIZE[t] ?? ONE_CELL
 }
 

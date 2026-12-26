@@ -8,7 +8,8 @@ import {
 } from './config'
 import type { AbilityUpgrade, AiLevel, AiStyle, Axis, GodPower, NextAge, Plan, ProjectileKind, Resource, Team, TechId, TowerSpec, UnitKind } from './config'
 import { emit } from './events'
-import { capacity, gxToPx, gyToPy, idx, px, py } from './grid'
+import { capacity, N, gxToPx, gyToPy, idx, px, py } from './grid'
+import { sourceIndex } from './mirror'
 import type { MapLayout } from './maps'
 import type { Sprite } from './sprites'
 
@@ -60,6 +61,7 @@ export const game = {
  over: '' as '' | 'victory' | 'defeat',
  built: false,          // anything constructed since the match began
  terrain: new Uint8Array(capacity),
+ players: undefined as MapLayout['players'],
  heights: undefined as number[] | undefined,
  seats: [] as SeatInfo[],
  /** Goes up whenever something that can block movement changes. Caches compare against it. */
@@ -234,7 +236,7 @@ export function placeObj(o: WorldObj) {
 
 export function addObj(t: number, x: number, y: number, axis: Axis = 0, team: Team = 0, site?: WorldObj['site']): WorldObj {
  const [w, h] = footprint(t, axis)
- const tier = treeTier(idx(x, y)), maxLeft = resourceCapacity(t, tier)
+ const tier = treeTier(game.players ? sourceIndex(x, y, N, game.players) : idx(x, y)), maxLeft = resourceCapacity(t, tier)
  const maxHp = building(t) ? buildingEffectiveMaxHp(t, team, 1) : 100
  const gx = x + (w - 1) / 2, gy = y + (h - 1) / 2
  const o: WorldObj = {
@@ -320,6 +322,7 @@ export function loadObjects(l: MapLayout) {
  SCOUT_N = l.n / SCOUT_STEP
  objs.clear(); buildings.clear(); growingTrees.clear(); occ.fill(-1); tcByTeam.fill(-1); nextObjId = 1
  game.terrain = Uint8Array.from(l.terrain)
+ game.players = l.players
  game.heights = l.heights
  game.mapVersion++
  for (const o of l.objs) addObj(o.t, o.x, o.y, o.a ?? 0, o.m ?? 0)

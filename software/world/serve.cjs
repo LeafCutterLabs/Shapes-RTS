@@ -14,7 +14,7 @@ const staticFiles = {
  '/atlas.png': ['../../media/world/atlas.png', 'image/png']
 }
 
-const TEAM_NAMES = ['Blue', 'Red', 'Gold', 'Purple']
+const TEAM_NAMES = ['Blue', 'Red', 'Gold', 'Purple', 'Teal', 'Orange', 'Pink', 'Green']
 
 function getLanIps() {
  const out = []
@@ -179,7 +179,7 @@ const server = http.createServer(async (req, res) => {
    // Assign first open seat (prefer empty, then replace AI if lobby is open)
    let seat = r.seats.find(s => s.kind === 'empty')
    if (!seat && r.state === 'lobby') seat = r.seats.find(s => s.kind === 'ai')
-   if (!seat) return sendJson(res, 409, { error: 'Lobby is full (4/4 players).' })
+   if (!seat) return sendJson(res, 409, { error: 'Lobby is full.' })
    seat.kind = 'human'; seat.pid = pid; seat.name = cleanName
    ensureHost(r)
    broadcast(r, { type: 'lobby', lobby: lobbySnapshot(r) })
@@ -223,6 +223,12 @@ const server = http.createServer(async (req, res) => {
     } else if (body.action === 'mode' && (body.mode === 'ffa' || body.mode === 'coop')) {
      r.mode = body.mode
     } else if (body.action === 'map' && ['twin_shores', 'olive_bay', 'custom'].includes(body.mapName)) {
+     const capacity = body.mapName === 'custom' && body.players === 8 ? 8 : 4
+     if (r.seats.slice(capacity).some(s => s.kind === 'human')) {
+      return sendJson(res, 409, { error: 'Move players into the first four seats before switching maps.' })
+     }
+     r.seats.length = Math.min(r.seats.length, capacity)
+     while (r.seats.length < capacity) r.seats.push({ team: r.seats.length, kind: 'empty', pid: null, name: '' })
      r.mapName = body.mapName
     } else if (body.action === 'level' && ['easy', 'normal'].includes(body.aiLevel)) {
      r.aiLevel = body.aiLevel

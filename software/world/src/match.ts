@@ -24,7 +24,7 @@ export interface SoloConfig {
  enemyCount: number
  mapName: 'six_shores' | 'olive_bay' | 'custom'
  diplomacy: 'ffa' | 'all_vs_me'
- styles: AiStyle[] // for teams 1..5
+ styles: AiStyle[] // for teams 1..7
  level: AiLevel
 }
 export interface MatchConfig {
@@ -93,18 +93,20 @@ export function startClassic() {
  begin({
   mode: 'classic', myTeam: 0, layout: myMap.layout, seed: 1337,
   firstRaid: team => aiLevel === 'easy' ? easyFirstRaid({ ...emptySeat(team), aiStyle: 'balanced' }) : FIRST_RAID,
-  seats: TEAMS.map(t => t === 0 ? { ...localPlayer } : t === 1 ? { team: 1, kind: 'ai', pid: null, name: 'Red AI', allyGroup: 1, aiStyle: 'balanced', aiLevel } : emptySeat(t))
+  seats: TEAMS.map(t => t === 0 ? { ...localPlayer } : t < (myMap.layout.players ?? 2) ? { team: t, kind: 'ai', pid: null, name: TEAM_NAME[t] + ' AI', allyGroup: t, aiStyle: 'balanced', aiLevel } : emptySeat(t))
  })
  if (game.editing) hint('Drag to paint. Each step can differ by up to 2 levels.')
  else selectText()
 }
 
 export function startSolo(cfg: SoloConfig) {
- const enemies = Math.max(cfg.watching ? 1 : 0, Math.min(5, Math.round(cfg.enemyCount)))
- soloConfig = { ...cfg, styles: cfg.styles.slice(0, 5), mapName: cfg.watching || enemies > 1 ? 'six_shores' : cfg.mapName }
+ const custom = cfg.mapName === 'custom' && !cfg.watching ? savedLayout() ?? myMap.layout : null
+ const capacity = custom?.players ?? 6
+ const enemies = Math.max(cfg.watching ? 1 : 0, Math.min(capacity-1, Math.round(cfg.enemyCount)))
+ soloConfig = { ...cfg, styles: cfg.styles.slice(0, 7), mapName: cfg.watching || (enemies > 1 && !custom?.players) ? 'six_shores' : cfg.mapName }
  try { localStorage.oliveBayLevel = cfg.level } catch { }
  const allied = !cfg.watching && cfg.diplomacy === 'all_vs_me', { mapName } = soloConfig
- const seats = TEAMS.map((team): SeatInfo => {
+ const seats = TEAMS.slice(0, Math.max(6, capacity)).map((team): SeatInfo => {
   if (team === 0 && !cfg.watching) return { ...localPlayer }
   if (team > enemies) return emptySeat(team)
   const aiStyle = team === 0 ? cfg.blueStyle ?? 'balanced' : cfg.styles[team - 1] ?? AI_STYLE_ORDER[(team - 1) % AI_STYLE_ORDER.length]
@@ -113,14 +115,14 @@ export function startSolo(cfg: SoloConfig) {
  let layout: MapLayout
  if (mapName === 'six_shores') layout = sixShoresLayout(seats)
  else {
-  layout = mapName === 'custom' ? cloneLayout(savedLayout() ?? myMap.layout) : oliveBayLayout()
-  if (!enemies) layout.objs = layout.objs.filter(isMine)
+  layout = mapName === 'custom' ? cloneLayout(custom!) : oliveBayLayout()
+  layout.objs = layout.objs.filter(o => isMine(o) || (o.m ?? 0) <= enemies)
  }
  setEditing(false)
  begin({
   mode: 'solo', watching: cfg.watching, myTeam: 0, seats, layout,
   seed: 1337 + enemies * 97 + (allied ? 31 : 7),
-  firstRaid: t => seats[t].kind !== 'ai' ? 9999 : cfg.level === 'easy' ? easyFirstRaid(seats[t]) : AI_STYLES[seats[t].aiStyle!].firstWave + (t - 1) * 4
+  firstRaid: t => seats[t]?.kind !== 'ai' ? 9999 : cfg.level === 'easy' ? easyFirstRaid(seats[t]) : AI_STYLES[seats[t].aiStyle!].firstWave + (t - 1) * 4
  })
  if (!enemies) return hint('Peaceful Sandbox · No enemies. Chop wood first, then build a farm for food.')
  const rivals = seats.filter(s => s.kind === 'ai').map(s => `${TEAM_NAME[s.team]} ${AI_STYLES[s.aiStyle!].name}`).join(', ')
@@ -137,7 +139,9 @@ export function startLan(match: MatchConfig, pid: string | null) {
  begin({
   mode: 'lan', myTeam, seats, seed: match.seed,
   firstRaid: t => match.aiLevel === 'easy' ? easyFirstRaid(seats[t]) : FIRST_RAID,
-  layout: match.mapName === 'custom' && match.customLayout ? match.customLayout
+  layout: match.mapName === 'custom' && match.customLayout ? {
+   ...match.customLayout, objs: match.customLayout.objs.filter(o => o.m === undefined || seats[o.m]?.kind !== 'empty')
+  }
    : match.mapName === 'olive_bay' ? oliveBayLayout() : twinShoresLayout(seats)
  })
  hint(`LAN Match started! You are ${TEAM_NAME[myTeam]} · ${match.mode === 'coop' ? 'Co-op vs AI' : 'Free-for-All'} · Chop wood first, then build a farm`)

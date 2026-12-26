@@ -123,7 +123,11 @@ export function leaveLobby() {
 nameInput.onchange = () => { const name = nameInput.value.trim(); saveName(name); lobbyAction('name', { name }) }
 modeSelect.onchange = () => lobbyAction('mode', { mode: modeSelect.value })
 levelSelect.onchange = () => lobbyAction('level', { aiLevel: levelSelect.value })
-mapSelect.onchange = () => lobbyAction('map', { mapName: mapSelect.value })
+mapSelect.onchange = async () => {
+ const players = (savedLayout() ?? myMap.layout).players
+ const res = await post('lobby', { action: 'map', mapName: mapSelect.value, players })
+ if (!res.ok && lobby) { render(lobby); $('lobbyStatus').textContent = (await res.json()).error }
+}
 $('startMpBtn').onclick = () => {
  if (lan.pid) post('start', { customLayout: mapSelect.value === 'custom' ? savedLayout() ?? myMap.layout : null }).catch(() => { })
 }

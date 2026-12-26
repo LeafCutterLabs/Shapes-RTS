@@ -1,5 +1,5 @@
 // Computer opponents. They gather, pay for everything and issue the same commands as a player.
-import { AGE_SPEC, aiSpec, footprint, isSiegeKind, MAX_POP, planFor, T, UNIT_SPECS } from './config'
+import { AGE_SPEC, aiSpec, footprint, isSiegeKind, MAX_POP, planFor, T, TEAMS, UNIT_SPECS } from './config'
 import type { AiStyleSpec, GatherResource, NextAge, Team } from './config'
 import { applyCmd } from './commands'
 import { nearestEnemyWall } from './combat'
@@ -19,7 +19,7 @@ const GATHER_RESOURCES: GatherResource[] = ['Food', 'Wood', 'Stone', 'Gold']
 
 // Seconds until each team's next economy check, defense check and raid. `planned` is the team it has announced a raid on.
 interface Brain { economy: number; defense: number; raid: number; raids: number; trainNext: number; planned: number }
-export const brains: Brain[] = Array.from({ length: 6 }, () => ({ economy: 0, defense: 2, raid: 0, raids: 0, trainNext: 0, planned: -1 }))
+export const brains: Brain[] = Array.from(TEAMS, () => ({ economy: 0, defense: 2, raid: 0, raids: 0, trainNext: 0, planned: -1 }))
 export function resetAI(firstRaid: (team: Team) => number) {
  brains.forEach((b, t) => Object.assign(b, { economy: 0.8 + t * 0.25, defense: 2, raid: firstRaid(t as Team), raids: 0, trainNext: 0, planned: -1 }))
 }

@@ -5,7 +5,7 @@ import { count, setSize, sizes, idx, N, valid, X, Y } from './grid'
 import type { SeatInfo } from './state'
 
 export interface SavedObj { t: number; x: number; y: number; a?: Axis; m?: Team }
-export interface MapLayout { v: 2; n: number; terrain: number[]; heights?: number[]; objs: SavedObj[] }
+export interface MapLayout { v: 2; n: number; terrain: number[]; heights?: number[]; players?: 4 | 8; objs: SavedObj[] }
 export const MAX_HEIGHT = 24, MAX_STEP = 2
 export function fitsSlope(heights: number[], i: number, z: number, n: number) {
  const x = i % n, y = Math.floor(i / n)
@@ -164,7 +164,7 @@ export function twinShoresLayout(seats: SeatInfo[]): MapLayout {
  ])
 }
 
-const SIX_BASES: Record<Team, Base> = {
+const SIX_BASES: Partial<Record<Team, Base>> = {
  0: { tc: [13, 47], gold: [21, 56], stone: [8, 56] },
  1: { tc: [53, 19], gold: [49, 11], stone: [62, 13] },
  2: { tc: [13, 19], gold: [21, 11], stone: [8, 13] },
@@ -189,7 +189,7 @@ export function sixShoresLayout(seats: SeatInfo[]): MapLayout {
 
 // ---------------------------------------------------------------- Saved maps
 export function cloneLayout(l: MapLayout): MapLayout {
- return { v: 2, n: l.n, terrain: l.terrain.slice(), heights: l.heights?.slice(), objs: l.objs.map(o => ({ ...o })) }
+ return { v: 2, n: l.n, players: l.players, terrain: l.terrain.slice(), heights: l.heights?.slice(), objs: l.objs.map(o => ({ ...o })) }
 }
 
 /** Parses and checks an exported map. Throws if it is not playable. */
@@ -204,9 +204,11 @@ export function decode(s: string): MapLayout {
    if (!Number.isInteger(z) || Math.abs(z) > MAX_HEIGHT || !fitsSlope(m.heights, i, z, m.n)) throw Error('Bad slope')
   }
  }
+ if (m.players !== undefined && ![4, 8].includes(m.players)) throw Error('Bad player count')
  let hasBlueTC = false
  for (const o of m.objs) {
   if (!o || !Number.isInteger(o.t) || o.t < 4 || o.t >= names.length || !Number.isInteger(o.x) || !Number.isInteger(o.y)) throw Error('Bad object')
+  if (o.m !== undefined && (!Number.isInteger(o.m) || o.m < 0 || o.m >= (m.players ?? 6))) throw Error('Bad team')
   const [w, h] = footprint(o.t, o.a)
   if (o.x < 0 || o.y < 0 || o.x + w > m.n || o.y + h > m.n) throw Error('Object off the map')
   if (o.t === T.TOWN_CENTER && (o.m ?? 0) === 0) hasBlueTC = true
@@ -243,6 +245,13 @@ export function randomLayout(n: number, seed = Math.floor(Math.random() * 2 ** 3
   b.put(T.GOLD, [x + dx, y])
   b.put(T.STONE, [x + dx, y + (flip ? Math.sign(dx) : -Math.sign(dx)) * 3])
  }
+ // This patch stays inside the smallest mirror source, clear of both start patterns.
+ const mx = Math.round(n * .35), my = Math.round(n * .16)
+ b.put(T.GOLD, [mx+5, my])
+ b.put(T.STONE, [mx+5, my+4])
+ for (let y = my+7; y <= my+9; y++) for (let x = mx+2; x <= mx+5; x++) {
+  b.put(roll() < .5 ? T.OLIVE : T.PINE, [x, y])
+ }
  const open = (x: number, y: number) => road(x, y) > 6 && bases.every(p => Math.hypot(x - p.x, y - p.y) > 9)
  for (let i = 0; i < count / 220; i++) {
   const x = Math.floor(roll() * n), y = Math.floor(roll() * n)
@@ -255,5 +264,17 @@ export function randomLayout(n: number, seed = Math.floor(Math.random() * 2 ** 3
   const x = X(i), y = Y(i)
   if (!blocked[i] && terrain[i] === GRASS && open(x, y) && groveDistance(woods, x, y) < 1 && roll() < .74) b.tree(x, y)
  }
- return { v: 2, n, terrain, objs: b.objs }
+ // Smooth seeded waves with level beaches and clear, flat starting towns.
+ const p = roll() * 6.28, q = roll() * 6.28
+ const heights = makeTerrain((x, y) => {
+  const wave = Math.round(3 * Math.sin(x / 7 + p) + 2 * Math.cos(y / 6 + q) + 2 * Math.sin((x + y) / 9 + phase))
+  const a = Math.min(x, n-1-x), b = Math.min(y, n-1-y), q4 = Math.round(n * .23)
+  const limit = Math.max(0, Math.min(
+   Math.max(Math.abs(a-q4), Math.abs(b-q4)) - 4,
+   Math.max(Math.abs(Math.max(a,b)-mx), Math.abs(Math.min(a,b)-my)) - 4,
+   x - 8, y - 8, n - 9 - x, n - 9 - y,
+   ...bases.map(b => Math.max(Math.abs(x - b.x), Math.abs(y - b.y)) - 5)))
+  return Math.max(-limit, Math.min(limit, wave))
+ })
+ return { v: 2, n, terrain, heights, objs: b.objs }
 }

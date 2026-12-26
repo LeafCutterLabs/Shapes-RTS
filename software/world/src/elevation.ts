@@ -1,14 +1,17 @@
 // The simulation uses ground coordinates. Only drawing and picking need the vertical offset.
 import { CELL, cell, idx, N, X, Y, px, py, toGridX, toGridY, valid } from './grid'
+import { sourceIndex } from './mirror'
+import type { Copies } from './mirror'
 import { MAX_HEIGHT } from './maps'
 import { game } from './state'
 
 export const LEVEL = 6 // three steps match the 18px body of a villager
-export const relief = { flat: false, hover: -1, radius: 0, sculpt: true }
+export const relief = { live: undefined as Copies | undefined, flat: false, hover: -1, radius: 0, sculpt: true }
+export const editable = (i: number) => !relief.live || sourceIndex(X(i), Y(i), N, relief.live) === i
 export function brushCells(i: number) {
  const cells: number[] = [], r = relief.sculpt ? relief.radius : 0
  for (let y = Y(i) - r; y <= Y(i) + r; y++) {
-  for (let x = X(i) - r; x <= X(i) + r; x++) if (valid(x, y)) cells.push(idx(x, y))
+  for (let x = X(i) - r; x <= X(i) + r; x++) if (valid(x, y) && editable(idx(x, y))) cells.push(idx(x, y))
  }
  return cells
 }

@@ -2,7 +2,8 @@
 import { AI_STYLE_ORDER, AI_STYLES, TEAM_CSS, TEAM_NAME } from './config'
 import type { AiLevel, AiStyle } from './config'
 import { leaveLobby } from './lobby'
-import { soloConfig, startSolo } from './match'
+import { savedLayout } from './maps'
+import { myMap, soloConfig, startSolo } from './match'
 import type { SoloConfig } from './match'
 import { $ } from './view'
 
@@ -35,20 +36,23 @@ function rivalRow(i: number) {
 }
 
 function render() {
- const n = draft.enemyCount
+ const capacity = (savedLayout() ?? myMap.layout).players ?? 2
+ const max = draft.mapName === 'custom' && !draft.watching && capacity === 8 ? 7 : 5
+ const n = draft.enemyCount = Math.min(max, draft.enemyCount)
  watch.checked = !!draft.watching
  $('countLabel').textContent = watch.checked ? 'AI players:' : 'AI Enemies:'
  $('startSoloBtn').textContent = watch.checked ? 'Watch battle' : 'Start Solo Match'
  countButtons.forEach(b => {
   const count = Number(b.dataset.n)
-  b.hidden = watch.checked && !count
+  b.hidden = count > max || (watch.checked && !count)
   b.textContent = String(count + Number(watch.checked))
   b.classList.toggle('active', count === n)
  })
  mapSelect.hidden = watch.checked
- // Only Six Shores has room for more than one rival.
- for (const opt of mapSelect.options) if (opt.value !== 'six_shores') opt.disabled = n > 1
- if (n > 1) draft.mapName = 'six_shores'
+ for (const opt of mapSelect.options) {
+  opt.disabled = opt.value === 'custom' ? n >= capacity : opt.value === 'olive_bay' && n > 1
+ }
+ if (watch.checked || (draft.mapName === 'custom' ? n >= capacity : n > 1)) draft.mapName = 'six_shores'
  mapSelect.value = draft.mapName
  diplomacySelect.value = draft.diplomacy
  diplomacySelect.hidden = watch.checked || n < 2
@@ -76,12 +80,12 @@ watch.onchange = () => {
  if (watch.checked) draft.enemyCount = Math.max(1, draft.enemyCount)
  render()
 }
-mapSelect.onchange = () => { draft.mapName = mapSelect.value as SoloConfig['mapName'] }
+mapSelect.onchange = () => { draft.mapName = mapSelect.value as SoloConfig['mapName']; render() }
 diplomacySelect.onchange = () => { draft.diplomacy = diplomacySelect.value as SoloConfig['diplomacy'] }
 levelSelect.onchange = () => { draft.level = levelSelect.value as AiLevel }
 $('randAiBtn').onclick = () => {
  if (draft.watching) draft.blueStyle = AI_STYLE_ORDER[Math.floor(Math.random() * AI_STYLE_ORDER.length)]
- draft.styles = draft.styles.map(() => AI_STYLE_ORDER[Math.floor(Math.random() * AI_STYLE_ORDER.length)])
+ draft.styles = Array.from({ length: Math.max(draft.styles.length, draft.enemyCount) }, () => AI_STYLE_ORDER[Math.floor(Math.random() * AI_STYLE_ORDER.length)])
  render()
 }
 $('cancelSoloBtn').onclick = () => { $('soloModal').hidden = true }
