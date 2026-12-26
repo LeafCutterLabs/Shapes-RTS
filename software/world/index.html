@@ -1,4 +1,4 @@
-﻿<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Shapes RTS · Olive Bay</title>
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Shapes RTS · Olive Bay</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#268d98;color:#fff6db;font:600 15px system-ui;user-select:none}canvas{position:fixed;inset:0;touch-action:none;width:100%;height:100%}
 header,footer,aside{position:fixed;display:flex;align-items:center;gap:6px;flex-wrap:wrap;pointer-events:none}header{left:14px;top:14px;right:14px}footer{bottom:14px;left:14px;right:14px}aside{right:12px;top:33%;flex-direction:column}
@@ -138,6 +138,8 @@ body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){displa
 #spectators button{border-left:6px solid var(--team);font-size:13px}
 #spectators button:disabled{opacity:.65}
 @media(max-width:760px){#spectators{max-width:calc(100% - 140px)}}
+#heightHelp{align-self:center;font-size:13px;color:#ffdf9e;padding:3px 6px}
+#flatGrid[aria-pressed=true]{background:#ffdf9e;color:#132f39}
 </style>
 <canvas></canvas>
 <header>
@@ -206,7 +208,7 @@ body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){displa
   <div id=plans hidden></div>
   <div id=hint class=panel>Loading village…</div>
   <div id=play><button id=build>Build</button> <button id=atkMove hidden aria-label="Attack-Move" title="Attack-Move [Q] · Click map to march and fight enemies on sight">⚔ Attack</button> <button type=button id=roamBtn hidden aria-label="Auto-Scout Roam" title="Auto-Scout / Roam [O] · Automatically explores unexplored & obscured areas">🧭 Roam</button> <span id=stances hidden><button type=button id=stanceAgg title="Aggressive stance [Z] · Chase enemies on sight">⚔ Aggro</button><button type=button id=stanceDef title="Defensive stance [X] · Guard area and return to post">🛡 Defend</button><button type=button id=stanceHold title="Stand Ground [C] · Hold position and fight only in range">⚓ Hold</button></span> <span id=groups hidden></span> <button id=all title="Select all units [Ctrl+A]">Select all</button> <button type=button id=allMil hidden aria-label="Select all military" title="Select all military units [M] · Double-tap to center">⚔ Army</button> <button id=box>Box select</button> <button id=clear title="Clear selection [Esc]">Clear</button> <button type=button id=killBtn class=destroy-btn hidden aria-label="Delete selected units" title="Delete selected units [Delete] to free population · Press twice to confirm">✕ Delete</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power [F or Alt+H] · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power [G or Alt+M] · Click map to call a Meteor Strike">☄ Meteor</button></div>
-  <div id=editbar hidden><select id=mapSize aria-label="Random map size"><option value=56>Small 56&times;56</option><option value=72 selected>Normal 72&times;72</option><option value=96>Large 96&times;96</option><option value=120>Huge 120&times;120</option></select><button id=randomMap title="Generate a new map at the selected size">Random</button><select id=brush aria-label="Map brush"></select><button id=undo>Undo</button><button id=save>Save map</button><button id=exportMap>Export</button><label>Import<input type=file hidden id=upload accept=".json"></label><button id=reset>Original</button></div>
+  <div id=editbar hidden><select id=mapSize aria-label="Random map size"><option value=56>Small 56&times;56</option><option value=72 selected>Normal 72&times;72</option><option value=96>Large 96&times;96</option><option value=120>Huge 120&times;120</option></select><button id=randomMap title="Generate a new map at the selected size">Random</button><select id=brush aria-label="Map brush"><option value="-1">Elevation</option></select><select id=brushWidth aria-label="Elevation brush size"><option value=0>1&times;1</option><option value=1>3&times;3</option><option value=2>5&times;5</option></select><button id=flatGrid aria-pressed="false" title="Flatten the view to reach hidden squares">Flat grid</button><span id=heightHelp>Left drag +1 &nbsp; Right drag &minus;1 &nbsp; Middle drag to pan</span><button id=undo>Undo</button><button id=save>Save map</button><button id=exportMap>Export</button><label>Import<input type=file hidden id=upload accept=".json"></label><button id=reset>Original</button></div>
 </footer>
 
 <canvas id=minimap role=img aria-label="Minimap. Tap to look somewhere else."></canvas>

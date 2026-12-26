@@ -5,7 +5,9 @@
 // moving units to that graph and walks it from back to front.
 import { building, colors, isSiegeKind, isTreeType, resourceBox, T, TEAM_HUE } from './config'
 import { isObjExplored, isUnitVisible } from './fog'
-import { cell, N, toGridX, toGridY } from './grid'
+import { N, toGridX, toGridY } from './grid'
+import { MAX_HEIGHT } from './maps'
+import { groundCell, LEVEL, lift } from './elevation'
 import { wallMask } from './placement'
 import { gateParts, relicSprite, resourcePrism, settlementSprite, structure } from './sprites'
 import type { Sprite } from './sprites'
@@ -157,7 +159,7 @@ function pop() {
 /** Everything on screen, back to front. The returned array is reused next frame. */
 export function visibleItems(): Item[] {
  if (syncedVersion !== game.mapVersion) syncStatics()
- const halfW = view.w / 2 / view.zoom + 8, halfH = view.h / 2 / view.zoom + 8
+ const halfW = view.w / 2 / view.zoom + 8, halfH = view.h / 2 / view.zoom + 8 + (game.heights ? LEVEL * MAX_HEIGHT : 0)
  const L = view.x - halfW, R = view.x + halfW, U = view.y - halfH, D = view.y + halfH
 
  visible.length = moving.length = sorted.length = 0
@@ -261,8 +263,8 @@ export function objectAt(x: number, y: number): WorldObj | null {
  let hit: WorldObj | null = null
  for (const o of objs.values()) {
   if (hit && o.cy < hit.cy) continue
-  const sp = spriteFor(o), dx = x - o.cx + sp.ox, dy = y - o.cy + sp.oy
+  const sp = spriteFor(o), dx = x - o.cx + sp.ox, dy = y - o.cy + lift(o.cx, o.cy) + sp.oy
   if (dx >= 0 && dy >= 0 && dx < sp.w + 1 && dy < sp.h + 1 && sp.hit(dx, dy)) hit = o
  }
- return hit ?? objs.get(occ[cell(x, y)]) ?? null
+ return hit ?? objs.get(occ[groundCell(x, y)]) ?? null
 }

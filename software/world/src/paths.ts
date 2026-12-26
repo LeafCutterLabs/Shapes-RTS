@@ -4,6 +4,7 @@
 import { item, T, TEAMS, WATER } from './config'
 import type { Team } from './config'
 import { cell, capacity, count, idx, N, px, py, toGridX, toGridY, valid, X, Y } from './grid'
+import { MAX_STEP } from './maps'
 import { game, isAlly, isTree, objs, occ, townCenter, units } from './state'
 import type { Unit, WorldObj } from './state'
 
@@ -30,6 +31,8 @@ function passable(team: Team) {
  return nav.pass
 }
 
+const canStep = (i: number, j: number) => !game.heights || Math.abs(game.heights[i] - game.heights[j]) <= MAX_STEP
+
 /** Labels each passable cell with the id of its connected region; 0 = blocked. */
 function regions(team: Team) {
  const nav = navs[team]
@@ -44,10 +47,10 @@ function regions(team: Team) {
    queue[tail++] = s
    for (let n = 0; n < tail; n++) {
     const i = queue[n], x = i % N
-    if (x > 0 && pass[i - 1] && !region[i - 1]) { region[i - 1] = label; queue[tail++] = i - 1 }
-    if (x + 1 < N && pass[i + 1] && !region[i + 1]) { region[i + 1] = label; queue[tail++] = i + 1 }
-    if (i >= N && pass[i - N] && !region[i - N]) { region[i - N] = label; queue[tail++] = i - N }
-    if (i + N < count && pass[i + N] && !region[i + N]) { region[i + N] = label; queue[tail++] = i + N }
+    if (x > 0 && pass[i - 1] && !region[i - 1] && canStep(i, i - 1)) { region[i - 1] = label; queue[tail++] = i - 1 }
+    if (x + 1 < N && pass[i + 1] && !region[i + 1] && canStep(i, i + 1)) { region[i + 1] = label; queue[tail++] = i + 1 }
+    if (i >= N && pass[i - N] && !region[i - N] && canStep(i, i - N)) { region[i - N] = label; queue[tail++] = i - N }
+    if (i + N < count && pass[i + N] && !region[i + N] && canStep(i, i + N)) { region[i + N] = label; queue[tail++] = i + N }
    }
   }
  }
@@ -77,7 +80,7 @@ function search(from: number, team: Team): number[] | null {
  const pass = passable(team)
  let tail = 0, found = -1
  const visit = (j: number, i: number) => {
-  if (seen[j] === stamp || !pass[j]) return false
+  if (seen[j] === stamp || !pass[j] || !canStep(i, j)) return false
   seen[j] = stamp; prev[j] = i; queue[tail++] = j
   if (goal[j] !== stamp) return false
   found = j
@@ -225,9 +228,15 @@ export function clearLine(x: number, y: number, tx: number, ty: number, team: Te
   const a = Math.round(toGridX(wx, wy)), b = Math.round(toGridY(wx, wy))
   return a >= 0 && a < N && b >= 0 && b < N && pass[b * N + a] === 1
  }
+ let last = cell(x, y)
  const steps = Math.ceil(Math.hypot(tx - x, ty - y) / 3)
  for (let k = 1; k <= steps; k++) {
   const a = x + (tx - x) * k / steps, b = y + (ty - y) * k / steps
+  if (game.heights) {
+   const next = cell(a, b)
+   if (!canStep(last, next)) return false
+   last = next
+  }
   if (!open(a - 2, b) || !open(a + 2, b) || !open(a, b - 1.2) || !open(a, b + 1.2)) return false
  }
  return true
@@ -244,8 +253,8 @@ export function forestEdge(w: Unit, anchor: number): WorldObj | null {
  let tail = 0
  stamp++
  queue[tail++] = start; seen[start] = stamp
- const visit = (k: number) => {
-  if (seen[k] === stamp) return
+ const visit = (k: number, from: number) => {
+  if (seen[k] === stamp || !canStep(from, k)) return
   seen[k] = stamp
   if (pass[k]) { queue[tail++] = k; return }
   const o = objs.get(occ[k])
@@ -259,10 +268,10 @@ export function forestEdge(w: Unit, anchor: number): WorldObj | null {
  }
  for (let n = 0; n < tail; n++) {
   const i = queue[n], x = i % N
-  if (x > 0) visit(i - 1)
-  if (x + 1 < N) visit(i + 1)
-  if (i >= N) visit(i - N)
-  if (i + N < count) visit(i + N)
+  if (x > 0) visit(i - 1, i)
+  if (x + 1 < N) visit(i + 1, i)
+  if (i >= N) visit(i - N, i)
+  if (i + N < count) visit(i + N, i)
  }
  return best
 }

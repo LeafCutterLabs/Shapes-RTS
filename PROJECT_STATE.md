@@ -65,6 +65,10 @@ Design idea (unimplemented, user leaning toward): **Fuel-gauge diegetic health &
 
 ## Completed work
 
+- Astra added elevation painting in software/world/index.html and software/world/src (editor, elevation, input, maps, match, paths, render, scene, state, terrain). Left/right drag changes each square once per stroke with grouped undo. Three 6px levels match the 18px villager body. All eight neighbors and movement are limited to two levels. The +/-24 range bounds picking costs. Flat grid exposes obscured tiles. Optional heights preserve older maps. Build and 28 existing suites passed during development. Final build and software/world/tests/elevation.cjs and software/world/tests/slope.cjs passed.
+
+- Astra published editor commit fc71973 from main. GitHub Pages succeeded and live HTML and JS include the size selector and random generator.
+
 - 2026-12-26 Astra added Random in software/world/index.html and software/world/src with 56, 72, 96 and 120 square grids. Normal retains the original 72. Selecting a size waits for Random to protect edits. Build, 27 existing suites, software/world/tests/editor_sizes.cjs and 200 generated map checks passed.
 
 - Codex added Solo setup God View in software/world/index.html and src. Six Shores supports 2-6 AI in free-for-all with full vision, team focus and playback controls. Build, god_view, solo, unit_regressions and both hotkey suites passed. Pages publishes from main.

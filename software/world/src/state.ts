@@ -60,6 +60,7 @@ export const game = {
  over: '' as '' | 'victory' | 'defeat',
  built: false,          // anything constructed since the match began
  terrain: new Uint8Array(capacity),
+ heights: undefined as number[] | undefined,
  seats: [] as SeatInfo[],
  /** Goes up whenever something that can block movement changes. Caches compare against it. */
  mapVersion: 0
@@ -319,6 +320,7 @@ export function loadObjects(l: MapLayout) {
  SCOUT_N = l.n / SCOUT_STEP
  objs.clear(); buildings.clear(); growingTrees.clear(); occ.fill(-1); tcByTeam.fill(-1); nextObjId = 1
  game.terrain = Uint8Array.from(l.terrain)
+ game.heights = l.heights
  game.mapVersion++
  for (const o of l.objs) addObj(o.t, o.x, o.y, o.a ?? 0, o.m ?? 0)
 }

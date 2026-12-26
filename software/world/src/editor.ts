@@ -1,14 +1,15 @@
 // The map editor: painting terrain, placing objects, undo, save, import and export.
 import { footprint, names, T, WATER } from './config'
-import { idx, valid, X, Y } from './grid'
+import { cell, count, idx, N, valid, X, Y } from './grid'
 import { myMap, setEditing, startClassic } from './match'
-import { cloneLayout, decode, isMine, oliveBayLayout, randomLayout } from './maps'
+import { cloneLayout, decode, fitsSlope, MAX_HEIGHT, isMine, oliveBayLayout, randomLayout } from './maps'
 import type { MapLayout, SavedObj } from './maps'
 import { anchorFor } from './placement'
 import { game, loadObjects, myStock } from './state'
 import { paintTerrain } from './terrain'
 import { hint, myUnits, placementAxis, setBoxing } from './ui'
 import { $ } from './view'
+import { brushCells, groundCell, relief } from './elevation'
 
 const GROVE = 99, MAX_UNDO = 60
 const brush = $('brush') as HTMLSelectElement
@@ -66,12 +67,70 @@ export function paint(at: number) {
  commit(next, names[tool] + ' placed · Save to keep this layout')
 }
 
+// One immutable starting surface for picking and one undo entry per drag.
+const ELEVATION = -1
+export const sculpting = () => game.editing && Number(brush.value) === ELEVATION
+type Point = { x: number; y: number }
+let stroke: { before: MapLayout; seen: Set<number>; delta: number; last: Point } | null = null
+export function beginStroke(p: Point, lower: boolean) {
+ stroke = { before: myMap.layout, seen: new Set(), delta: lower ? -1 : 1, last: p }
+ extendStroke(p)
+}
+export function extendStroke(p: Point) {
+ if (!stroke || !sculpting()) return
+ const { before, seen, delta, last } = stroke
+ const steps = Math.max(1, Math.ceil(Math.hypot(p.x - last.x, p.y - last.y) / 3))
+ for (let k = 1; k <= steps; k++) {
+  const x = last.x + (p.x - last.x) * k / steps, y = last.y + (p.y - last.y) * k / steps
+  const center = relief.hover = before.heights ? groundCell(x, y, before.heights) : cell(x, y)
+  if (center < 0) continue
+  const cells = brushCells(center)
+  // Change lower tiles first when raising a slope and higher tiles first when lowering.
+  if (before.heights) cells.sort((a, b) => delta * (before.heights![a] - before.heights![b]))
+  for (const i of cells) apply(i)
+ }
+ stroke.last = p
+
+ function apply(i: number) {
+  if (seen.has(i)) return
+  seen.add(i)
+  const heights = myMap.layout.heights ?? Array(count).fill(0)
+  const next = heights[i] + delta
+  if (Math.abs(next) > MAX_HEIGHT || !fitsSlope(heights, i, next, N)) {
+   hint(Math.abs(next) > MAX_HEIGHT ? 'Height limit reached' : 'Two-level limit. Paint the surrounding tiles first.')
+   return
+  }
+  if (myMap.layout === before) {
+   undo.push({ layout: before, restart: false })
+   if (undo.length > MAX_UNDO) undo.shift()
+   myMap.layout = { ...before, heights: heights.slice() }
+   game.heights = myMap.layout.heights
+   game.mapVersion++
+   hint('One level per stroke. Undo restores the whole stroke.')
+  }
+  myMap.layout.heights![i] = next
+ }
+}
+export function endStroke() { stroke = null }
+const width = $('brushWidth') as HTMLSelectElement
+width.onchange = () => { relief.radius = Number(width.value) }
+brush.onchange = () => {
+ relief.sculpt = Number(brush.value) === ELEVATION
+ width.hidden = $('heightHelp').hidden = !relief.sculpt
+}
+$('flatGrid').onclick = () => {
+ relief.flat = !relief.flat
+ $('flatGrid').setAttribute('aria-pressed', String(relief.flat))
+ hint(relief.flat ? 'Flat grid shows tile heights. Click Flat grid again for 3D.' : '3D terrain view')
+}
+
 // ---------------------------------------------------------------- Buttons
 $('randomMap').onclick = () => commit(randomLayout(Number(size.value)), 'Random map ready - Undo to restore or Save map to keep', true)
 $('edit').onclick = () => {
  size.value = String(myMap.layout.n)
  const started = game.built || Object.values(myStock()).some(Boolean) || myUnits().some(u => u.goalObj >= 0)
  if (!game.editing && started && !confirm('Editing resets resources and removes buildings added during play. Continue?')) return
+ endStroke(); relief.hover = -1
  setBoxing(false)
  setEditing(!game.editing)
  startClassic()

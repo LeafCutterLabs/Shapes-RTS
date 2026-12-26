@@ -5,7 +5,17 @@ import { count, setSize, sizes, idx, N, valid, X, Y } from './grid'
 import type { SeatInfo } from './state'
 
 export interface SavedObj { t: number; x: number; y: number; a?: Axis; m?: Team }
-export interface MapLayout { v: 2; n: number; terrain: number[]; objs: SavedObj[] }
+export interface MapLayout { v: 2; n: number; terrain: number[]; heights?: number[]; objs: SavedObj[] }
+export const MAX_HEIGHT = 24, MAX_STEP = 2
+export function fitsSlope(heights: number[], i: number, z: number, n: number) {
+ const x = i % n, y = Math.floor(i / n)
+ for (let row = Math.max(0, y - 1); row <= Math.min(n - 1, y + 1); row++) {
+  for (let col = Math.max(0, x - 1); col <= Math.min(n - 1, x + 1); col++) {
+   if (Math.abs(heights[row * n + col] - z) > MAX_STEP) return false
+  }
+ }
+ return true
+}
 type Spot = [number, number]
 
 const GRASS = 0, DIRT = 1, SAND = 2
@@ -179,7 +189,7 @@ export function sixShoresLayout(seats: SeatInfo[]): MapLayout {
 
 // ---------------------------------------------------------------- Saved maps
 export function cloneLayout(l: MapLayout): MapLayout {
- return { v: 2, n: l.n, terrain: l.terrain.slice(), objs: l.objs.map(o => ({ ...o })) }
+ return { v: 2, n: l.n, terrain: l.terrain.slice(), heights: l.heights?.slice(), objs: l.objs.map(o => ({ ...o })) }
 }
 
 /** Parses and checks an exported map. Throws if it is not playable. */
@@ -187,6 +197,13 @@ export function decode(s: string): MapLayout {
  const m = JSON.parse(s)
  if (!m || m.v !== 2 || !sizes.includes(m.n) || !Array.isArray(m.terrain) || m.terrain.length !== m.n ** 2 || !Array.isArray(m.objs)) throw Error('Invalid map')
  if (m.terrain.some((t: unknown) => !Number.isInteger(t) || (t as number) < 0 || (t as number) > WATER)) throw Error('Bad terrain')
+ if (m.heights !== undefined) {
+  if (!Array.isArray(m.heights) || m.heights.length !== m.n ** 2) throw Error('Bad height grid')
+  for (let i = 0; i < m.heights.length; i++) {
+   const z = m.heights[i]
+   if (!Number.isInteger(z) || Math.abs(z) > MAX_HEIGHT || !fitsSlope(m.heights, i, z, m.n)) throw Error('Bad slope')
+  }
+ }
  let hasBlueTC = false
  for (const o of m.objs) {
   if (!o || !Number.isInteger(o.t) || o.t < 4 || o.t >= names.length || !Number.isInteger(o.x) || !Number.isInteger(o.y)) throw Error('Bad object')

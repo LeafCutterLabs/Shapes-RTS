@@ -14,7 +14,8 @@ import { carriedRelicSprite, drawFuelSprite, resourcePrism, structure, unitSprit
 import type { Sprite } from './sprites'
 import { buildings, canPay, game, healSprings, isAlly, isEnemy, meteors, myStock, objs, projectiles, teamSiegeTowerSpec, unitById, units } from './state'
 import type { Unit, WorldObj } from './state'
-import { drawTerrain } from './terrain'
+import { flatView, lift, relief } from './elevation'
+import { drawHover, drawTerrain } from './terrain'
 import { placementAxis, selected, ui } from './ui'
 import { ctx, view } from './view'
 
@@ -258,9 +259,9 @@ function drawBuildingTarget() {
 function drawRallyFlag() {
  const o = ui.building
  if (!o?.rally) return
- const { x, y } = o.rally
+ const x = o.rally.x, y = o.rally.y - lift(x, o.rally.y)
  ctx.strokeStyle = '#fffac6aa'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4])
- ctx.beginPath(); ctx.moveTo(o.cx, o.cy); ctx.lineTo(x, y); ctx.stroke()
+ ctx.beginPath(); ctx.moveTo(o.cx, o.cy - lift(o.cx, o.cy)); ctx.lineTo(x, y); ctx.stroke()
  ctx.setLineDash([])
  ctx.strokeStyle = '#fff6db'; ctx.lineWidth = 2
  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 22); ctx.stroke()
@@ -272,7 +273,7 @@ function drawBuildGrid(center: number) {
  ctx.strokeStyle = '#ffffff26'; ctx.lineWidth = 0.8
  for (let y = Y(center) - 6; y <= Y(center) + 6; y++) for (let x = X(center) - 6; x <= X(center) + 6; x++) {
   if (!valid(x, y) || game.terrain[idx(x, y)] >= 3) continue
-  const sx = gxToPx(x, y), sy = gyToPy(x, y)
+  const sx = gxToPx(x, y), sy = gyToPy(x, y) - lift(sx, gyToPy(x, y))
   ctx.beginPath()
   ctx.moveTo(sx, sy - CELL / 2); ctx.lineTo(sx + CELL, sy); ctx.lineTo(sx, sy + CELL / 2); ctx.lineTo(sx - CELL, sy); ctx.closePath()
   ctx.stroke()
@@ -292,9 +293,12 @@ function drawPlacement() {
   const saplingSpr = plant ? resourcePrism(15, 15, 20, colors[T.OLIVE]) : null
   for (const i of cells) {
    const ok = planned.has(i)
+   const dy = lift(px(i), py(i))
+   ctx.translate(0, -dy)
    diamond(X(i), Y(i), 1, 1, ok ? GOOD : BAD, '#ffffff')
+   ctx.translate(0, dy)
    ctx.globalAlpha = ok ? 0.72 : 0.35
-   drawSprite(saplingSpr ?? structure(T.WALL, hue, wallMask(X(i), Y(i), team, planned)), px(i), py(i))
+   drawSprite(saplingSpr ?? structure(T.WALL, hue, wallMask(X(i), Y(i), team, planned)), px(i), py(i) - lift(px(i), py(i)))
    ctx.globalAlpha = 1
   }
   return
@@ -304,9 +308,12 @@ function drawPlacement() {
  const [w, h] = footprint(plan.type, axis), [ax, ay] = anchorFor(previewCell, plan.type, axis)
  const ok = canPlace(plan.type, previewCell, axis, team) && canPay(team, { wood: plan.wood, stone: plan.stone })
  drawBuildGrid(previewCell)
- diamond(ax, ay, w, h, ok ? GOOD : BAD, '#ffffff')
  const gx = ax + (w - 1) / 2, gy = ay + (h - 1) / 2
- const cx = gxToPx(gx, gy), cy = gyToPy(gx, gy)
+ const cx = gxToPx(gx, gy), cy = gyToPy(gx, gy) - lift(cx, gyToPy(gx, gy))
+ const dy = gyToPy(gx, gy) - cy
+ ctx.translate(0, -dy)
+ diamond(ax, ay, w, h, ok ? GOOD : BAD, '#ffffff')
+ ctx.translate(0, dy)
  const arrows = ARROWS[plan.type]
  if (arrows) {
   const r = (arrows.range + (w + h) / 4) * CELL * Math.SQRT2
@@ -413,7 +420,13 @@ export function drawFrame(now: number, marquee: { x: number; y: number; w: numbe
  drawTerrain()
  drawPings()
  drawHealSprings()
- for (const it of visibleItems()) drawItem(it, now)
+ if (!(flatView() && relief.sculpt)) for (const it of visibleItems()) {
+  const dy = it.o ? lift(it.o.cx, it.o.cy) : lift(it.u!.shown.x, it.u!.shown.y)
+  if (dy) ctx.translate(0, -dy)
+  drawItem(it, now)
+  if (dy) ctx.translate(0, dy)
+ }
+ drawHover()
  drawFogOfWar()
  drawProjectiles()
  drawBeams()

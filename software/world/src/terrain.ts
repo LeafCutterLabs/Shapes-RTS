@@ -1,6 +1,7 @@
 // The ground is painted once into an offscreen canvas and copied to the screen each frame.
 import { WATER } from './config'
-import { CELL, count, N, px, py } from './grid'
+import { CELL, count, N, px, py, X, Y } from './grid'
+import { brushCells, flatView, LEVEL, relief } from './elevation'
 import { game } from './state'
 import { ctx, view } from './view'
 
@@ -50,6 +51,66 @@ export function paintTerrain() {
    for (let j = 0; j < 3; j++) { g.fillStyle = j % 2 ? '#fffade' : '#fddd67'; g.fillRect(x + rnd() * 10 - 5, y + rnd() * 5 - 2.5, 2.4, 2.4) }
   }
  }
+ if (game.editing) {
+  g.beginPath()
+  for (let i = 0; i < count; i++) {
+   const x = px(i), y = py(i)
+   g.moveTo(x - 17, y); g.lineTo(x, y + 8.5); g.lineTo(x + 17, y)
+  }
+  g.lineWidth = 1; g.strokeStyle = '#122f3b70'; g.stroke()
+ }
+}
+
+function tile(x: number, y: number) {
+ ctx.beginPath()
+ ctx.moveTo(x - 17, y); ctx.lineTo(x, y - 8.5); ctx.lineTo(x + 17, y); ctx.lineTo(x, y + 8.5)
+ ctx.closePath()
+}
+
+function drawRelief() {
+ const h = game.heights, flat = flatView()
+ if (!h) return
+ const side = (x: number, y: number, dx: number, drop: number) => {
+  if (drop <= 0 || flat) return
+  ctx.fillStyle = dx > 0 ? '#775338' : '#ad8153'
+  ctx.beginPath(); ctx.moveTo(x, y + 8.5); ctx.lineTo(x + dx, y)
+  ctx.lineTo(x + dx, y + drop); ctx.lineTo(x, y + 8.5 + drop); ctx.fill()
+ }
+ const right = view.w / (2 * view.zoom) + 18, bottom = view.h / (2 * view.zoom) + 24
+ // A flat cell in front of a depression also has an exposed wall.
+ for (let i = 0; i < count; i++) {
+  const z = h[i], east = X(i) + 1 < N ? h[i+1] : 0, south = Y(i) + 1 < N ? h[i+N] : 0
+  if (!z && (flat || (east >= 0 && south >= 0 && !(X(i) && h[i-1] < 0) && !(Y(i) && h[i-N] < 0)))) continue
+  const x = px(i), y = py(i) - (flat ? 0 : LEVEL * z)
+  if (Math.abs(x - view.x) > right || Math.abs(y - view.y) > bottom) continue
+  side(x, y, 17, (z-east)*LEVEL); side(x, y, -17, (z-south)*LEVEL)
+  tile(x, y)
+  ctx.fillStyle = PALETTE[game.terrain[i]]; ctx.fill()
+  ctx.fillStyle = z > 0 ? '#fff1a4' : '#173e56'
+  ctx.globalAlpha = Math.min(.65, Math.abs(z) * .09); ctx.fill(); ctx.globalAlpha = 1
+  ctx.strokeStyle = game.editing ? '#16363b99' : '#29432340'; ctx.lineWidth = 1; ctx.stroke()
+  if (flat && view.zoom >= .7) {
+   ctx.fillStyle = z < 0 ? '#fff' : '#18312c'; ctx.textAlign = 'center'; ctx.font = 'bold 10px sans-serif'
+   ctx.fillText(String(z), x, y + 3)
+  }
+ }
+}
+
+export function drawHover() {
+ const i = relief.hover
+ if (!game.editing || i < 0 || i >= count) return
+ const z = game.heights?.[i] ?? 0, x = px(i), y = py(i) - (flatView() ? 0 : LEVEL * z)
+ ctx.save()
+ for (const j of brushCells(i)) {
+  tile(px(j), py(j) - (flatView() ? 0 : LEVEL * (game.heights?.[j] ?? 0)))
+  ctx.fillStyle = '#fff6aa55'; ctx.fill()
+  ctx.strokeStyle = '#fff5ad'; ctx.lineWidth = (j === i ? 2 : 1) / view.zoom; ctx.stroke()
+ }
+ ctx.translate(x, y - 9); ctx.scale(1 / view.zoom, 1 / view.zoom)
+ ctx.fillStyle = '#102f39ef'; ctx.fillRect(-21, -26, 42, 21)
+ ctx.fillStyle = '#fff4bc'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'
+ ctx.fillText(z > 0 ? '+' + z : String(z), 0, -11)
+ ctx.restore()
 }
 
 /** Copies the visible part of the ground. Expects the camera transform to be set. */
@@ -58,4 +119,5 @@ export function drawTerrain() {
  const sx = Math.max(0, OX + view.x - vw / 2), sy = Math.max(0, OY + view.y - vh / 2)
  const sw = Math.min(sheet.width - sx, vw), sh = Math.min(sheet.height - sy, vh)
  ctx.drawImage(sheet, sx, sy, sw, sh, sx - OX, sy - OY, sw, sh)
+ ctx.save(); drawRelief(); ctx.restore()
 }

@@ -2,9 +2,10 @@
 import { building, canTrain, item, names, RELIC_SPECS, T, UNIT_SPECS } from './config'
 import { GOD_POWERS } from './combat'
 import { addPing } from './effects'
-import { paint } from './editor'
+import { groundCell, lift, relief } from './elevation'
+import { beginStroke, endStroke, extendStroke, paint, sculpting } from './editor'
 import { isObjExplored, isUnitVisible } from './fog'
-import { cell, X, Y } from './grid'
+import { px, py, X, Y } from './grid'
 import { cycleIdleMilitary, cycleVillagers, selectAllMilitary } from './hud'
 import { closeBuild, closeMenus, selectPlanByKey, showTrainMenu, triggerBuildingKey, turnGate } from './menus'
 import { issueCmd } from './net'
@@ -20,13 +21,13 @@ import { $, canvas, home, lookAt, pan, toScreen, toWorld, view, zoomTo } from '.
 
 interface Point { x: number; y: number }
 const HEAD = 10 // units are clicked around chest height, above their feet
-const onScreen = (u: Unit) => toScreen(u.shown.x, u.shown.y - HEAD)
+const onScreen = (u: Unit) => toScreen(u.shown.x, u.shown.y - lift(u.shown.x, u.shown.y) - HEAD)
 const ping = (o: WorldObj, color: string) => addPing(o.cx, o.cy, color)
 const GOLD = '#ffdf38', BLUE = '#64d2ff', RED = '#ff5c5c', ORANGE = '#ffce70', GREEN = '#7bff9a'
 
 function closestUnit(list: Unit[], p: Point, reach: number): Unit | undefined {
  let best: Unit | undefined, bestD = reach
- for (const u of list) { const d = Math.hypot(u.shown.x - p.x, u.shown.y - HEAD - p.y); if (d < bestD) { bestD = d; best = u } }
+ for (const u of list) { const d = Math.hypot(u.shown.x - p.x, u.shown.y - lift(u.shown.x, u.shown.y) - HEAD - p.y); if (d < bestD) { bestD = d; best = u } }
  return best
 }
 
@@ -36,12 +37,13 @@ interface Tap { p: Point; at: number; shift: boolean; ctrl: boolean; right: bool
 function tap(e: PointerEvent) {
  if (game.watching) return
  unlockSfx()
- const p = toWorld(e.clientX, e.clientY), at = cell(p.x, p.y)
+ const p = toWorld(e.clientX, e.clientY), at = groundCell(p.x, p.y)
  const t: Tap = { p, at, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, right: e.button === 2, touch: e.pointerType === 'touch' }
  if (ui.power) return tapPower(t)
  if (ui.attackMove) return tapAttackMove(t)
  if (t.right && ui.menu === 'build') { closeBuild(); return selectText() }
  if (ui.plan) return tapPlan(t)
+ if (sculpting()) { beginStroke(p, t.right || e.shiftKey); endStroke(); return }
  if (game.editing) return paint(at)
  if (tapBuildingTarget(t) || tapRally(t) || (!t.right && tapOwnUnit(t)) || tapEnemyUnit(t)) return
  const rawObj = objectAt(p.x, p.y)
@@ -133,7 +135,7 @@ function tapRally({ p, at, right, touch }: Tap) {
  }
  if (!walkable(at, team)) return false
  addPing(p.x, p.y, BLUE)
- issueCmd({ t: 'rally', team, objId: o.id, x: p.x, y: p.y })
+ issueCmd({ t: 'rally', team, objId: o.id, x: game.heights ? px(at) : p.x, y: game.heights ? py(at) : p.y })
  return true
 }
 
@@ -245,6 +247,7 @@ export const marquee = () => selecting && start && dragged ? { x: start.x, y: st
 canvas.oncontextmenu = e => e.preventDefault()
 canvas.onmousedown = e => { if (e.button === 1) e.preventDefault() }
 
+let painting: number | null = null
 canvas.onpointerdown = e => {
  canvas.setPointerCapture(e.pointerId)
  last = { x: e.clientX, y: e.clientY }
@@ -252,9 +255,15 @@ canvas.onpointerdown = e => {
  start = pointers.size === 1 ? last : null
  button = e.button; dragged = panning = selecting = false
  if (game.watching) return
+ if (sculpting() && e.pointerType !== 'touch' && (button === 0 || button === 2)) {
+  lastMouse = last
+  painting = e.pointerId
+  beginStroke(toWorld(last.x, last.y), button === 2 || e.shiftKey)
+  return
+ }
  if (button !== 0) { ui.wall = null; return }
  if ((ui.plan?.type === T.WALL || ui.plan?.type === T.OLIVE) && pointers.size === 1) {
-  const p = toWorld(last.x, last.y), at = cell(p.x, p.y)
+  const p = toWorld(last.x, last.y), at = groundCell(p.x, p.y)
   if (at >= 0) { ui.wall = { from: at, axis: -1, cells: [at] }; return }
  }
  if (ui.plan || ui.power || ui.attackMove || game.editing) return
@@ -264,6 +273,8 @@ canvas.onpointerdown = e => {
 
 canvas.onpointermove = e => {
  const p = { x: e.clientX, y: e.clientY }
+ if (game.editing && e.pointerType !== 'touch') lastMouse = p
+ if (painting === e.pointerId) { extendStroke(toWorld(p.x, p.y)); return }
  if (!pointers.has(e.pointerId)) {
   if (e.pointerType !== 'touch') { hover = lastMouse = p; previewPlan(p); previewPower(p) }
   return
@@ -283,12 +294,21 @@ canvas.onpointermove = e => {
 }
 
 canvas.onpointerleave = e => {
+ relief.hover = -1
  if (e.pointerType !== 'touch') { lastMouse = null; if (ui.power) ui.powerPos = null }
 }
-canvas.onpointercancel = e => { pointers.delete(e.pointerId); start = null; ui.wall = null; panning = false }
+canvas.onpointercancel = e => {
+ if (painting === e.pointerId) { endStroke(); painting = null }
+ pointers.delete(e.pointerId); start = null; ui.wall = null; panning = false
+}
 
 canvas.onpointerup = e => {
  pointers.delete(e.pointerId)
+ if (painting === e.pointerId) {
+  extendStroke(toWorld(e.clientX, e.clientY))
+  endStroke(); painting = null; start = null
+  return
+ }
  panning = false
  if (ui.wall) {
   const { cells } = ui.wall
@@ -324,7 +344,7 @@ function selectBox(a: Point, b: Point, add: boolean) {
 }
 
 function dragWall(to: Point) {
- const wall = ui.wall, plan = ui.plan, p = toWorld(to.x, to.y), at = cell(p.x, p.y)
+ const wall = ui.wall, plan = ui.plan, p = toWorld(to.x, to.y), at = groundCell(p.x, p.y)
  if (!wall || !plan || at < 0) return
  if (wall.axis < 0) {
   // The first direction dragged decides which way an L-shaped wall bends.
@@ -349,7 +369,7 @@ function previewPower(s: Point) {
 function previewPlan(s: Point) {
  const { plan } = ui
  if (!plan) return
- const p = toWorld(s.x, s.y), at = ui.previewCell = cell(p.x, p.y)
+ const p = toWorld(s.x, s.y), at = ui.previewCell = groundCell(p.x, p.y)
  if (at < 0) return
  if (plan.type === T.GATE) {
   hint(canPlace(T.GATE, at, placementAxis(T.GATE, at), game.myTeam)
@@ -412,6 +432,11 @@ function centerSelection() {
 window.addEventListener('keydown', e => {
  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
  const k = e.key.toLowerCase()
+ if (game.editing && (e.ctrlKey || e.metaKey) && k === 'z') {
+  e.preventDefault()
+  if (!e.repeat && painting === null) $('undo').click()
+  return
+ }
  if (!$('keysModal').hidden) { if (k === 'escape' || k === '?' || k === '/') $('keysModal').hidden = true; return }
  if (!$('soloModal').hidden) { if (k === 'escape') $('soloModal').hidden = true; return }
  if (!$('lobby').hidden) return
@@ -537,6 +562,10 @@ export function tickInput(dt: number) {
  for (const d of dirs) {
   const [x, y] = d.split(',').map(Number), speed = 520 / view.zoom * dt
   pan(x * speed, y * speed)
+ }
+ if (game.editing && lastMouse && painting === null) {
+  const w = toWorld(lastMouse.x, lastMouse.y)
+  relief.hover = groundCell(w.x, w.y)
  }
  if (dirs.size && ui.power && lastMouse) previewPower(lastMouse)
  if (hover) { const at = hover; hover = null; updateCursor(at) }

@@ -95,7 +95,7 @@ export function startClassic() {
   firstRaid: team => aiLevel === 'easy' ? easyFirstRaid({ ...emptySeat(team), aiStyle: 'balanced' }) : FIRST_RAID,
   seats: TEAMS.map(t => t === 0 ? { ...localPlayer } : t === 1 ? { team: 1, kind: 'ai', pid: null, name: 'Red AI', allyGroup: 1, aiStyle: 'balanced', aiLevel } : emptySeat(t))
  })
- if (game.editing) hint('Tap tiles to paint. Play restarts gathering.')
+ if (game.editing) hint('Drag to paint. Each step can differ by up to 2 levels.')
  else selectText()
 }
 
