@@ -1,53 +1,65 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Shapes RTS · Olive Bay</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#268d98;color:#fff6db;font:600 15px system-ui;user-select:none}canvas{position:fixed;inset:0;touch-action:none;width:100%;height:100%}
-header,footer,aside{position:fixed;display:flex;align-items:center;gap:6px;flex-wrap:wrap;pointer-events:none}header{left:14px;top:14px;right:14px}footer{bottom:14px;left:14px;right:14px}aside{right:12px;top:33%;flex-direction:column}
-button,select,label,input{pointer-events:auto;cursor:pointer;background:#fff2cf;color:#273c41;border:1px solid #d1ad69;font:inherit;padding:10px 13px;border-radius:9px;box-shadow:0 2px 5px #201d1340}input{cursor:text;background:#fffaf0}button:hover,button.active{background:#ffcf67}aside button{width:46px;font-size:19px;padding:9px}
-.panel{background:#132f39ed;border:1px solid #e9cb8c88;padding:11px 15px;border-radius:10px;box-shadow:0 3px 12px #18353733}strong{font: bold 21px Georgia;color:#ffdb87}#fps{margin-left:auto;font:13px monospace}#hint{font-weight:500}#editbar{display:flex;flex-wrap:wrap;gap:5px}[hidden]{display:none!important}
-#stats{display:flex;align-items:center;gap:6px;padding:5px 9px;pointer-events:auto;flex-wrap:wrap}
-.hud-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:7px;background:#0d222a99;border:1px solid #ffffff1c;color:#fff6db;font:700 14px system-ui;cursor:pointer;box-shadow:none;transition:background .12s,border-color .12s}
+header,footer,aside{position:fixed;display:flex;align-items:center;gap:5px;flex-wrap:wrap;pointer-events:none}header{left:10px;top:10px;right:10px}footer{bottom:10px;left:10px;right:10px}aside{right:10px;top:36%;flex-direction:column}
+button,select,label,input{pointer-events:auto;cursor:pointer;background:#fff2cf;color:#273c41;border:1px solid #d1ad69;font:inherit;padding:8px 11px;border-radius:9px;box-shadow:0 2px 5px #201d1340}input{cursor:text;background:#fffaf0}button:hover,button.active{background:#ffcf67}aside button{width:34px;height:34px;font-size:17px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:#102831cc;color:#fff6db;border-color:#e9cb8c55;opacity:.72;transition:opacity .12s,background .12s}aside button:hover{opacity:1;background:#1d4857}
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.panel{background:#102831dc;border:1px solid #e9cb8c66;padding:6px 10px;border-radius:10px;box-shadow:0 3px 12px #0a1d2438;backdrop-filter:blur(4px)}strong{font: bold 18px Georgia;color:#ffdb87}#fps{font:11px monospace;color:#cfe4e8bb;padding:3px 6px;background:#0d222a88;border-radius:6px;pointer-events:none}#hint{font-weight:500}#editbar{display:flex;flex-wrap:wrap;gap:5px}[hidden]{display:none!important}
+#topMenu{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:3px 5px;border-radius:10px;background:#102831cc;border:1px solid #e9cb8c55;pointer-events:auto;backdrop-filter:blur(4px)}
+#topMenu button,#topMenu summary{width:32px;height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:16px;border-radius:7px;background:#193c49;color:#fff6db;border:1px solid #ffffff22;box-shadow:none;transition:background .12s,border-color .12s}
+#topMenu button:hover,#topMenu summary:hover{background:#295b6e;border-color:#ffdb87aa}
+#topMenu #soloBtn{background:#234b2a;border-color:#72a84288;color:#d7f5a3}
+#topMenu #mpBtn{background:#163d52;border-color:#4aa3c788;color:#9be3ff}
+#topMenu #edit{background:#3d3019;border-color:#d1ad6988;color:#ffe09c}
+#stats{display:flex;align-items:center;gap:4px;padding:3px 6px;pointer-events:auto;flex-wrap:wrap}
+.hud-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:6px;background:#0b1e25a8;border:1px solid #ffffff18;color:#fff6db;font:700 12.5px system-ui;cursor:pointer;box-shadow:none;transition:background .12s,border-color .12s}
 .hud-chip:hover{background:#1e4857;border-color:#ffdb87aa}
 .hud-chip.full{border-color:#ff6b5c;color:#ffb3aa}
-.hud-chip .cube{width:18px;height:18px;flex-shrink:0;display:block}
-.hud-chip .res-val{min-width:16px;text-align:right;font-variant-numeric:tabular-nums}
-.hud-chip .res-v{display:inline-flex;align-items:center;gap:2px;margin-left:2px;padding:1px 6px;border-radius:999px;background:#1d4654;color:#ffdf8d;font:700 11px system-ui;font-variant-numeric:tabular-nums}
+.hud-chip .cube{width:15px;height:15px;flex-shrink:0;display:block}
+.hud-chip .res-val{min-width:14px;text-align:right;font-variant-numeric:tabular-nums}
+.hud-chip .res-v{display:inline-flex;align-items:center;gap:2px;margin-left:1px;padding:1px 5px;border-radius:999px;background:#1d4654;color:#ffdf8d;font:700 10.5px system-ui;font-variant-numeric:tabular-nums}
 .hud-chip .res-v.zero{background:#0b1c22;color:#7a9aa3}
-.hud-chip .vdot{width:5px;height:8px;border-radius:2px;background:currentColor;display:inline-block;opacity:.9}
-#idleFlag{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border-radius:10px;background:linear-gradient(180deg,#ffe07d,#f2b830);border:2px solid #fff3c4;color:#2c1d07;font:800 14px system-ui;box-shadow:0 2px 10px #00000044;animation:flagPulse 1.8s ease-in-out infinite;touch-action:manipulation}
+.hud-chip .vdot{width:4px;height:7px;border-radius:2px;background:currentColor;display:inline-block;opacity:.9}
+#idleFlag{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:8px;background:linear-gradient(180deg,#ffe07d,#f2b830);border:1.5px solid #fff3c4;color:#2c1d07;font:800 13px system-ui;box-shadow:0 2px 8px #00000044;animation:flagPulse 1.8s ease-in-out infinite;touch-action:manipulation}
 #idleFlag:hover{background:linear-gradient(180deg,#ffeb9e,#ffca47)}
-#idleFlag svg,#idleMilFlag svg{width:18px;height:18px;display:block;flex-shrink:0}
-#idleMilFlag{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border-radius:10px;background:linear-gradient(180deg,#7ec8f2,#3a7bb8);border:2px solid #d8f0ff;color:#ffffff;font:800 14px system-ui;box-shadow:0 2px 10px #00000044;animation:milFlagPulse 1.8s ease-in-out infinite;touch-action:manipulation}
+#idleFlag svg,#idleMilFlag svg{width:16px;height:16px;display:block;flex-shrink:0}
+#idleMilFlag{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:8px;background:linear-gradient(180deg,#7ec8f2,#3a7bb8);border:1.5px solid #d8f0ff;color:#ffffff;font:800 13px system-ui;box-shadow:0 2px 8px #00000044;animation:milFlagPulse 1.8s ease-in-out infinite;touch-action:manipulation}
 #idleMilFlag:hover{background:linear-gradient(180deg,#9bd7fa,#4b8ecc)}
-@keyframes flagPulse{0%,100%{box-shadow:0 0 0 0 #ffcf4d88,0 2px 10px #00000044}50%{box-shadow:0 0 0 5px #ffcf4d00,0 2px 12px #00000055}}
-@keyframes milFlagPulse{0%,100%{box-shadow:0 0 0 0 #64b8ff88,0 2px 10px #00000044}50%{box-shadow:0 0 0 5px #64b8ff00,0 2px 12px #00000055}}
-@media(max-width:760px){body{font-size:13px}button,select,label,input,.panel{padding:8px}strong{font-size:16px}#fps{display:none}header,footer{left:6px;right:6px}header{top:6px}footer{bottom:6px}#stats{padding:4px 6px;gap:4px}.hud-chip{padding:3px 6px;font-size:12px}}
+@keyframes flagPulse{0%,100%{box-shadow:0 0 0 0 #ffcf4d88,0 2px 8px #00000044}50%{box-shadow:0 0 0 4px #ffcf4d00,0 2px 10px #00000055}}
+@keyframes milFlagPulse{0%,100%{box-shadow:0 0 0 0 #64b8ff88,0 2px 8px #00000044}50%{box-shadow:0 0 0 4px #64b8ff00,0 2px 10px #00000055}}
+@media(max-width:760px){body{font-size:13px}button,select,label,input,.panel{padding:6px}#fps{display:none}header,footer{left:6px;right:6px}header{top:6px}footer{bottom:6px}#stats{padding:3px 5px;gap:3px}.hud-chip{padding:2px 5px;font-size:11.5px}}
 
-#minimap{inset:auto 12px 12px auto;width:220px;height:110px;cursor:pointer;filter:drop-shadow(0 3px 8px #0a1d2488)}
-footer{right:244px;align-items:flex-end}
-#hint{flex:1 1 160px;min-width:140px;padding:7px 10px;font-size:13.5px}
-#play{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-#play button{padding:6px 8px;font-size:13px}
+#minimap{inset:auto 10px 10px auto;width:210px;height:105px;cursor:pointer;filter:drop-shadow(0 3px 8px #0a1d2488)}
+footer{right:232px;align-items:flex-end}
+#hint{flex:0 1 320px;min-width:120px;padding:5px 10px;font-size:12px;color:#e6f2f4;background:#102831c8;border:1px solid #e9cb8c44;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#play{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:3px 5px;border-radius:10px;background:#102831c8;border:1px solid #e9cb8c44;pointer-events:auto;backdrop-filter:blur(4px)}
+#play button{height:32px;min-width:32px;padding:0 7px;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:3px;border-radius:7px;box-shadow:none}
+#play .mini-n{font:800 11px system-ui;padding:0 4px;border-radius:999px;background:#132f39;color:#ffdf8d}
 @media(max-width:760px){#minimap{width:132px;height:66px;right:6px;bottom:6px}footer{right:6px}#hint{flex:0 0 calc(100% - 140px);max-width:none}#play,#editbar{flex-basis:calc(100% - 140px);max-width:calc(100% - 140px)}}
 
 details{position:relative;pointer-events:auto}
 summary{cursor:pointer;list-style:none}
-#legend{position:absolute;right:0;top:52px;width:240px;max-height:65vh;overflow:auto}#legend div{display:flex;align-items:center;gap:10px;margin:2px 0}#legend img{width:34px;height:38px;object-fit:contain}
+#legend{position:absolute;right:0;top:40px;width:240px;max-height:65vh;overflow:auto}#legend div{display:flex;align-items:center;gap:10px;margin:2px 0}#legend img{width:34px;height:38px;object-fit:contain}
 
-#plans{display:flex;gap:3px;flex-wrap:wrap;flex-basis:100%}
-#plans button{display:flex;align-items:center;text-align:left;gap:3px;padding:3px 5px;font-size:11.5px;position:relative}
-#plans img{width:20px;height:24px;object-fit:contain}
-#plans small{display:block;font-size:10px}
-#plans button[data-plan-type]{padding-right:20px}
-#plans .hk{position:absolute;top:2px;right:3px;padding:0 4px;border-radius:4px;background:#132f39cc;color:#ffdb87;font:700 9.5px/14px ui-monospace,monospace;pointer-events:none}
+#plans{display:flex;gap:4px;flex-wrap:wrap;flex-basis:100%;pointer-events:none}
+#plans button{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:2px;font-size:12px;position:relative;border-radius:8px;box-shadow:0 2px 6px #0a1d2466}
+#plans img{width:30px;height:34px;object-fit:contain;pointer-events:none}
+#plans .hk{position:absolute;top:2px;right:2px;padding:0 3.5px;border-radius:3px;background:#0c2129dd;color:#ffdb87;font:700 9px/13px ui-monospace,monospace;pointer-events:none}
 #plans button.active .hk{background:#132f39;color:#fff6db}
-#plans .short small{color:#9b3a22}
-#plans .qbadge{background:#132f39;color:#ffdb87;border-radius:999px;padding:1px 6px;font-size:11px;margin-left:4px}
+#plans button.short{opacity:.62;filter:saturate(.65)}
+#plans .qbadge,#plans .tile-pill{position:absolute;left:2px;bottom:2px;background:#0c2129e6;color:#ffdb87;border-radius:4px;padding:0 4px;font:800 9.5px/13px system-ui;pointer-events:none;white-space:nowrap}
 #plans .train-wrap{display:inline-flex;align-items:stretch}
 #plans .train-wrap > button:first-child{border-top-right-radius:0;border-bottom-right-radius:0;border-right:none}
-#plans .train-wrap > button.auto-btn{border-top-left-radius:0;border-bottom-left-radius:0;padding:6px 9px;background:#e8dbb8;color:#354a4f;font-size:15px;font-weight:800;justify-content:center;min-width:34px}
+#plans .train-wrap > button.auto-btn{border-top-left-radius:0;border-bottom-left-radius:0;width:22px;height:44px;padding:0;background:#e8dbb8;color:#354a4f;font-size:13px;font-weight:800;justify-content:center}
 #plans .train-wrap > button.auto-btn:hover{background:#ffcf67}
-#plans .train-wrap.auto-on > button:first-child{border-color:#2db85d;box-shadow:0 0 0 1px #2db85d inset,0 2px 6px #18353744}
+#plans .train-wrap.auto-on > button:first-child{border-color:#2db85d;box-shadow:0 0 0 1px #2db85d inset}
 #plans .train-wrap.auto-on > button.auto-btn{background:#2db85d;border-color:#1e8c44;color:#ffffff}
+#tip{position:fixed;z-index:50;pointer-events:none;max-width:250px;background:#0d222af7;border:1.5px solid #ffdb87bb;border-radius:9px;padding:7px 10px;box-shadow:0 6px 20px #00000077;color:#fff6db;font:500 12px/1.35 system-ui}
+#tip .tip-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
+#tip .tip-head strong{font:700 13px system-ui;color:#ffdf8d}
+#tip .tip-head kbd{background:#193e4c;border:1px solid #ffdb8766;color:#ffdf8d;border-radius:4px;padding:0 5px;font:700 10.5px/16px ui-monospace,monospace}
+#tip .tip-cost{font:700 11.5px system-ui;color:#9be3ff;margin-bottom:2px}
+#tip .tip-desc{color:#d4e8ec}
 #plans button.ageup-btn{background:linear-gradient(180deg,#ffe499,#f0bc47);border-color:#d1911f;color:#2c1d07;font-weight:700}
 #plans button.ageup-btn:hover{background:linear-gradient(180deg,#ffefbd,#ffcb57)}
 #plans button.upgrade-btn{background:linear-gradient(180deg,#d8f4ff,#8fd3f4);border-color:#2c87b5;color:#0e2e3d;font-weight:700}
@@ -57,6 +69,15 @@ summary{cursor:pointer;list-style:none}
 #plans button.ability-btn:hover:not(:disabled){background:linear-gradient(180deg,#f9f0ff,#ddb8ff)}
 #plans button.ability-btn.maxed{opacity:.72;cursor:default;background:#e4dce8;border-color:#9e8da8;color:#3d3247}
 #plans button.ability-btn .act-icon,#plans button.tech-btn .act-icon{font-size:18px;width:24px;text-align:center;flex-shrink:0}
+#plans button.power-tile{position:relative;min-width:44px;min-height:44px;padding:6px 8px;background:#163947;border:2px solid var(--pcol,#8ce3ff);color:#fff;justify-content:center}
+#plans button.power-tile:hover:not(.locked){background:#225366;transform:translateY(-1px)}
+#plans button.power-tile.locked{opacity:.42;filter:grayscale(.7)}
+#plans button.power-tile.cooling,#plans button.power-tile.short,.gp-btn.short{opacity:.6;filter:grayscale(.45)}
+#plans button.power-tile.active{box-shadow:0 0 0 2px #fff,0 0 12px var(--pcol,#ffdb87)}
+#plans button.power-tile .act-icon{font-size:20px;line-height:1}
+#plans button.power-tile .p-badge{position:absolute;bottom:2px;right:3px;font-size:10px;font-weight:800;background:#0c222bdd;color:#ffdf8d;padding:0 3px;border-radius:4px;line-height:1.3}
+#powersBtn{background:linear-gradient(180deg,#d8c4ff,#8e5be8);border-color:#5a2db0;color:#fff;font-weight:700}
+#powersBtn.active{box-shadow:0 0 0 2px #fff,0 0 14px #c79cff}
 #plans button.tech-btn{background:linear-gradient(180deg,#ffeed2,#f2c17d);border-color:#b87624;color:#3b2004;font-weight:700}
 #plans button.tech-btn:hover:not(:disabled){background:linear-gradient(180deg,#fff5e4,#ffd08f)}
 #plans button.tech-btn.maxed{opacity:.75;cursor:default;background:#e6dfd1;border-color:#a89b82;color:#4a4030}
@@ -143,7 +164,6 @@ body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){displa
 </style>
 <canvas></canvas>
 <header>
-  <strong class=panel>Olive Bay</strong>
   <span id=teamBadge hidden></span>
   <div class=panel id=stats>
     <button type=button class=hud-chip id=popChip title="Population (click to jump to Town Center)">
@@ -190,13 +210,15 @@ body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){displa
     <svg viewBox="0 0 20 20" aria-hidden=true><path d="M10 2l6.5 2.6v4.9c0 4-2.8 7-6.5 8.5-3.7-1.5-6.5-4.5-6.5-8.5V4.6z" fill="#183a5c" stroke="#d8f0ff" stroke-width="1.3"/><path d="M7.2 12.8l5.6-5.6m-1.8 0h1.8v1.8M7.2 10.6l2.2 2.2" stroke="#ffe07d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
     <span id=idleMilCount>0</span>
   </button>
-  <span class=panel id=fps></span>
-  <button type=button id=muteBtn aria-label="Toggle sound" title="Toggle sound effects (N)">🔊</button>
-  <button type=button id=keysBtn aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">⌨ ?</button>
-  <details><summary class=panel>Block key</summary><div class=panel id=legend></div></details>
-  <button id=soloBtn>Solo setup</button>
-  <button id=mpBtn>Multiplayer</button>
-  <button id=edit>Map editor</button>
+  <div id=topMenu>
+    <span id=fps></span>
+    <button type=button id=muteBtn aria-label="Toggle sound" data-tip-title="Sound Effects" data-tip-key="N" data-tip-desc="Mute or unmute game sound effects">🔊</button>
+    <button type=button id=keysBtn aria-label="Keyboard shortcuts" data-tip-title="Keyboard Shortcuts" data-tip-key="?" data-tip-desc="View all building, army, camera &amp; God Power hotkeys">⌨</button>
+    <details><summary aria-label="Block key" data-tip-title="Unit &amp; Building Key" data-tip-desc="Click to view every unit, resource, and building silhouette">📖</summary><div class=panel id=legend></div></details>
+    <button id=soloBtn aria-label="Solo setup" data-tip-title="Solo Skirmish &amp; God View" data-tip-desc="Battle 0–5 AI rivals, pick playstyles, or watch AI vs AI in God View">⚔</button>
+    <button id=mpBtn aria-label="Multiplayer" data-tip-title="LAN Multiplayer" data-tip-desc="Host or join 2–4 player matches on your home Wi-Fi">🌐</button>
+    <button id=edit aria-label="Map editor" data-tip-title="Map Editor" data-tip-desc="Paint terrain, load AoM classics, elevation &amp; mirror symmetry">🗺</button>
+  </div>
 </header>
 <aside>
   <button id=plus aria-label="Zoom in">+</button>
@@ -207,8 +229,8 @@ body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){displa
   <div id=spectators hidden><select id=watchSpeed aria-label="Playback speed"><option value=0>Pause</option><option value=1 selected>1&times;</option><option value=2>2&times;</option><option value=4>4&times;</option><option value=8>8&times;</option></select></div>
   <div id=plans hidden></div>
   <div id=hint class=panel>Loading village…</div>
-  <div id=play><button id=build>Build</button> <button id=atkMove hidden aria-label="Attack-Move" title="Attack-Move [Q] · Click map to march and fight enemies on sight">⚔ Attack</button> <button type=button id=roamBtn hidden aria-label="Auto-Scout Roam" title="Auto-Scout / Roam [O] · Automatically explores unexplored & obscured areas">🧭 Roam</button> <span id=stances hidden><button type=button id=stanceAgg title="Aggressive stance [Z] · Chase enemies on sight">⚔ Aggro</button><button type=button id=stanceDef title="Defensive stance [X] · Guard area and return to post">🛡 Defend</button><button type=button id=stanceHold title="Stand Ground [C] · Hold position and fight only in range">⚓ Hold</button></span> <span id=groups hidden></span> <button id=all title="Select all units [Ctrl+A]">Select all</button> <button type=button id=allMil hidden aria-label="Select all military" title="Select all military units [M] · Double-tap to center">⚔ Army</button> <button id=box>Box select</button> <button id=clear title="Clear selection [Esc]">Clear</button> <button type=button id=killBtn class=destroy-btn hidden aria-label="Delete selected units" title="Delete selected units [Delete] to free population · Press twice to confirm">✕ Delete</button> <button id=gpHeal class=gp-btn hidden title="Classical Age God Power [F or Alt+H] · Click map to summon a Healing Spring">✨ Heal</button> <button id=gpMeteor class=gp-btn hidden title="Heroic Age God Power [G or Alt+M] · Click map to call a Meteor Strike">☄ Meteor</button></div>
-  <div id=editbar hidden><select id=mapSize aria-label="Random map size"><option value=56>Small 56&times;56</option><option value=72 selected>Normal 72&times;72</option><option value=96>Large 96&times;96</option><option value=120>Huge 120&times;120</option></select><button id=randomMap title="Generate a new map at the selected size">Random</button>
+  <div id=play><button id=build aria-label="Build" data-tip-title="Build Menu" data-tip-desc="Construct Houses, Farms, Barracks, Blacksmith, Temple, Towers &amp; Walls">🔨</button><button id=atkMove hidden aria-label="Attack-Move" data-tip-title="Attack-Move" data-tip-key="Q" data-tip-desc="Click the map to march and automatically engage enemies on sight">⚔</button><button type=button id=roamBtn hidden aria-label="Auto-Scout Roam" data-tip-title="Auto-Scout / Roam" data-tip-key="O" data-tip-desc="Automatically explores unexplored &amp; obscured areas on the map">🧭</button><span id=stances hidden><button type=button id=stanceAgg aria-label="Aggressive stance" data-tip-title="Aggressive Stance" data-tip-key="Z" data-tip-desc="Chase and fight enemies on sight">⚔</button><button type=button id=stanceDef aria-label="Defensive stance" data-tip-title="Defensive Stance" data-tip-key="X" data-tip-desc="Guard area and return to post">🛡</button><button type=button id=stanceHold aria-label="Stand Ground" data-tip-title="Stand Ground" data-tip-key="C" data-tip-desc="Hold position and fight only enemies in range">⚓</button></span><span id=groups hidden></span><button id=all aria-label="Select all" data-tip-title="Select All Units" data-tip-key="Ctrl+A" data-tip-desc="Select all of your villagers and soldiers">👥</button><button type=button id=allMil hidden aria-label="Select all military" data-tip-title="Select All Military" data-tip-key="M" data-tip-desc="Select your entire army · Double-click to center camera">🛡</button><button id=box aria-label="Box select" data-tip-title="Box Select" data-tip-desc="Drag on the battlefield to box-select multiple units">⬚</button><button id=clear aria-label="Clear selection" data-tip-title="Clear Selection" data-tip-key="Esc" data-tip-desc="Deselect units and close open menus">⊘</button><button type=button id=killBtn class=destroy-btn hidden aria-label="Delete selected units" data-tip-title="Delete Selected Units" data-tip-key="Del" data-tip-desc="Press twice to remove selected units and free population">🗑</button><button type=button id=powersBtn class=gp-btn aria-label="God Powers" data-tip-title="God Powers (16)" data-tip-desc="Open all God Powers: Grow Forest, Quicksand, Shock Rune, Mirage, Mist, Frost, Tornado, Lightning Storm &amp; more">⚡</button><button id=gpHeal class=gp-btn hidden aria-label="Healing Spring" data-tip-title="Healing Spring" data-tip-key="F / Alt+H" data-tip-desc="Classical Age God Power · Click map to heal allied units in an area">✨</button><button id=gpMeteor class=gp-btn hidden aria-label="Meteor Strike" data-tip-title="Meteor Strike" data-tip-key="G / Alt+M" data-tip-desc="Heroic Age God Power · Click an enemy army or base to strike">☄</button></div>
+  <div id=editbar hidden><select id=mapPreset aria-label="Load classic map"><option value="">Load classic map…</option><optgroup label="Shapes RTS"><option value=olive_bay>Olive Bay</option><option value=twin_shores>Twin Shores</option><option value=six_shores>Six Shores</option></optgroup><optgroup label="AoM &amp; Retold Classics"><option value=oasis>Oasis (AoM)</option><option value=watering_hole>Watering Hole (AoM)</option><option value=mediterranean>Mediterranean (AoM)</option><option value=highland>Highland (AoM)</option><option value=alfheim>Alfheim (AoM)</option><option value=acropolis>Acropolis (Retold)</option><option value=savannah>Savannah (AoM)</option><option value=marsh>Marsh (AoM)</option><option value=jotunheim>Jotunheim (AoM)</option><option value=valley_of_kings>Valley of Kings (Retold)</option></optgroup></select><select id=mapSize aria-label="Random map size"><option value=56>Small 56&times;56</option><option value=72 selected>Normal 72&times;72</option><option value=96>Large 96&times;96</option><option value=120>Huge 120&times;120</option></select><button id=randomMap title="Generate a new map at the selected size">Random</button>
    <select id=mirrorCount aria-label="Mirror player count"><option value=4>4 players - top quarter</option><option value=8>8 players - top right eighth</option></select>
    <button id=mirrorMap title="4 players copy the top diamond. 8 players copy its right half. Undo restores your map.">Mirror</button>
    <label title="Only the highlighted area can be edited. Changes repeat across the map."><input id=liveMirror type=checkbox> Live mirror</label>
@@ -235,6 +257,18 @@ body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){displa
       <select id=mpMap aria-label="Map">
         <option value=twin_shores>Twin Shores (2–4P)</option>
         <option value=olive_bay>Olive Bay (Classic)</option>
+        <optgroup label="AoM &amp; Retold Classics">
+          <option value=oasis>Oasis (AoM)</option>
+          <option value=watering_hole>Watering Hole (AoM)</option>
+          <option value=mediterranean>Mediterranean (AoM)</option>
+          <option value=highland>Highland (AoM)</option>
+          <option value=alfheim>Alfheim (AoM)</option>
+          <option value=acropolis>Acropolis (Retold)</option>
+          <option value=savannah>Savannah (AoM)</option>
+          <option value=marsh>Marsh (AoM)</option>
+          <option value=jotunheim>Jotunheim (AoM)</option>
+          <option value=valley_of_kings>Valley of Kings (Retold)</option>
+        </optgroup>
         <option value=custom>My Saved Custom Map</option>
       </select>
     </div>
@@ -270,6 +304,18 @@ body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){displa
       <select id=soloMap aria-label="Solo map">
         <option value=six_shores>Six Shores (0–5 rivals)</option>
         <option value=olive_bay>Olive Bay (Classic · 0–1 AI)</option>
+        <optgroup label="AoM &amp; Retold Classics (0–5 rivals)">
+          <option value=oasis>Oasis (AoM)</option>
+          <option value=watering_hole>Watering Hole (AoM)</option>
+          <option value=mediterranean>Mediterranean (AoM)</option>
+          <option value=highland>Highland (AoM)</option>
+          <option value=alfheim>Alfheim (AoM)</option>
+          <option value=acropolis>Acropolis (Retold)</option>
+          <option value=savannah>Savannah (AoM)</option>
+          <option value=marsh>Marsh (AoM)</option>
+          <option value=jotunheim>Jotunheim (AoM)</option>
+          <option value=valley_of_kings>Valley of Kings (Retold)</option>
+        </optgroup>
         <option value=custom>My Saved Custom Map</option>
       </select>
       <select id=soloDip aria-label="Diplomacy">
@@ -344,4 +390,5 @@ body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){displa
     </div>
   </div>
 </div>
+<div id=tip hidden role=tooltip></div>
 <script src=world.js></script></html>

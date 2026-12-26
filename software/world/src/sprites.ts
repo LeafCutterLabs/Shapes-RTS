@@ -1,5 +1,5 @@
 // Draws every building, unit and resource as cached isometric block art.
-import { isSiegeKind, T } from './config'
+import { HERD_SPECS, isSiegeKind, T } from './config'
 import type { UnitKind } from './config'
 import { CELL } from './grid'
 
@@ -441,29 +441,30 @@ export function resourcePrism(a: number, b: number, h: number, color: string): S
  return sp
 }
 
-function drawCylinder(c: CanvasRenderingContext2D, hue: number, ghost: boolean, baseY: number, r: number, h: number) {
+function drawCylinder(c: CanvasRenderingContext2D, hue: number, ghost: boolean, baseY: number, r: number, h: number, sat = 76, midL = 56) {
  const ry = r * 0.5
- const stroke = ghost ? `hsla(${hue} 76% 78% / 0.65)` : `hsl(${hue} 76% 24%)`
+ const darkL = Math.max(12, midL - 20), rimL = Math.max(10, midL - 32), rightL = Math.max(16, midL - 11), topL = Math.min(88, midL + 14)
+ const stroke = ghost ? `hsla(${hue} ${sat}% ${Math.min(86, topL + 8)}% / 0.65)` : `hsl(${hue} ${sat}% ${rimL}%)`
  c.beginPath()
  c.moveTo(-r, baseY - h); c.lineTo(-r, baseY)
  c.ellipse(0, baseY, r, ry, 0, Math.PI, 0, true)
  c.lineTo(r, baseY - h); c.closePath()
  if (ghost) {
-  c.fillStyle = `hsla(${hue} 70% 62% / 0.14)`
+  c.fillStyle = `hsla(${hue} ${Math.min(sat, 70)}% ${Math.min(78, midL + 6)}% / 0.14)`
  } else {
   const grad = c.createLinearGradient(-r, 0, r, 0)
-  grad.addColorStop(0, `hsl(${hue} 76% 36%)`)
-  grad.addColorStop(0.58, `hsl(${hue} 76% 56%)`)
-  grad.addColorStop(1, `hsl(${hue} 76% 45%)`)
+  grad.addColorStop(0, `hsl(${hue} ${sat}% ${darkL}%)`)
+  grad.addColorStop(0.58, `hsl(${hue} ${sat}% ${midL}%)`)
+  grad.addColorStop(1, `hsl(${hue} ${sat}% ${rightL}%)`)
   c.fillStyle = grad
  }
  c.fill()
  c.lineWidth = ghost ? 1.0 : 1.15; c.strokeStyle = stroke; c.stroke()
  c.beginPath(); c.ellipse(0, baseY - h, r, ry, 0, 0, Math.PI * 2)
- c.fillStyle = ghost ? `hsla(${hue} 70% 74% / 0.16)` : `hsl(${hue} 76% 70%)`
+ c.fillStyle = ghost ? `hsla(${hue} ${Math.min(sat, 70)}% ${Math.min(84, topL + 4)}% / 0.16)` : `hsl(${hue} ${sat}% ${topL}%)`
  c.fill(); c.strokeStyle = stroke; c.stroke()
  if (!ghost) {
-  c.beginPath(); c.ellipse(0, baseY - h, r - 0.8, ry - 0.4, 0, 0.15 * Math.PI, 0.85 * Math.PI)
+  c.beginPath(); c.ellipse(0, baseY - h, Math.max(1, r - 0.8), Math.max(0.5, ry - 0.4), 0, 0.15 * Math.PI, 0.85 * Math.PI)
   c.strokeStyle = '#ffffff55'; c.lineWidth = 0.9; c.stroke()
  }
 }
@@ -1026,4 +1027,18 @@ export function carriedRelicSprite(): Sprite {
  return carriedRelicCache = new Sprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
   drawCylinder(c, 45, ghost, 0, r, h)
  })
+}
+
+// Herdable livestock: half-height smooth cylinders in grey-to-brown hues, wider diameter for larger species.
+const herdCache = new Map<number, Sprite>()
+export function herdSprite(kind: number): Sprite {
+ const saved = herdCache.get(kind)
+ if (saved) return saved
+ const spec = HERD_SPECS[kind] ?? HERD_SPECS[0]
+ const r = spec.radius, h = spec.height, ry = r * 0.5, pad = 4
+ const sp = new Sprite(Math.ceil((r + pad) * 2), Math.ceil(h + ry * 2 + pad * 2), r + pad, h + ry + pad, (c, ghost) => {
+  drawCylinder(c, spec.hue, ghost, 0, r, h, spec.sat, spec.light)
+ })
+ herdCache.set(kind, sp)
+ return sp
 }

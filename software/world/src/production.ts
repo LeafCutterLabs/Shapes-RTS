@@ -139,6 +139,7 @@ function pickBuildingTarget(o: WorldObj, range: number) {
 }
 
 function defend(o: WorldObj, dt: number) {
+ if (o.frozenLeft && o.frozenLeft > 0) return
  // Arrow & Oil Tower (Area Effect): pours boiling tar onto close-range enemy attackers.
  if (o.type === T.TOWER && o.towerSpec === 'oil') {
   o.oilCd = Math.max(0, (o.oilCd ?? 0) - dt)

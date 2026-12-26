@@ -3,7 +3,7 @@ import { abilityHealStats, abilityMeteorStats, AGE_NAME, AGE_ROMAN, RELIC_SPECS,
 import type { GodPower, Resource } from './config'
 import { cooldownRate, GOD_POWERS } from './combat'
 import { closeMenus, updateMenu } from './menus'
-import { game, gpCooldown, isIdleMilitary, isMilitary, myStock, popCap, popUsed, teamAbilities, teamAge, teamRelics, townCenter, units, villagerTask } from './state'
+import { canPay, game, gpCooldown, isIdleMilitary, isMilitary, myStock, popCap, popUsed, teamAbilities, teamAge, teamRelics, townCenter, units, villagerTask } from './state'
 import type { VillagerTask } from './state'
 import { controlGroups, hint, selectControlGroup, selected, setBoxing, ui } from './ui'
 import { $, lookAt, zoomTo } from './view'
@@ -76,7 +76,9 @@ export function syncHud() {
  text('idleMilCount', String(mil.idle))
  visible('idleMilFlag', !game.editing && mil.idle > 0)
  visible('allMil', !game.editing && mil.total > 0)
- text('allMil', `⚔ Army (${mil.total})`)
+ show('allMil.n', mil.total, n => {
+  $('allMil').innerHTML = `🛡<span class=sr-only> Army (${n})</span><span class=mini-n>${n}</span>`
+ })
  visible('atkMove', !game.editing && selected.size > 0)
  toggle('atkMove', 'active', ui.attackMove)
  visible('roamBtn', !game.editing && selected.size > 0)
@@ -85,7 +87,7 @@ export function syncHud() {
  const selSig = [...selected].map(u => u.id).sort((a, b) => a - b).join(',')
  show('killBtn.sel', selSig, () => {
   const b = $('killBtn')
-  if (b.classList.contains('confirming')) { b.classList.remove('confirming'); b.textContent = '✕ Delete' }
+  if (b.classList.contains('confirming')) { b.classList.remove('confirming'); b.textContent = '🗑' }
  })
  const selMil = [...selected].filter(u => u.team === game.myTeam && isMilitary(u))
  visible('stances', !game.editing && selMil.length > 0)
@@ -113,17 +115,19 @@ export function syncHud() {
  text('ageBadge', AGE_ROMAN[age])
  show('ageBadge.title', `${AGE_NAME[age]} · Click to jump to Town Center`, v => { $('ageBadge').title = v })
  const cdRate = cooldownRate(team), ab = teamAbilities[team]
- const power = (id: string, kind: GodPower, label: string, icon: string, minAge: number, tip: string) => {
+ const power = (id: string, kind: GodPower, _label: string, icon: string, minAge: number, tip: string) => {
   const wait = Math.ceil(gpCooldown[team][kind] / cdRate)
+  const favor = GOD_POWERS[kind].favor
   visible(id, !game.editing && age >= minAge)
   toggle(id, 'cooling', wait > 0)
+  toggle(id, 'short', wait <= 0 && !canPay(team, { favor }))
   toggle(id, 'active', ui.power === kind)
-  text(id, wait > 0 ? `${icon} ${wait}s` : `${icon} ${label}`)
-  show(id + '.title', tip, v => { $(id).title = v })
+  text(id, wait > 0 ? `${icon} ${wait}s` : icon)
+  show(id + '.tip', tip, v => { $(id).dataset.tipDesc = v })
  }
  const hs = abilityHealStats(ab.heal), ms = abilityMeteorStats(ab.meteor)
- power('gpHeal', 'heal', 'Heal', '✨', 2, `Healing Spring (Lv ${ab.heal + 1}) · ${hs.rate} HP/s, ${hs.duration}s · ${Math.round(GOD_POWERS.heal.cooldown / cdRate)}s cooldown`)
- power('gpMeteor', 'meteor', 'Meteor', '☄', 3, `Meteor Strike (Lv ${ab.meteor + 1}) · ${ms.unitDmg}/${ms.buildingDmg} dmg · ${Math.round(GOD_POWERS.meteor.cooldown / cdRate)}s cooldown`)
+ power('gpHeal', 'heal', 'Heal', '✨', 2, `Healing Spring (Lv ${ab.heal + 1}) · ${GOD_POWERS.heal.favor}✦ Favor · ${hs.rate} HP/s, ${hs.duration}s · ${Math.round(GOD_POWERS.heal.cooldown / cdRate)}s cooldown`)
+ power('gpMeteor', 'meteor', 'Meteor', '☄', 3, `Meteor Strike (Lv ${ab.meteor + 1}) · ${GOD_POWERS.meteor.favor}✦ Favor · ${ms.unitDmg}/${ms.buildingDmg} dmg · ${Math.round(GOD_POWERS.meteor.cooldown / cdRate)}s cooldown`)
  updateMenu()
 }
 

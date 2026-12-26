@@ -5,8 +5,11 @@ export type Axis = 0 | 1
 export type Resource = 'Food' | 'Wood' | 'Stone' | 'Gold' | 'Favor'
 export type GatherResource = 'Food' | 'Wood' | 'Stone' | 'Gold'
 export type UnitKind = 'villager' | 'infantry' | 'ranged' | 'cavalry' | 'hero' | 'myth' | 'ballista' | 'catapult' | 'siege_tower' | 'trebuchet'
-export type GodPower = 'heal' | 'meteor'
-export type AbilityUpgrade = 'cooldown' | 'heal' | 'meteor'
+export type GodPower =
+ | 'forest' | 'goldvein' | 'harvest' | 'skyeye'
+ | 'heal' | 'quicksand' | 'shock' | 'mirage' | 'mist' | 'stonering' | 'frost' | 'aegis' | 'warcry'
+ | 'meteor' | 'tornado' | 'storm'
+export type AbilityUpgrade = 'cooldown' | 'heal' | 'meteor' | 'mastery'
 export type TowerSpec = 'oil' | 'sun'
 export type TechId = 'longSight' | 'economyTools' | 'plow' | 'copperWeapons' | 'copperArmor' | 'masonry' | 'divineFavor' | 'siegeEngineers'
 export type Age = 1 | 2 | 3
@@ -101,6 +104,19 @@ export const RELIC_SPECS: RelicSpec[] = [
  { id: 1, name: 'Anvil of Hephaestus', bonus: '+15% soldier damage' },
  { id: 2, name: 'Girdle of Hippolyta', bonus: '+15% villager gather speed' },
  { id: 3, name: 'Sistrum of Bast', bonus: '+20% tower & TC arrow damage' }
+]
+// ---------------------------------------------------------------- Livestock / Herdables (AoM-style)
+export interface HerdSpec {
+ id: number; name: string; radius: number; height: number; speed: number
+ foodStart: number; foodMax: number; fattenRate: number
+ hue: number; sat: number; light: number
+}
+export const HERD_SPECS: readonly HerdSpec[] = [
+ { id: 0, name: 'Goat',  radius: 4.5, height: 8.5, speed: 52, foodStart: 100, foodMax: 180, fattenRate: 2.0, hue: 36, sat: 9,  light: 66 }, // warm light grey
+ { id: 1, name: 'Sheep', radius: 5.2, height: 9.0, speed: 48, foodStart: 120, foodMax: 200, fattenRate: 2.2, hue: 38, sat: 14, light: 74 }, // soft wool grey-cream
+ { id: 2, name: 'Pig',   radius: 5.9, height: 8.5, speed: 46, foodStart: 140, foodMax: 220, fattenRate: 2.4, hue: 26, sat: 20, light: 54 }, // dusty taupe-brown
+ { id: 3, name: 'Cow',   radius: 7.0, height: 9.2, speed: 42, foodStart: 180, foodMax: 280, fattenRate: 2.8, hue: 26, sat: 36, light: 40 }, // warm saddle brown
+ { id: 4, name: 'Ox',    radius: 8.0, height: 9.8, speed: 38, foodStart: 220, foodMax: 320, fattenRate: 3.0, hue: 24, sat: 22, light: 30 }  // deep dark brown-grey
 ]
 export const VISION_UNIT: Record<UnitKind, number> = {
  villager: 7, infantry: 7, ranged: 8, cavalry: 10, hero: 9, myth: 8,
@@ -318,9 +334,37 @@ const easy = (s: AiStyleSpec): AiStyleSpec => ({
 const EASY_STYLES = Object.fromEntries(AI_STYLE_ORDER.map(k => [k, easy(AI_STYLES[k])])) as Record<AiStyle, AiStyleSpec>
 export const aiSpec = (style: AiStyle = 'balanced', level: AiLevel = 'normal') => (level === 'easy' ? EASY_STYLES : AI_STYLES)[style]
 
-// ---------------------------------------------------------------- Ability upgrades
+// ---------------------------------------------------------------- God Powers & Ability upgrades
+export const GOD_POWER_ORDER: readonly GodPower[] = [
+ 'forest', 'goldvein', 'harvest', 'skyeye',
+ 'heal', 'quicksand', 'shock', 'mirage', 'mist', 'stonering', 'frost', 'aegis', 'warcry',
+ 'meteor', 'tornado', 'storm'
+]
+export interface GodPowerSpec {
+ name: string; icon: string; age: Age; favor: number; cooldown: number; radius: number; buildingRadius: number
+ color: string; desc: string; how: string
+}
+export const GOD_POWER_SPECS: Record<GodPower, GodPowerSpec> = {
+ forest:    { name: 'Grow Forest',      icon: '🌲', age: 1, favor: 10, cooldown: 55, radius: 74,  buildingRadius: 0,   color: '#46c96b', desc: 'Sprouts harvestable trees on open land',          how: 'Click open land to grow a grove or block a pass' },
+ goldvein:  { name: 'Gold Vein',        icon: '🪙', age: 1, favor: 20, cooldown: 70, radius: 42,  buildingRadius: 0,   color: '#ffd43b', desc: 'Summons a Gold Mine (or refills one +300g)',      how: 'Click open land or an existing Gold Mine' },
+ harvest:   { name: 'Harvest Blessing', icon: '☀', age: 1, favor: 15, cooldown: 60, radius: 105, buildingRadius: 0,   color: '#ffe066', desc: '2× gather & farm speed in area (20s)',            how: 'Click over your villagers or Farms' },
+ skyeye:    { name: 'Sky Eye',          icon: '🔭', age: 1, favor: 10, cooldown: 45, radius: 165, buildingRadius: 0,   color: '#8ce3ff', desc: 'Reveals Fog of War in a huge circle (25s)',       how: 'Click anywhere to spy through the fog' },
+ heal:      { name: 'Healing Spring',   icon: '✨', age: 2, favor: 20, cooldown: 75, radius: 95,  buildingRadius: 0,   color: '#5cf5e6', desc: 'Heals allied units inside over 25s',              how: 'Click anywhere on the map to summon' },
+ quicksand: { name: 'Quicksand Trap',   icon: '🏜', age: 2, favor: 15, cooldown: 55, radius: 85,  buildingRadius: 0,   color: '#e6b85c', desc: 'Hidden trap · slows & damages enemies (9s)',      how: 'Click a choke point to hide a Quicksand trap' },
+ shock:     { name: 'Shock Rune',       icon: '⚡', age: 2, favor: 18, cooldown: 60, radius: 80,  buildingRadius: 0,   color: '#5ce1ff', desc: 'Hidden rune · stuns (3.5s) & zaps enemies',       how: 'Click ground to hide an invisible Shock Rune' },
+ mirage:    { name: 'Mirage Army',      icon: '👻', age: 2, favor: 20, cooldown: 60, radius: 68,  buildingRadius: 0,   color: '#c084ff', desc: 'Spawns 5 decoy soldiers that draw fire (20s)',    how: 'Click where to summon illusion soldiers' },
+ mist:      { name: 'Mist Cloak',       icon: '🌫', age: 2, favor: 20, cooldown: 65, radius: 105, buildingRadius: 0,   color: '#b8d8e8', desc: 'Hides allied units inside from enemies (14s)',    how: 'Click over your army to cloak them in mist' },
+ stonering: { name: 'Stone Ring',       icon: '🪨', age: 2, favor: 20, cooldown: 65, radius: 88,  buildingRadius: 0,   color: '#a3b1c6', desc: 'Raises temporary stone walls around spot (16s)',  how: 'Click to cage enemies or shield your villagers' },
+ frost:     { name: 'Frost Nova',       icon: '❄', age: 2, favor: 25, cooldown: 70, radius: 95,  buildingRadius: 105, color: '#7ee8ff', desc: 'Freezes enemy units & towers in ice (7s)',        how: 'Click enemy troops or towers to freeze them' },
+ aegis:     { name: 'Aegis Dome',       icon: '🛡', age: 2, favor: 25, cooldown: 70, radius: 100, buildingRadius: 105, color: '#ffd970', desc: 'Allies & buildings inside take 70% less dmg (10s)', how: 'Click over your army or base to shield it' },
+ warcry:    { name: 'War Cry',          icon: '⚔', age: 2, favor: 25, cooldown: 65, radius: 105, buildingRadius: 0,   color: '#ff7043', desc: 'Allies gain +35% speed & +40% attack (15s)',      how: 'Click over your army to rally them' },
+ meteor:    { name: 'Meteor Strike',    icon: '☄', age: 3, favor: 40, cooldown: 90, radius: 115, buildingRadius: 125, color: '#ff5722', desc: 'Massive blast damaging enemy units & buildings',  how: 'Click an enemy base or army to strike!' },
+ tornado:   { name: 'Tornado',          icon: '🌪', age: 3, favor: 35, cooldown: 85, radius: 76,  buildingRadius: 84,  color: '#b0e0ff', desc: 'Roaming vortex tossing & shredding enemies (12s)', how: 'Click where to unleash the roaming Tornado' },
+ storm:     { name: 'Lightning Storm',  icon: '🌩', age: 3, favor: 45, cooldown: 95, radius: 135, buildingRadius: 140, color: '#80d8ff', desc: 'Repeatedly strikes enemies with lightning (10s)', how: 'Click an enemy army or base to call the storm' }
+}
+
 export const MAX_ABILITY_LEVEL = 3
-export const ABILITY_UPGRADE_ORDER: readonly AbilityUpgrade[] = ['cooldown', 'heal', 'meteor']
+export const ABILITY_UPGRADE_ORDER: readonly AbilityUpgrade[] = ['cooldown', 'heal', 'meteor', 'mastery']
 export interface AbilityUpgradeLevel { food: number; gold: number; desc: string }
 export interface AbilityUpgradeSpec {
  name: string; icon: string; age: number
@@ -350,10 +394,19 @@ export const ABILITY_UPGRADES: Record<AbilityUpgrade, AbilityUpgradeSpec> = {
    { food: 260, gold: 260, desc: '+65% dmg · +40% blast area' },
    { food: 380, gold: 380, desc: '+105% dmg · +60% blast area' }
   ]
+ },
+ mastery: {
+  name: 'Power Mastery', icon: '🔮', age: 2,
+  levels: [
+   { food: 140, gold: 140, desc: '+20% power, area & duration for all God Powers' },
+   { food: 230, gold: 230, desc: '+45% power, area & duration for all God Powers' },
+   { food: 340, gold: 340, desc: '+75% power, area & duration for all God Powers' }
+  ]
  }
 }
 
 const COOLDOWN_RATES = [1, 1.3, 1.65, 2.0] as const
+const MASTERY_MULTS = [1, 1.2, 1.45, 1.75] as const
 const HEAL_TIERS = [
  { rate: 24, radius: 95, duration: 25 },
  { rate: 30, radius: 112, duration: 30 },
@@ -369,6 +422,7 @@ const METEOR_TIERS = [
 
 const clampLv = (lv: number) => Math.max(0, Math.min(MAX_ABILITY_LEVEL, lv))
 export const abilityCooldownRate = (lv: number) => COOLDOWN_RATES[clampLv(lv)]
+export const abilityMasteryMult = (lv: number) => MASTERY_MULTS[clampLv(lv)]
 export const abilityHealStats = (lv: number) => HEAL_TIERS[clampLv(lv)]
 export const abilityMeteorStats = (lv: number) => METEOR_TIERS[clampLv(lv)]
 

@@ -35,7 +35,10 @@ layout.objs = [...layout.objs.filter(o => !(o.t === 4 && o.m === 1) && ((o.t !==
   await p.goto('http://127.0.0.1:8788/')
   await p.waitForSelector('#keysBtn')
 
-  // 1. Hotkeys modal (? opens, Escape closes), Zoom (+ / -), Mute (N), Ctrl+A select all
+  // 1. Hotkeys modal (? opens, Escape closes), rich hover tooltip (#tip), Zoom (+ / -), Mute (N), Ctrl+A select all
+  await p.hover('#soloBtn')
+  await p.waitForSelector('#tip:not([hidden])')
+  assert.match(await p.innerText('#tip'), /Solo Skirmish/i, 'Hovering #soloBtn should show rich #tip tooltip')
   await p.keyboard.press('?')
   assert.equal(await p.isVisible('#keysModal'), true, '? should open Hotkeys modal')
   await p.keyboard.press('Escape')

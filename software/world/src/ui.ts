@@ -3,13 +3,14 @@ import { T } from './config'
 import type { Axis, GodPower, Plan, Team } from './config'
 import { gateAxisAt } from './placement'
 import { game, units } from './state'
-import type { Unit, WorldObj } from './state'
+import type { Herd, Unit, WorldObj } from './state'
 import { $, lookAt } from './view'
 
 export const selected = new Set<Unit>()
+export const selectedHerds = new Set<Herd>()
 export const controlGroups: Set<Unit>[] = Array.from({ length: 10 }, () => new Set())
 export const ui = {
- menu: 'none' as 'none' | 'build' | 'train',
+ menu: 'none' as 'none' | 'build' | 'train' | 'powers',
  building: null as WorldObj | null,   // selected building
  plan: null as Plan | null,           // building being placed
  previewCell: -1,
@@ -25,6 +26,7 @@ export const ui = {
 
 export const hint = (msg: string) => { const el = $('hint'); if (el.textContent !== msg) el.textContent = msg }
 export const selectedIds = () => [...selected].map(u => u.id)
+export const selectedHerdIds = () => [...selectedHerds].map(h => h.id)
 export const hasSelectedVillagers = () => [...selected].some(u => u.kind === 'villager')
 export const myUnits = () => units.filter(u => u.team === game.myTeam)
 
@@ -76,5 +78,6 @@ export function selectText() {
  ui.hudDirty = true
  const touch = navigator.maxTouchPoints > 0
  if (selected.size) hint(`${selected.size} selected · ${touch ? 'Tap a target, resource, or open ground' : 'Right-click to move, gather, attack, or build'}`)
+ else if (selectedHerds.size) hint(`${selectedHerds.size} livestock selected · ${touch ? 'Tap ground or your Town Center to herd & fatten' : 'Right-click ground or your Town Center to herd & fatten'}`)
  else hint(touch ? 'Select villagers by dragging from one. Drag terrain to pan.' : 'Select villagers by dragging. Right-click to command, right/middle-drag to pan.')
 }

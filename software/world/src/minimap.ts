@@ -1,8 +1,8 @@
 // The small map in the corner. Tap or drag on it to move the camera.
 import { building, colors, isTreeType, T, TEAM_CSS } from './config'
-import { fogVersion, getFogCanvas, isObjExplored, isUnitVisible } from './fog'
+import { fogVersion, getFogCanvas, isHerdVisible, isObjExplored, isUnitVisible } from './fog'
 import { count, N, CELL, px, py } from './grid'
-import { game, objs, units } from './state'
+import { game, herds, objs, units } from './state'
 import { PALETTE } from './terrain'
 import { $, pan, view } from './view'
 
@@ -79,6 +79,13 @@ export function drawMinimap(now: number) {
   g.imageSmoothingEnabled = true
   g.drawImage(getFogCanvas(), -0.5, -0.5)
   g.restore()
+  for (const h of herds) {
+   if (!isHerdVisible(h)) continue
+   const owned = h.owner !== -1
+   g.beginPath(); g.arc(mx(h.shown.x), my(h.shown.y), owned ? 2.6 : 2.2, 0, Math.PI * 2)
+   g.fillStyle = owned ? TEAM_CSS[h.owner] : '#ede2c6'; g.fill()
+   g.strokeStyle = owned ? '#fff3d1' : '#5c4b3a'; g.lineWidth = owned ? 1.2 : 1; g.stroke()
+  }
   for (const u of units) {
    if (!isUnitVisible(u)) continue
    const r = u.kind === 'villager' ? 2.6 : u.kind === 'myth' ? 5 : 3.6

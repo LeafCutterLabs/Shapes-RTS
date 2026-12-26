@@ -222,6 +222,13 @@ export function savedLayout(): MapLayout | undefined {
  try { return decode(localStorage.oliveBayV3) } catch { return undefined }
 }
 export const isMine = (o: SavedObj) => (o.m ?? 0) === 0
+/** Number of player seats supported by a saved/edited layout (from mirror count or placed Town Centers). */
+export function layoutCapacity(l: MapLayout) {
+ if (l.players) return l.players
+ let maxTeam = 1
+ for (const o of l.objs) if (o.t === T.TOWN_CENTER && (o.m ?? 0) > maxTeam) maxTeam = o.m ?? 0
+ return Math.min(8, maxTeam + 1)
+}
 /** Keep a clear diagonal road between the two bases and vary the coastline and woods. */
 export function randomLayout(n: number, seed = Math.floor(Math.random() * 2 ** 32)): MapLayout {
  setSize(n)

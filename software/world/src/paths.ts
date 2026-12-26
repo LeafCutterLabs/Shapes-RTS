@@ -6,7 +6,7 @@ import type { Team } from './config'
 import { cell, capacity, count, idx, N, px, py, toGridX, toGridY, valid, X, Y } from './grid'
 import { MAX_STEP } from './maps'
 import { game, isAlly, isTree, objs, occ, townCenter, units } from './state'
-import type { Unit, WorldObj } from './state'
+import type { Herd, Unit, WorldObj } from './state'
 
 // ---------------------------------------------------------------- Passability
 // Gatehouse archway: the center 3 cells are passable for the owner and allies.
@@ -58,6 +58,7 @@ function regions(team: Team) {
 }
 
 export const walkable = (i: number, team: Team) => i >= 0 && i < count && passable(team)[i] === 1
+export const canWalkBetween = (from: number, to: number, team: Team) => from >= 0 && to >= 0 && connected(from, to, team)
 
 /** A unit standing on a blocked cell (say, a new building) can still step off it. */
 function connected(from: number, to: number, team: Team) {
@@ -149,6 +150,18 @@ export function goCell(u: Unit, to: number) {
  const p = pathToCell(cellOf(u), to, u.team)
  if (p) assignRoute(u, p)
  return !!p
+}
+
+export function goHerdCell(h: Herd, to: number) {
+ const team: Team = h.owner !== -1 ? h.owner : 0
+ const p = pathToCell(cell(h.x, h.y), to, team)
+ if (!p) return false
+ if (!p.length) p.push(cell(h.x, h.y))
+ const end = p[p.length - 1], angle = h.id * 2.1, r = 2.6 + (h.id % 3)
+ h.dx = Math.cos(angle) * r; h.dy = Math.sin(angle) * r * 0.55
+ if (cell(px(end) + h.dx, py(end) + h.dy) !== end) { h.dx *= 0.5; h.dy *= 0.5 }
+ h.route = p
+ return true
 }
 
 /** Picks the nearest uncrowded walkable cell around `ci` so units rallying to a spot spread out cleanly. */

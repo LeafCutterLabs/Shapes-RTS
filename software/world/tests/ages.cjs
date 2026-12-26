@@ -97,7 +97,9 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   await p.waitForSelector('#ageUpBtn')
   await p.click('#ageUpBtn')
 
-  // While Age II researches, gather Food for Heroic Age III + Colossus (640f)
+  // While Age II researches, gather 20 Favor at Temple (for Healing Spring), then Food!
+  await sendAllToObj(o => o.type === 18 && o.team === 0)
+  await p.waitForFunction(() => window.__oliveBay.stats.Favor >= 20, null, { timeout: 60000 })
   await sendAllToObj(o => o.type === 6 && o.team === 0)
   await p.waitForFunction(() => window.__oliveBay.age === 2, null, { timeout: 75000 })
   assert.equal(await p.innerText('#ageBadge'), 'II')
@@ -139,7 +141,9 @@ const { chromium } = require('playwright-core'), assert = require('node:assert/s
   await p.click('#ageBadge')
   await p.waitForSelector('#ageUpBtn')
   await p.click('#ageUpBtn')
-  await p.waitForFunction(() => window.__oliveBay.age === 3, null, { timeout: 90000 })
+  // Pray at Temple during Age III research to bank Favor for Colossus (15✦) + Meteor Strike (40✦)!
+  await sendAllToObj(o => o.type === 18 && o.team === 0)
+  await p.waitForFunction(() => window.__oliveBay.age === 3 && window.__oliveBay.stats.Favor >= 55, null, { timeout: 90000 })
   assert.equal(await p.innerText('#ageBadge'), 'III')
   await p.waitForSelector('#gpMeteor:not([hidden])')
   await p.waitForFunction(() => window.__oliveBay.stats.Favor >= 15, null, { timeout: 60000 })

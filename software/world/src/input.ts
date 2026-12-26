@@ -1,10 +1,10 @@
 // Mouse, touch and keyboard on the battlefield.
-import { building, canTrain, item, names, RELIC_SPECS, T, UNIT_SPECS } from './config'
+import { building, canTrain, HERD_SPECS, item, names, RELIC_SPECS, T, UNIT_SPECS } from './config'
 import { GOD_POWERS } from './combat'
 import { addPing } from './effects'
 import { groundCell, lift, relief } from './elevation'
-import { beginStroke, endStroke, extendStroke, paint, sculpting } from './editor'
-import { isObjExplored, isUnitVisible } from './fog'
+import { beginStroke, canRightPaint, draggableBrush, endStroke, extendStroke, paint } from './editor'
+import { isHerdVisible, isObjExplored, isUnitVisible } from './fog'
 import { px, py, X, Y } from './grid'
 import { cycleIdleMilitary, cycleVillagers, selectAllMilitary } from './hud'
 import { closeBuild, closeMenus, selectPlanByKey, showTrainMenu, triggerBuildingKey, turnGate } from './menus'
@@ -14,9 +14,9 @@ import { canPlace, footprintOpen, wallLineCells } from './placement'
 import { canFire } from './production'
 import { objectAt } from './scene'
 import { playSfx, unlockSfx } from './sfx'
-import { buildings, game, isAlly, isEnemy, myStock, resourceLabel, teamLabel, units } from './state'
-import type { Unit, WorldObj } from './state'
-import { assignControlGroup, hasSelectedVillagers, hint, myUnits, placementAxis, selectControlGroup, selected, selectedIds, selectText, setAttackMove, setBoxing, setPower, ui } from './ui'
+import { buildings, game, herds, isAlly, isEnemy, myStock, resourceLabel, teamLabel, units } from './state'
+import type { Herd, Unit, WorldObj } from './state'
+import { assignControlGroup, hasSelectedVillagers, hint, myUnits, placementAxis, selectControlGroup, selected, selectedHerdIds, selectedHerds, selectedIds, selectText, setAttackMove, setBoxing, setPower, ui } from './ui'
 import { $, canvas, home, lookAt, pan, toScreen, toWorld, view, zoomTo } from './view'
 
 interface Point { x: number; y: number }
@@ -28,6 +28,12 @@ const GOLD = '#ffdf38', BLUE = '#64d2ff', RED = '#ff5c5c', ORANGE = '#ffce70', G
 function closestUnit(list: Unit[], p: Point, reach: number): Unit | undefined {
  let best: Unit | undefined, bestD = reach
  for (const u of list) { const d = Math.hypot(u.shown.x - p.x, u.shown.y - lift(u.shown.x, u.shown.y) - HEAD - p.y); if (d < bestD) { bestD = d; best = u } }
+ return best
+}
+
+function closestHerd(list: Herd[], p: Point, reach: number): Herd | undefined {
+ let best: Herd | undefined, bestD = reach
+ for (const h of list) { const d = Math.hypot(h.shown.x - p.x, h.shown.y - lift(h.shown.x, h.shown.y) - 5 - p.y); if (d < bestD) { bestD = d; best = h } }
  return best
 }
 
@@ -43,12 +49,12 @@ function tap(e: PointerEvent) {
  if (ui.attackMove) return tapAttackMove(t)
  if (t.right && ui.menu === 'build') { closeBuild(); return selectText() }
  if (ui.plan) return tapPlan(t)
- if (sculpting()) { beginStroke(p, t.right || e.shiftKey); endStroke(); return }
+ if (draggableBrush()) { beginStroke(p, canRightPaint() && (t.right || e.shiftKey)); endStroke(); return }
  if (game.editing) return paint(at)
- if (tapBuildingTarget(t) || tapRally(t) || (!t.right && tapOwnUnit(t)) || tapEnemyUnit(t)) return
+ if (tapBuildingTarget(t) || tapRally(t) || (!t.right && tapOwnUnit(t)) || tapEnemyUnit(t) || tapHerd(t)) return
  const rawObj = objectAt(p.x, p.y)
  const o = rawObj && isObjExplored(rawObj) ? rawObj : null
- if (t.touch ? !selected.size && o && isOwn(o) && building(o.type) : !t.right) return inspect(o)
+ if (t.touch ? !selected.size && !selectedHerds.size && o && isOwn(o) && building(o.type) : !t.right) return inspect(o)
  command(t, o ?? (rawObj && item[rawObj.type] ? rawObj : null))
 }
 const isOwn = (o: WorldObj) => o.team === game.myTeam
@@ -146,7 +152,8 @@ function tapOwnUnit({ p, shift, touch }: Tap) {
  if (ui.menu === 'train') closeMenus()
  const now = performance.now(), double = !touch && !shift && now - lastClick.time < 350 && lastClick.id === u.id
  lastClick = { time: now, id: u.id }
- if (!shift) selected.clear()
+ if (!shift) { selected.clear(); selectedHerds.clear() }
+ else selectedHerds.clear()
  if (double) {
   // Everyone of the same kind on screen.
   for (const v of mine) {
@@ -171,10 +178,47 @@ function tapEnemyUnit({ p, right, touch }: Tap) {
  return true
 }
 
+ let lastHerdClick = { time: 0, id: -1 }
+function tapHerd({ p, shift, right, touch }: Tap) {
+ const visible = herds.filter(isHerdVisible)
+ const h = closestHerd(visible, p, Math.max(13, 11 / view.zoom))
+ if (!h) return false
+ const spec = HERD_SPECS[h.kind] ?? HERD_SPECS[0]
+ if ((right || touch) && hasSelectedVillagers()) {
+  addPing(h.shown.x, h.shown.y, GOLD)
+  issueCmd({ t: 'harvestHerd', team: game.myTeam, ids: selectedIds(), herdId: h.id })
+  return true
+ }
+ if (right) return false
+ if (h.owner === game.myTeam) {
+  if (ui.menu === 'train') closeMenus()
+  selected.clear()
+  const now = performance.now(), double = !touch && !shift && now - lastHerdClick.time < 350 && lastHerdClick.id === h.id
+  lastHerdClick = { time: now, id: h.id }
+  if (!shift) selectedHerds.clear()
+  if (double) {
+   for (const other of visible) {
+    if (other.owner !== game.myTeam) continue
+    const s = toScreen(other.shown.x, other.shown.y - lift(other.shown.x, other.shown.y) - 5)
+    if (s.x >= 0 && s.x <= view.w && s.y >= 0 && s.y <= view.h) selectedHerds.add(other)
+   }
+  } else {
+   if (!selectedHerds.delete(h)) selectedHerds.add(h)
+   playSfx('select')
+  }
+  ui.hudDirty = true
+  hint(`${spec.name} (${Math.round(h.food)}/${h.maxFood} Food${h.fattening ? ' · Fattening' : ''}) · Right-click ground or Town Center to herd`)
+  return true
+ }
+ const ownerTxt = h.owner === -1 ? 'Wild' : teamLabel(h.owner)
+ hint(`${ownerTxt} ${spec.name} · ${Math.round(h.food)}/${h.maxFood} Food · Move any unit near to claim, or right-click with villagers to harvest`)
+ return true
+}
+
 /** Left-click: open a building menu, describe what was clicked, or deselect. */
 function inspect(o: WorldObj | null) {
- const had = selected.size
- selected.clear()
+ const had = selected.size + selectedHerds.size
+ selected.clear(); selectedHerds.clear()
  if (o && isOwn(o) && building(o.type)) {
   showTrainMenu(o)
   playSfx('select')
@@ -206,6 +250,18 @@ function inspect(o: WorldObj | null) {
 /** Tells the selected units what to do with whatever is under the pointer. */
 function command({ p, at, ctrl }: Tap, o: WorldObj | null) {
  const team = game.myTeam, ids = selectedIds()
+ if (!ids.length && selectedHerds.size) {
+  const herdIds = selectedHerdIds()
+  if (o && isOwn(o) && !o.site && o.type === T.TOWN_CENTER) {
+   ping(o, GOLD)
+   return issueCmd({ t: 'moveHerd', team, ids: herdIds, ci: at, wx: o.cx, wy: o.cy, tcObjId: o.id })
+  }
+  if (walkable(at, team)) {
+   addPing(p.x, p.y, GREEN)
+   return issueCmd({ t: 'moveHerd', team, ids: herdIds, ci: at, wx: p.x, wy: p.y })
+  }
+  return
+ }
  if (o) {
   const order = { team, ids, objId: o.id }, built = building(o.type)
   if (o.type === T.RELIC && ids.length) { ping(o, '#e08cff'); return issueCmd({ t: 'pickupRelic', ...order }) }
@@ -255,10 +311,10 @@ canvas.onpointerdown = e => {
  start = pointers.size === 1 ? last : null
  button = e.button; dragged = panning = selecting = false
  if (game.watching) return
- if (sculpting() && e.pointerType !== 'touch' && (button === 0 || button === 2)) {
+ if (draggableBrush() && e.pointerType !== 'touch' && (button === 0 || (button === 2 && canRightPaint()))) {
   lastMouse = last
   painting = e.pointerId
-  beginStroke(toWorld(last.x, last.y), button === 2 || e.shiftKey)
+  beginStroke(toWorld(last.x, last.y), canRightPaint() && (button === 2 || e.shiftKey))
   return
  }
  if (button !== 0) { ui.wall = null; return }
@@ -334,12 +390,19 @@ canvas.onwheel = e => {
 
 function selectBox(a: Point, b: Point, add: boolean) {
  if (ui.menu === 'train') closeMenus()
- if (!add) selected.clear()
+ if (!add) { selected.clear(); selectedHerds.clear() }
  const mx = 6 * view.zoom, my = 10 * view.zoom
  for (const u of myUnits()) {
   const s = onScreen(u)
   if (s.x >= Math.min(a.x, b.x) - mx && s.x <= Math.max(a.x, b.x) + mx && s.y >= Math.min(a.y, b.y) - my && s.y <= Math.max(a.y, b.y) + my) selected.add(u)
  }
+ if (!selected.size) {
+  for (const h of herds) {
+   if (h.owner !== game.myTeam) continue
+   const s = toScreen(h.shown.x, h.shown.y - lift(h.shown.x, h.shown.y) - 5)
+   if (s.x >= Math.min(a.x, b.x) - mx && s.x <= Math.max(a.x, b.x) + mx && s.y >= Math.min(a.y, b.y) - my && s.y <= Math.max(a.y, b.y) + my) selectedHerds.add(h)
+  }
+ } else selectedHerds.clear()
  selectText(); setBoxing(false)
 }
 

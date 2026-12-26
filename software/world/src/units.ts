@@ -1,17 +1,17 @@
 // What each unit does every step: fight, repair, build, gather and walk.
-import { farmFoodLoad, isSiegeKind, item, lumberCampBonus, names, RELIC_SPECS, SIEGE_TOWER_SPECS, T, templeFavorMult, UNIT_SPECS } from './config'
-import type { Resource } from './config'
-import { damageObj, damageUnit, distToObj, distUnits, nearestEnemyBuilding, nearestEnemyUnit, nearestEnemyWall, shoot, withBonus } from './combat'
+import { farmFoodLoad, HERD_SPECS, isSiegeKind, item, lumberCampBonus, names, RELIC_SPECS, SIEGE_TOWER_SPECS, T, templeFavorMult, UNIT_SPECS } from './config'
+import type { Resource, Team } from './config'
+import { damageObj, damageUnit, distToObj, distUnits, isUnitInZone, nearestEnemyBuilding, nearestEnemyUnit, nearestEnemyWall, shoot, withBonus } from './combat'
 import { addBeam, shockwaves, spawnBurst } from './effects'
 import { emit } from './events'
 import { cell, idx, N, px, py, X, Y } from './grid'
-import { canReach, cellOf, clearLine, forestEdge, goCell, goObj, homeCell, pathToObj, sendToGather, walkable } from './paths'
+import { canReach, cellOf, clearLine, forestEdge, goCell, goHerdCell, goObj, homeCell, pathToObj, sendToGather, walkable } from './paths'
 import {
- addFavor, buildings, game, growingTrees, hasTech, isAlly, isEnemy, isTree, markScouted, nextRand, objs, relicGatherMult, removeObj, SCOUT_N, SCOUT_STEP, stocks, teamRelics, teamScouted, teamSiegeTowerSpec, techFavorMult, techGatherMult, townCenter, townCenters, unitById, unitDamageMult, unitRange, units
+ addFavor, buildings, game, growingTrees, hasTech, herdById, herds, isAlly, isEnemy, isTree, markScouted, nextRand, objs, relicGatherMult, removeHerd, removeObj, SCOUT_N, SCOUT_STEP, stocks, teamRelics, teamScouted, teamSiegeTowerSpec, techFavorMult, techGatherMult, townCenter, townCenters, unitById, unitDamageMult, unitRange, units
 } from './state'
-import type { Unit, WorldObj } from './state'
+import type { Herd, Unit, WorldObj } from './state'
 
-const GATHER_TIME = 1.8, LOAD = 10, REPAIR_PER_SECOND = 26, SEEK_SIGHT = 8, DEFENSIVE_LEASH = 6.5
+const GATHER_TIME = 1.8, HERD_GATHER_TIME = 1.35, LOAD = 10, REPAIR_PER_SECOND = 26, SEEK_SIGHT = 8, DEFENSIVE_LEASH = 6.5
 const TREE_PASSIVE_GROW = 1.8, TREE_TEND_GROW = 8.0
 
 function distFromCell(u: Unit, c: number) {
@@ -42,7 +42,8 @@ function step(u: Unit, dt: number) {
  const tx = px(route[0]) + (last ? u.dx : 0), ty = py(route[0]) + (last ? u.dy : 0)
  let dx = tx - u.x, dy = ty - u.y
  faceToward(u, dx, dy)
- const distance = Math.hypot(dx, dy), reach = dt * (UNIT_SPECS[u.kind].speed + (u.id * 7) % 8)
+ const speedMult = (u.slowLeft && u.slowLeft > 0 ? 0.35 : 1) * (isUnitInZone(u, 'warcry') ? 1.35 : 1)
+ const distance = Math.hypot(dx, dy), reach = dt * (UNIT_SPECS[u.kind].speed + (u.id * 7) % 8) * speedMult
  if (distance <= reach) { u.x = tx; u.y = ty; u.i = route.shift()!; return }
  dx /= distance; dy /= distance
  // Lean sideways around anyone close ahead.
@@ -65,7 +66,7 @@ function step(u: Unit, dt: number) {
 function strike(u: Unit) {
  u.route = []
  if (u.atkCd > 0) return false
- u.atkCd = UNIT_SPECS[u.kind].reload; u.time = 0.25
+ u.atkCd = UNIT_SPECS[u.kind].reload / (isUnitInZone(u, 'warcry') ? 1.35 : 1); u.time = 0.25
  return true
 }
 const hitSound = (u: Unit, target: { team: number }) => { if (u.team === game.myTeam || target.team === game.myTeam) emit.sound('hit') }
@@ -75,7 +76,8 @@ function fightUnit(u: Unit, foe: Unit, dt: number) {
  if (distUnits(u, foe) <= range) {
   faceToward(u, foe.x - u.x, foe.y - u.y)
   if (!strike(u)) return
-  const dmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind))
+  if (u.illusionLeft && u.illusionLeft > 0) return
+  const dmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind) * (isUnitInZone(u, 'warcry') ? 1.4 : 1))
   if (u.kind === 'siege_tower' && teamSiegeTowerSpec[u.team] === 'sun') {
    addBeam(u.x, u.y - 54, foe.x, foe.y - 12)
    spawnBurst(foe.x, foe.y - 12, '#ffea75', 8)
@@ -122,7 +124,8 @@ function fightBuilding(u: Unit, target: WorldObj, dt: number) {
  if (distToObj(u, target) <= range + 0.35) {
   faceToward(u, target.cx - u.x, target.cy - u.y)
   if (!strike(u)) return
-  const baseDmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind))
+  if (u.illusionLeft && u.illusionLeft > 0) return
+  const baseDmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind) * (isUnitInZone(u, 'warcry') ? 1.4 : 1))
   if (u.kind === 'siege_tower' && teamSiegeTowerSpec[u.team] === 'sun') {
    addBeam(u.x, u.y - 54, target.cx, target.cy - 18)
    spawnBurst(target.cx, target.cy - 18, '#ffea75', 8)
@@ -220,6 +223,166 @@ export function tickTrees(dt: number) {
    growingTrees.delete(o)
   }
  }
+}
+
+function herdDistToCell(h: Herd, c: number) {
+ const hc = cell(h.x, h.y)
+ return hc < 0 || c < 0 ? Infinity : Math.hypot(X(hc) - X(c), Y(hc) - Y(c))
+}
+
+function stepHerd(h: Herd, dt: number) {
+ const route = h.route
+ if (!route.length) return
+ const team: Team = h.owner !== -1 ? h.owner : 0
+ for (let k = route.length - 1; k > 0; k--) {
+  const last = k === route.length - 1
+  if (clearLine(h.x, h.y, px(route[k]) + (last ? h.dx : 0), py(route[k]) + (last ? h.dy : 0), team)) { route.splice(0, k); break }
+ }
+ const last = route.length === 1
+ const tx = px(route[0]) + (last ? h.dx : 0), ty = py(route[0]) + (last ? h.dy : 0)
+ const dx = tx - h.x, dy = ty - h.y
+ const dist = Math.hypot(dx, dy), speed = (HERD_SPECS[h.kind] ?? HERD_SPECS[0]).speed
+ const reach = dt * speed
+ if (dist <= reach) { h.x = tx; h.y = ty; h.i = route.shift()!; return }
+ h.x += (dx / dist) * reach
+ h.y += (dy / dist) * reach
+ h.frame = (h.frame + reach / 6.5) % 8
+}
+
+/** Updates all field livestock: proximity claiming/stealing, gentle grazing, herding movement, and TC fattening. */
+export function tickHerds(dt: number) {
+ if (!herds.length) return
+ const harvested = new Set<number>()
+ for (const u of units) {
+  if (u.hp > 0 && u.kind === 'villager' && u.goalHerd >= 0 && !u.cargo) {
+   const h = herdById.get(u.goalHerd)
+   if (h && herdDistToCell(h, cellOf(u)) <= 2.2) harvested.add(h.id)
+  }
+ }
+ for (const h of herds) {
+  const spec = HERD_SPECS[h.kind] ?? HERD_SPECS[0]
+  const hc = cell(h.x, h.y)
+  const hx = hc >= 0 ? X(hc) : 0, hy = hc >= 0 ? Y(hc) : 0
+
+  // 1. Claim neutral livestock or steal unguarded enemy livestock (AoM-style)
+  if (h.owner === -1) {
+   let claimer: Unit | null = null, bestD = 4.5
+   for (const u of units) {
+    if (u.hp <= 0) continue
+    const uc = cellOf(u)
+    if (uc < 0) continue
+    const d = Math.hypot(X(uc) - hx, Y(uc) - hy)
+    if (d < bestD) { bestD = d; claimer = u }
+   }
+   if (claimer) {
+    h.owner = claimer.team
+    if (claimer.team === game.myTeam) {
+     emit.sound('select')
+     emit.hint(`Claimed ${spec.name} (${Math.round(h.food)}/${h.maxFood} Food) · Select and right-click your Town Center to fatten & harvest`)
+    }
+   }
+  } else {
+   let guarded = false
+   for (const tc of townCenters(h.owner, true)) {
+    if (objDistFromCell(tc, hc) <= 5.5) { guarded = true; break }
+   }
+   if (!guarded) {
+    for (const u of units) {
+     if (u.hp <= 0 || !isAlly(u.team, h.owner)) continue
+     const uc = cellOf(u)
+     if (uc >= 0 && Math.hypot(X(uc) - hx, Y(uc) - hy) <= 4.5) { guarded = true; break }
+    }
+   }
+   if (!guarded) {
+    let stealer: Unit | null = null, bestD = 3.5
+    for (const u of units) {
+     if (u.hp <= 0 || !isEnemy(u.team, h.owner)) continue
+     const uc = cellOf(u)
+     if (uc < 0) continue
+     const d = Math.hypot(X(uc) - hx, Y(uc) - hy)
+     if (d < bestD) { bestD = d; stealer = u }
+    }
+    if (stealer) {
+     h.owner = stealer.team
+     h.route = []
+     if (stealer.team === game.myTeam) {
+      emit.sound('select')
+      emit.hint(`Captured ${spec.name}! Send it to your Town Center to fatten & harvest.`)
+     }
+    }
+   }
+  }
+
+  // 2. Fattening near friendly finished Town Center (when not being harvested)
+  h.fattening = false
+  if (h.owner !== -1 && !harvested.has(h.id)) {
+   for (const tc of townCenters(h.owner, true)) {
+    if (objDistFromCell(tc, hc) <= 6.5) {
+     h.fattening = true
+     if (h.food < h.maxFood) h.food = Math.min(h.maxFood, h.food + spec.fattenRate * dt)
+     break
+    }
+   }
+  }
+
+  // 3. Movement / gentle grazing
+  if (harvested.has(h.id)) {
+   h.route = []
+  } else if (h.route.length) {
+   stepHerd(h, dt)
+  } else {
+   h.wanderCd -= dt
+   if (h.wanderCd <= 0) {
+    h.wanderCd = 4 + nextRand() * 5
+    if (!h.fattening && hc >= 0) {
+     const team: Team = h.owner !== -1 ? h.owner : 0
+     const dx = Math.floor(nextRand() * 5) - 2, dy = Math.floor(nextRand() * 5) - 2
+     const gx = hx + dx, gy = hy + dy
+     if ((dx || dy) && gx >= 1 && gx < N - 1 && gy >= 1 && gy < N - 1) {
+      const target = idx(gx, gy)
+      if (walkable(target, team)) goHerdCell(h, target)
+     }
+    }
+   }
+  }
+ }
+}
+
+function nextHerd(u: Unit) {
+ const uc = cellOf(u)
+ if (uc < 0) { u.goalHerd = -1; return }
+ let best: Herd | null = null, bestD = 8
+ for (const h of herds) {
+  if (h.owner !== -1 && h.owner !== u.team) continue
+  const d = herdDistToCell(h, uc)
+  if (d < bestD) { bestD = d; best = h }
+ }
+ if (best && goCell(u, cell(best.x, best.y))) { u.goalHerd = best.id; u.time = 0 }
+ else u.goalHerd = -1
+}
+
+function harvestHerd(u: Unit, h: Herd, dt: number) {
+ const dist = herdDistToCell(h, cellOf(u))
+ if (dist <= 1.75) {
+  u.route = []
+  h.route = []
+  if (h.owner === -1) h.owner = u.team
+  if ((u.time += dt * relicGatherMult(u.team) * techGatherMult(u.team, 'Food')) < HERD_GATHER_TIME) return
+  u.time = 0
+  if (!returnLoad(u)) { u.goalHerd = -1; return }
+  const take = Math.min(LOAD, h.food)
+  u.cargo = 'Food'
+  u.amount = Math.max(1, Math.round(take))
+  h.food -= take
+  if (h.food <= 0.01) removeHerd(h)
+  return
+ }
+ const hc = cell(h.x, h.y)
+ const end = u.route[u.route.length - 1]
+ if (!u.route.length || (hc >= 0 && Math.hypot(X(end) - X(hc), Y(end) - Y(hc)) > 1.8)) {
+  if (hc < 0 || !goCell(u, hc)) { u.goalHerd = -1; return }
+ }
+ if (u.route.length) step(u, dt)
 }
 
 function postBuildTask(v: Unit, o: WorldObj) {
@@ -323,6 +486,12 @@ function work(u: Unit, dt: number) {
   stocks[u.team][u.cargo] += delivered
   u.cargo = ''
   if (u.team === game.myTeam) { emit.sound('drop'); emit.changed() }
+  if (u.goalHerd >= 0) {
+   const h = herdById.get(u.goalHerd)
+   if (h) { if (!goCell(u, cell(h.x, h.y))) u.goalHerd = -1 }
+   else nextHerd(u)
+   return
+  }
   if (goal && (goal.site || item[goal.type])) { if (!goObj(u, goal)) u.goalObj = -1 }
   else nextJob(u)
   return
@@ -337,7 +506,8 @@ function work(u: Unit, dt: number) {
  }
  const resource = item[goal.type]
  if (!resource) { u.goalObj = -1; return }
- if ((u.time += dt * relicGatherMult(u.team) * techGatherMult(u.team, resource)) < GATHER_TIME) return
+ const harvestMult = isUnitInZone(u, 'harvest') ? 2 : 1
+ if ((u.time += dt * relicGatherMult(u.team) * techGatherMult(u.team, resource) * harvestMult) < GATHER_TIME) return
  if (!returnLoad(u)) { u.goalObj = -1; return }
  u.cargo = resource
  if (goal.type === T.FARM) { u.amount = farmFoodLoad(goal.level) + (hasTech(u.team, 'plow') ? 3 : 0); return }
@@ -435,6 +605,7 @@ function nextRoamTarget(u: Unit) {
 export function tickUnit(u: Unit, dt: number) {
  u.flash = Math.max(0, u.flash - dt)
  u.atkCd = Math.max(0, u.atkCd - dt)
+ if (u.stunLeft && u.stunLeft > 0) return
  if (u.kind === 'hero' && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + 2.5 * dt)
  // Oil & Volley Siege Tower: pours boiling tar onto nearby enemy attackers.
  if (u.kind === 'siege_tower' && teamSiegeTowerSpec[u.team] === 'oil') {
@@ -551,6 +722,12 @@ export function tickUnit(u: Unit, dt: number) {
   }
  }
  if (!u.cargo && u.goalObj >= 0 && !objs.has(u.goalObj)) { u.route = []; nextJob(u); return }
+ if (u.kind === 'villager' && !u.cargo && u.goalHerd >= 0) {
+  const h = herdById.get(u.goalHerd)
+  if (h) { harvestHerd(u, h, dt); return }
+  nextHerd(u)
+  return
+ }
  if (u.route.length) {
   step(u, dt)
   if (u.kind === 'villager' && u.seekResource && u.goalObj < 0 && !u.cargo && (u.time += dt) >= 0.4) {

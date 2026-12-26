@@ -1,9 +1,10 @@
 // Fog of War & Scouting: tracks unexplored (0), explored (1), and live visible (2) cells for the local player's alliance.
 // Visual/UI layer only — never affects simulation determinism.
 import { building, VISION_BUILDING, VISION_UNIT } from './config'
+import { isUnitCloaked } from './combat'
 import { cell, capacity, count, idx, N, toGridX, toGridY } from './grid'
-import { buildings, game, healSprings, isAlly, relicVisionBonus, techVisionBonus, units } from './state'
-import type { Unit, WorldObj } from './state'
+import { buildings, game, healSprings, herds, isAlly, powerZones, relicVisionBonus, techVisionBonus, units } from './state'
+import type { Herd, Unit, WorldObj } from './state'
 
 export const FOG_UNEXPLORED = 0
 export const FOG_EXPLORED = 1
@@ -85,6 +86,14 @@ export function updateFog() {
   if (!isAlly(my, hs.team)) continue
   reveal(toGridX(hs.x, hs.y), toGridY(hs.x, hs.y), 6)
  }
+ for (const z of powerZones) {
+  if (z.kind !== 'skyeye' || !isAlly(my, z.team)) continue
+  reveal(toGridX(z.x, z.y), toGridY(z.x, z.y), Math.max(12, z.radius / 11.5))
+ }
+ for (const h of herds) {
+  if (h.owner === -1 || !isAlly(my, h.owner)) continue
+  reveal(toGridX(h.x, h.y), toGridY(h.x, h.y), 3.5)
+ }
 
  for (let i = 0; i < count; i++) {
   if (fog[i] !== prevFog[i]) { fogVersion++; break }
@@ -96,7 +105,14 @@ export const isCellExplored = (i: number) => game.editing || (i >= 0 && i < coun
 
 export function isUnitVisible(u: Unit) {
  if (game.editing || isAlly(game.myTeam, u.team)) return true
+ if (isUnitCloaked(u)) return false
  const c = cell(u.x, u.y)
+ return c >= 0 && fog[c] === FOG_VISIBLE
+}
+
+export function isHerdVisible(h: Herd) {
+ if (game.editing || (h.owner !== -1 && isAlly(game.myTeam, h.owner))) return true
+ const c = cell(h.x, h.y)
  return c >= 0 && fog[c] === FOG_VISIBLE
 }
 

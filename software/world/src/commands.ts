@@ -3,18 +3,18 @@
 // the same commands on the same turn, so each handler must behave identically everywhere.
 // `mine` only decides who sees messages.
 import {
- ABILITY_UPGRADES, AGE_SPEC, building, buildingUpgradeSpec, destroyRefund, item, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, planFor, SIEGE_TOWER_SPECS, T, TEAM_HUE, TEAM_NAME, TECH_SPECS, TOWER_SPECS, trainableAt, UNIT_SPECS
+ ABILITY_UPGRADES, AGE_SPEC, building, buildingUpgradeSpec, destroyRefund, HERD_SPECS, item, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, planFor, SIEGE_TOWER_SPECS, T, TEAM_HUE, TEAM_NAME, TECH_SPECS, TOWER_SPECS, trainableAt, UNIT_SPECS
 } from './config'
 import type { AbilityUpgrade, Axis, GodPower, NextAge, Team, TechId, TowerSpec, UnitKind } from './config'
 import { castGodPower, damageUnit, distObjs, distToObj, distUnits, GOD_POWERS } from './combat'
 import { spawnBurst } from './effects'
 import { emit } from './events'
-import { idx, px, py, valid, X, Y } from './grid'
-import { canReach, cellOf, forestEdge, goCell, goObj, homeCell, repairRoute, sendToGather, stepUnitsOff, walkable } from './paths'
+import { cell, idx, px, py, valid, X, Y } from './grid'
+import { borderCells, canReach, cellOf, forestEdge, goCell, goHerdCell, goObj, homeCell, repairRoute, sendToGather, stepUnitsOff, walkable } from './paths'
 import { anchorFor, canPlace, footprintOpen, settlementAt, wallsUnderGate } from './placement'
 import { buildingArrowStats, tryAutoQueue } from './production'
 import {
- addObj, buildingEffectiveMaxHp, buildings, canPay, game, gpCooldown, hasTech, isAlly, isEnemy, objs, pay, placeObj, popCap, popUsed, removeObj, resourceLabel,
+ addObj, buildingEffectiveMaxHp, buildings, canPay, game, gpCooldown, hasTech, herdById, herds, isAlly, isEnemy, objs, pay, placeObj, popCap, popUsed, removeObj, resourceLabel,
  setOrder, stocks, teamAbilities, teamAge, teamLabel, teamSiegeTowerSpec, teamTechs, unitById, unitHpMult, units
 } from './state'
 import type { Stance, Unit, WorldObj } from './state'
@@ -48,6 +48,8 @@ interface Commands {
  chooseSiegeTowerSpec: { spec: TowerSpec }
  destroyBuilding: { objId: number }
  killUnits: { ids: number[] }
+ moveHerd: { ids: number[]; ci: number; wx: number; wy: number; tcObjId?: number }
+ harvestHerd: { ids: number[]; herdId: number }
 }
 export type GameCmd = { [K in keyof Commands]: { t: K; team: Team } & Commands[K] }[keyof Commands]
 
@@ -141,10 +143,12 @@ const handlers: Handlers = {
  },
 
  godPower({ team, power, wx, wy }, mine) {
-  if (teamAge[team] < GOD_POWERS[power].age || gpCooldown[team][power] > 0) return
+  const spec = GOD_POWERS[power]
+  if (teamAge[team] < spec.age || gpCooldown[team][power] > 0 || !canPay(team, { favor: spec.favor })) return
+  pay(team, { favor: spec.favor })
   castGodPower(team, power, wx, wy)
   if (mine) emit.changed()
-  tell(mine, power === 'heal' ? 'Healing Spring summoned! Allied units inside recover health rapidly.' : 'Meteor Strike incoming!')
+  tell(mine, `${spec.icon} ${spec.name} cast (−${spec.favor}✦)! ${spec.desc}`)
  },
 
  upgradeAbility({ team, ability }, mine) {
@@ -538,6 +542,54 @@ const handlers: Handlers = {
   setOrder(carrier, { goalObj: relic.id }); carrier.goalAnchor = -1
   if (mine) emit.sound('cmd')
   tell(mine, `${UNIT_SPECS[carrier.kind].name} heading to pick up Relic`)
+ },
+
+ moveHerd({ team, ids, ci, wx, wy, tcObjId }, mine) {
+  const wanted = new Set(ids)
+  const group = herds.filter(h => h.owner === team && wanted.has(h.id))
+   .sort((a, b) => Math.hypot(a.x - wx, a.y - wy) - Math.hypot(b.x - wx, b.y - wy))
+  if (!group.length) return
+  const spots: number[] = []
+  const tc = tcObjId !== undefined ? objs.get(tcObjId) : undefined
+  if (tc && tc.type === T.TOWN_CENTER && tc.team === team && !tc.site) {
+   for (const i of borderCells(tc, team)) spots.push(i)
+  } else if (walkable(ci, team)) {
+   const gx = X(ci), gy = Y(ci)
+   for (let r = 0; r <= 5 && spots.length < group.length * 2; r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+     if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !valid(gx + dx, gy + dy)) continue
+     const i = idx(gx + dx, gy + dy)
+     if (walkable(i, team)) spots.push(i)
+    }
+   }
+  }
+  if (!spots.length) return
+  let sent = 0
+  for (const h of group) {
+   const spot = spots.sort((a, b) => Math.hypot(px(a) - h.x, py(a) - h.y) - Math.hypot(px(b) - h.x, py(b) - h.y)).shift()
+   if (spot !== undefined && goHerdCell(h, spot)) sent++
+  }
+  if (sent && mine) emit.sound('cmd')
+  tell(mine, !sent ? 'No route for livestock'
+   : tc ? `Herding ${sent} livestock to Town Center (will fatten nearby)`
+   : `Herding ${sent} livestock`)
+ },
+
+ harvestHerd({ team, ids, herdId }, mine) {
+  const h = herdById.get(herdId)
+  if (!h) return
+  const villagers = pickVillagers(team, ids)
+  if (!villagers.length) return tell(mine, 'Select villagers to harvest livestock.')
+  const targetCell = cell(h.x, h.y)
+  let sent = 0
+  for (const u of villagers) {
+   setOrder(u, { goalHerd: h.id }); u.goalAnchor = -1
+   if (!u.cargo) { if (goCell(u, targetCell)) sent++ }
+   else sent++
+  }
+  if (sent && mine) emit.sound('cmd')
+  const spec = HERD_SPECS[h.kind] ?? HERD_SPECS[0]
+  tell(mine, sent ? `${sent} harvesting ${spec.name} (${Math.round(h.food)}/${h.maxFood} Food)` : 'No route to livestock')
  }
 }
 

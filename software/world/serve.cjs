@@ -222,7 +222,7 @@ const server = http.createServer(async (req, res) => {
      }
     } else if (body.action === 'mode' && (body.mode === 'ffa' || body.mode === 'coop')) {
      r.mode = body.mode
-    } else if (body.action === 'map' && ['twin_shores', 'olive_bay', 'custom'].includes(body.mapName)) {
+    } else if (body.action === 'map' && ['twin_shores', 'olive_bay', 'custom', 'oasis', 'watering_hole', 'mediterranean', 'highland', 'alfheim', 'acropolis', 'savannah', 'marsh', 'jotunheim', 'valley_of_kings'].includes(body.mapName)) {
      const capacity = body.mapName === 'custom' && body.players === 8 ? 8 : 4
      if (r.seats.slice(capacity).some(s => s.kind === 'human')) {
       return sendJson(res, 409, { error: 'Move players into the first four seats before switching maps.' })

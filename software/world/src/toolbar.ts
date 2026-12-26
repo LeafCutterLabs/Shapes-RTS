@@ -1,16 +1,16 @@
 // The buttons around the edge of the screen, and the Block key.
-import { AGE_NAME, building, colors, footprint, item, names, RELIC_SPECS, RESOURCES, T, TEAM_HUE, UNIT_KINDS, UNIT_SPECS, resourceBox } from './config'
+import { AGE_NAME, building, colors, footprint, GOD_POWER_SPECS, item, names, RELIC_SPECS, RESOURCES, T, TEAM_HUE, UNIT_KINDS, UNIT_SPECS, resourceBox } from './config'
 import type { GodPower } from './config'
 import { cooldownRate } from './combat'
 import { cycleIdleMilitary, cycleVillagers, selectAllMilitary, syncHud } from './hud'
 import { isHost, lobbyAction } from './lobby'
 import { soloConfig, startClassic, startSolo } from './match'
-import { closeBuild, closeMenus, openBuildMenu, showTrainMenu } from './menus'
+import { closeBuild, closeMenus, openBuildMenu, openPowersMenu, showTrainMenu } from './menus'
 import { issueCmd } from './net'
 import { isMuted, toggleMute, unlockSfx } from './sfx'
 import { relicSprite, resourcePrism, settlementSprite, structure, unitSprite } from './sprites'
 import type { Sprite } from './sprites'
-import { game, gpCooldown, teamAge, teamRelics, townCenter } from './state'
+import { canPay, game, gpCooldown, teamAge, teamRelics, townCenter } from './state'
 import type { Stance } from './state'
 import { hasSelectedVillagers, hint, myUnits, selected, selectedIds, selectText, setAttackMove, setBoxing, setPower, ui } from './ui'
 import { $, home, view, zoomTo } from './view'
@@ -70,16 +70,24 @@ $('keysModal').onclick = e => { if (e.target === $('keysModal')) $('keysModal').
 function powerButton(id: string, power: GodPower, minAge: number, name: string, how: string) {
  $(id).onclick = () => {
   unlockSfx()
-  if (teamAge[game.myTeam] < minAge) return
-  const wait = gpCooldown[game.myTeam][power]
-  if (wait > 0) return hint(`${name} recharging (${Math.ceil(wait / cooldownRate(game.myTeam))}s).`)
+  const team = game.myTeam, favor = GOD_POWER_SPECS[power].favor
+  if (teamAge[team] < minAge) return
+  const wait = gpCooldown[team][power]
+  if (wait > 0) return hint(`${name} recharging (${Math.ceil(wait / cooldownRate(team))}s).`)
+  if (!canPay(team, { favor })) return hint(`Need ${favor} Favor for ${name} (build a Temple & assign villagers to pray).`)
   closeBuild()
   setPower(ui.power === power ? null : power)
-  hint(ui.power ? `${name} · ${how} (right-click or Esc to cancel)` : 'God Power cancelled')
+  hint(ui.power ? `${name} (${favor}✦) · ${how} (right-click or Esc to cancel)` : 'God Power cancelled')
  }
 }
 powerButton('gpHeal', 'heal', 2, 'Healing Spring', 'Click anywhere on the map to summon')
 powerButton('gpMeteor', 'meteor', 3, 'Meteor Strike', 'Click an enemy base or army to strike!')
+$('powersBtn').onclick = () => {
+ unlockSfx()
+ if (ui.menu === 'powers') { closeMenus(); return selectText() }
+ openPowersMenu()
+ hint('God Powers · Choose a power, then hover the map to preview and click to cast')
+}
 
 // ---------------------------------------------------------------- Play controls
 $('build').onclick = () => {
@@ -129,7 +137,7 @@ const resetKillBtn = () => {
  clearTimeout(killTimer)
  const b = $('killBtn')
  b.classList.remove('confirming')
- b.textContent = '✕ Delete'
+ b.textContent = '🗑'
 }
 $('killBtn').onclick = () => {
  unlockSfx()
@@ -138,9 +146,9 @@ $('killBtn').onclick = () => {
  const b = $('killBtn')
  if (!b.classList.contains('confirming')) {
   b.classList.add('confirming')
-  b.textContent = 'Confirm delete?'
+  b.innerHTML = '!<span class=sr-only> Confirm delete?</span>'
   const n = ids.length
-  hint(`Click "Confirm delete?" or press Delete again to remove ${n} unit${n === 1 ? '' : 's'} (frees ${n} pop).`)
+  hint(`Click Delete or press Delete again to remove ${n} unit${n === 1 ? '' : 's'} (frees ${n} pop).`)
   clearTimeout(killTimer)
   killTimer = window.setTimeout(resetKillBtn, 4000)
   return

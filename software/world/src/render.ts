@@ -1,22 +1,22 @@
 // Draws one frame.
-import { building, cargoColors, colors, footprint, isSiegeKind, T, TEAM_HUE, UNIT_SPECS } from './config'
+import { building, cargoColors, colors, footprint, GOD_POWER_SPECS, HERD_SPECS, isSiegeKind, T, TEAM_CSS, TEAM_HUE, UNIT_SPECS } from './config'
 import type { Resource } from './config'
 import { AREA_SQUASH, areaDistance, powerBuildingRadius, powerRadius } from './combat'
 import { beams, particles, pings, shockwaves } from './effects'
 import { getFogCanvas } from './fog'
-import { CELL, gxToPx, gyToPy, idx, N, px, py, valid, X, Y } from './grid'
+import { CELL, gxToPx, gyToPy, idx, N, px, py, toGridX, toGridY, valid, X, Y } from './grid'
 import { anchorFor, canPlace, footprintOpen, wallMask } from './placement'
 import { ARROWS, buildingArrowStats } from './production'
 import { spriteFor, visibleItems } from './scene'
 import type { Item } from './scene'
 import { drawDelay } from './smooth'
-import { carriedRelicSprite, drawFuelSprite, resourcePrism, structure, unitSprite } from './sprites'
+import { carriedRelicSprite, drawFuelSprite, herdSprite, resourcePrism, structure, unitSprite } from './sprites'
 import type { Sprite } from './sprites'
-import { buildings, canPay, game, healSprings, isAlly, isEnemy, meteors, myStock, objs, projectiles, teamSiegeTowerSpec, unitById, units } from './state'
-import type { Unit, WorldObj } from './state'
+import { buildings, canPay, game, healSprings, isAlly, isEnemy, lightningBolts, lightningStorms, meteors, myStock, objs, occ, powerTraps, powerZones, projectiles, teamSiegeTowerSpec, tornadoes, unitById, units } from './state'
+import type { Herd, Unit, WorldObj } from './state'
 import { flatView, lift, relief } from './elevation'
 import { drawHover, drawTerrain } from './terrain'
-import { placementAxis, selected, ui } from './ui'
+import { placementAxis, selected, selectedHerds, ui } from './ui'
 import { ctx, view } from './view'
 
 const TAU = Math.PI * 2
@@ -43,6 +43,7 @@ function drawBuilding(o: WorldObj, sp: Sprite, now: number) {
  const frac = o.site ? Math.max(0.05, o.site.progress) : o.hp / o.maxHp
  const pulse = !o.site && frac < 0.25 && Math.sin(now * 0.014) > 0
  drawFuelSprite(ctx, sp, o.cx, o.cy, frac, o.flash > 0, pulse)
+ if (o.frozenLeft && o.frozenLeft > 0) diamond(o.x, o.y, o.w, o.h, '#7ee8ff3a', '#a8f4ff')
 }
 
 /** Training, Upgrade and Age progress bars, plus the auto-queue badge, above the player's own buildings. */
@@ -110,7 +111,18 @@ function drawUnit(u: Unit, now: number) {
   else if (elapsed < 0.82) anim = 3
  }
  const stVar = u.kind === 'siege_tower' ? (teamSiegeTowerSpec[u.team] === 'oil' ? 1 : teamSiegeTowerSpec[u.team] === 'sun' ? 2 : 0) : 0
+ const allyMirage = !!(u.illusionLeft && u.illusionLeft > 0 && isAlly(game.myTeam, u.team))
+ if (allyMirage) ctx.globalAlpha = 0.62
  drawFuelSprite(ctx, unitSprite(u.kind, TEAM_HUE[u.team], u.facing, anim, stVar), x, y + bob, frac, u.flash > 0, frac < 0.25 && Math.sin(now * 0.016) > 0)
+ if (allyMirage) ctx.globalAlpha = 1
+ if (u.stunLeft && u.stunLeft > 0) {
+  ctx.fillStyle = '#7ee8ff55'; ctx.strokeStyle = '#c4f8ff'; ctx.lineWidth = 1.5
+  ctx.beginPath(); ctx.ellipse(x, y - 8 + bob, 9, 13, 0, 0, TAU); ctx.fill(); ctx.stroke()
+ }
+ if (u.slowLeft && u.slowLeft > 0) {
+  ctx.strokeStyle = '#e6b85ccc'; ctx.lineWidth = 2
+  ring(x, y, 10, 4.6)
+ }
  if (u.cargo) drawSprite(cargoCube(u.cargo), x, y - 22 + bob)
  if (u.relic >= 0) {
   ctx.strokeStyle = '#f5c2ffaa'; ctx.lineWidth = 1.6
@@ -119,8 +131,26 @@ function drawUnit(u: Unit, now: number) {
  }
 }
 
-function drawItem({ o, u, part }: Item, now: number) {
+function drawHerd(h: Herd, now: number) {
+ const { x, y, bob } = h.shown, spec = HERD_SPECS[h.kind] ?? HERD_SPECS[0]
+ const r = spec.radius
+ if (selectedHerds.has(h)) { disc(x, y, r + 4.5, '#fffac6'); disc(x, y, r + 2.8, '#2582a2') }
+ disc(x, y, r + 1.5, '#382d2366')
+ if (h.owner >= 0) {
+  ctx.strokeStyle = TEAM_CSS[h.owner]; ctx.lineWidth = 1.6
+  ring(x, y, r + 2.2, (r + 2.2) * 0.48)
+ }
+ if (h.fattening && h.food < h.maxFood) {
+  const p = 0.5 + 0.5 * Math.sin(now * 0.007 + h.id)
+  ctx.strokeStyle = `rgba(255, 224, 112, ${0.35 + 0.45 * p})`; ctx.lineWidth = 1.4
+  ring(x, y, r + 4.5 + p * 2, (r + 4.5 + p * 2) * 0.46)
+ }
+ drawFuelSprite(ctx, herdSprite(h.kind), x, y + bob, h.food / h.maxFood)
+}
+
+function drawItem({ o, u, h, part }: Item, now: number) {
  if (u) { drawUnit(u, now); return }
+ if (h) { drawHerd(h, now); return }
  if (!o) return
  const sp = spriteFor(o, part)
  if (part) { drawBuilding(o, sp, now); return }
@@ -175,6 +205,119 @@ function drawHealSprings() {
   ring(hs.x, hs.y, wr, wr / AREA_SQUASH)
  }
  ctx.globalAlpha = 1
+}
+
+function drawPowerZonesAndTraps() {
+ ctx.save()
+ for (const z of powerZones) {
+  const alpha = Math.min(1, z.left / 2.5), rx = z.radius, ry = rx / AREA_SQUASH
+  const wave = (z.pulse * 0.65) % 1
+  if (z.kind === 'harvest') {
+   ctx.globalAlpha = 0.16 * alpha; ctx.fillStyle = '#ffe066'
+   ctx.beginPath(); ctx.ellipse(z.x, z.y, rx, ry, 0, 0, TAU); ctx.fill()
+   ctx.globalAlpha = 0.72 * alpha; ctx.strokeStyle = '#fff0a6'; ctx.lineWidth = 2; ctx.setLineDash([7, 5])
+   ring(z.x, z.y, rx, ry); ctx.setLineDash([])
+  } else if (z.kind === 'skyeye') {
+   if (!isAlly(game.myTeam, z.team)) continue
+   ctx.globalAlpha = 0.1 * alpha; ctx.fillStyle = '#8ce3ff'
+   ctx.beginPath(); ctx.ellipse(z.x, z.y, rx, ry, 0, 0, TAU); ctx.fill()
+   ctx.globalAlpha = 0.7 * alpha; ctx.strokeStyle = '#b5f0ff'; ctx.lineWidth = 1.8; ctx.setLineDash([10, 6])
+   ring(z.x, z.y, rx, ry); ctx.setLineDash([])
+  } else if (z.kind === 'mist') {
+   ctx.globalAlpha = 0.28 * alpha; ctx.fillStyle = '#cce6f2'
+   ctx.beginPath(); ctx.ellipse(z.x, z.y, rx, ry, 0, 0, TAU); ctx.fill()
+   ctx.globalAlpha = 0.22 * alpha; ctx.fillStyle = '#eef8fc'
+   ctx.beginPath(); ctx.ellipse(z.x + Math.sin(z.pulse) * 14, z.y - 4, rx * 0.68, ry * 0.68, 0, 0, TAU); ctx.fill()
+   ctx.globalAlpha = 0.55 * alpha; ctx.strokeStyle = '#e2f4ff'; ctx.lineWidth = 2
+   ring(z.x, z.y, rx, ry)
+  } else if (z.kind === 'aegis') {
+   ctx.globalAlpha = 0.22 * alpha; ctx.fillStyle = '#ffd970'
+   ctx.beginPath(); ctx.ellipse(z.x, z.y, rx, ry, 0, 0, TAU); ctx.fill()
+   ctx.globalAlpha = 0.85 * alpha; ctx.strokeStyle = '#ffefad'; ctx.lineWidth = 2.6
+   ring(z.x, z.y, rx, ry)
+   ctx.globalAlpha = (1 - wave) * 0.65 * alpha; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6
+   ring(z.x, z.y, rx * (0.4 + 0.6 * wave), ry * (0.4 + 0.6 * wave))
+  } else if (z.kind === 'warcry') {
+   ctx.globalAlpha = 0.17 * alpha; ctx.fillStyle = '#ff7043'
+   ctx.beginPath(); ctx.ellipse(z.x, z.y, rx, ry, 0, 0, TAU); ctx.fill()
+   ctx.globalAlpha = 0.82 * alpha; ctx.strokeStyle = '#ffab70'; ctx.lineWidth = 2.2
+   ring(z.x, z.y, rx, ry)
+   ctx.globalAlpha = (1 - wave) * 0.7 * alpha; ctx.strokeStyle = '#ffe082'; ctx.lineWidth = 2
+   ring(z.x, z.y, 14 + wave * (rx - 14), (14 + wave * (rx - 14)) / AREA_SQUASH)
+  }
+ }
+ for (const tr of powerTraps) {
+  // Hidden traps are visible ONLY to caster/allies until triggered!
+  const own = isAlly(game.myTeam, tr.team)
+  if (!own && !tr.triggered) continue
+  const rx = tr.radius, ry = rx / AREA_SQUASH
+  const alpha = tr.triggered ? Math.min(1, tr.left / 1.5) : 0.45 + 0.15 * Math.sin(tr.pulse * 3)
+  if (tr.kind === 'quicksand') {
+   ctx.globalAlpha = (tr.triggered ? 0.42 : 0.2) * alpha; ctx.fillStyle = '#d4a24c'
+   ctx.beginPath(); ctx.ellipse(tr.x, tr.y, rx, ry, 0, 0, TAU); ctx.fill()
+   ctx.globalAlpha = (tr.triggered ? 0.9 : 0.65) * alpha; ctx.strokeStyle = '#f2cc7e'; ctx.lineWidth = tr.triggered ? 2.4 : 1.6
+   if (!tr.triggered) ctx.setLineDash([6, 5])
+   ring(tr.x, tr.y, rx, ry)
+   ctx.setLineDash([])
+   // Swirling vortex rings inside the sand pit.
+   const spin = (tr.pulse * (tr.triggered ? 1.4 : 0.4)) % 1
+   ctx.globalAlpha = 0.6 * alpha; ctx.strokeStyle = '#a87528'; ctx.lineWidth = 1.8
+   ring(tr.x, tr.y, rx * (1 - spin * 0.75), ry * (1 - spin * 0.75))
+  } else {
+   ctx.globalAlpha = (tr.triggered ? 0.35 : 0.16) * alpha; ctx.fillStyle = '#5ce1ff'
+   ctx.beginPath(); ctx.ellipse(tr.x, tr.y, rx, ry, 0, 0, TAU); ctx.fill()
+   ctx.globalAlpha = (tr.triggered ? 0.95 : 0.7) * alpha; ctx.strokeStyle = '#9cf0ff'; ctx.lineWidth = 2
+   if (!tr.triggered) ctx.setLineDash([5, 5])
+   ring(tr.x, tr.y, rx, ry); ctx.setLineDash([])
+   ctx.globalAlpha = 0.8 * alpha; ctx.strokeStyle = '#e0fbff'; ctx.lineWidth = 2
+   ctx.beginPath()
+   ctx.moveTo(tr.x - 4, tr.y - 10); ctx.lineTo(tr.x + 5, tr.y - 2); ctx.lineTo(tr.x - 2, tr.y + 1); ctx.lineTo(tr.x + 4, tr.y + 10)
+   ctx.stroke()
+  }
+ }
+ ctx.restore()
+}
+
+function drawTornadoesAndStorms() {
+ ctx.save()
+ for (const tw of tornadoes) {
+  const alpha = Math.min(1, tw.left / 2), rx = tw.radius, ry = rx / AREA_SQUASH
+  ctx.globalAlpha = 0.2 * alpha; ctx.fillStyle = '#b0d8eb'
+  ctx.beginPath(); ctx.ellipse(tw.x, tw.y, rx, ry, 0, 0, TAU); ctx.fill()
+  for (let layer = 0; layer < 7; layer++) {
+   const t = layer / 6, h = layer * 13
+   const sway = Math.sin(tw.pulse * 6 + layer * 0.9) * (4 + layer * 1.6)
+   const r = 10 + t * 28
+   ctx.globalAlpha = (0.55 - t * 0.22) * alpha
+   ctx.strokeStyle = layer % 2 ? '#e6f7ff' : '#9cc8de'; ctx.lineWidth = 3.2 - t * 1.2
+   ring(tw.x + sway, tw.y - h, r, r * 0.42)
+  }
+ }
+ for (const st of lightningStorms) {
+  const alpha = Math.min(1, st.left / 2), rx = st.radius, ry = rx / AREA_SQUASH
+  ctx.globalAlpha = 0.24 * alpha; ctx.fillStyle = '#182b44'
+  ctx.beginPath(); ctx.ellipse(st.x, st.y, rx, ry, 0, 0, TAU); ctx.fill()
+  ctx.globalAlpha = 0.72 * alpha; ctx.strokeStyle = '#80d8ff'; ctx.lineWidth = 2.2; ctx.setLineDash([8, 6])
+  ring(st.x, st.y, rx, ry); ctx.setLineDash([])
+ }
+ for (const b of lightningBolts) {
+  const f = 1 - b.age / b.dur
+  ctx.globalAlpha = f
+  let s = b.seed || 1
+  const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s & 0xffff) / 0xffff }
+  const pts: [number, number][] = [[b.x + (rnd() - 0.5) * 32, b.y - 260]]
+  for (let k = 1; k <= 6; k++) {
+   const frac = k / 6
+   pts.push([b.x + (rnd() - 0.5) * 28 * (1 - frac), b.y - 260 * (1 - frac)])
+  }
+  pts.push([b.x, b.y])
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+  ctx.strokeStyle = '#66d9ff'; ctx.lineWidth = 7 * f + 2
+  ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke()
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6 * f + 1
+  ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke()
+ }
+ ctx.restore()
 }
 
 /** How far along its path something flying is, 0 to 1. */
@@ -329,51 +472,68 @@ function drawPlacement() {
 function drawPowerPreview(now: number) {
  const power = ui.power, pos = ui.powerPos
  if (!power || !pos) return
- const team = game.myTeam, rx = powerRadius(team, power), ry = rx / AREA_SQUASH, bldgR = powerBuildingRadius(team, power)
+ const team = game.myTeam, spec = GOD_POWER_SPECS[power]
+ const rx = powerRadius(team, power), ry = rx / AREA_SQUASH, bldgR = powerBuildingRadius(team, power)
  const pulse = 0.5 + 0.5 * Math.sin(now * 0.008)
+ const offensive = power === 'meteor' || power === 'frost' || power === 'tornado' || power === 'storm' || power === 'quicksand' || power === 'shock'
+ const allyBuff = power === 'heal' || power === 'harvest' || power === 'mist' || power === 'aegis' || power === 'warcry'
  ctx.save()
- if (power === 'heal') {
-  ctx.fillStyle = `rgba(92, 245, 230, ${0.15 + 0.05 * pulse})`
-  ctx.beginPath(); ctx.ellipse(pos.x, pos.y, rx, ry, 0, 0, TAU); ctx.fill()
-  ctx.strokeStyle = '#9efff5ee'; ctx.lineWidth = 2.2; ctx.setLineDash([8, 5])
-  ring(pos.x, pos.y, rx, ry)
-  ctx.setLineDash([])
-  const wave = (now * 0.0009) % 1, wr = 12 + wave * (rx - 12)
-  ctx.strokeStyle = `rgba(255, 239, 153, ${(1 - wave) * 0.7})`; ctx.lineWidth = 1.8
-  ring(pos.x, pos.y, wr, wr / AREA_SQUASH)
-  ctx.strokeStyle = '#d6fffbee'; ctx.lineWidth = 1.8
-  ring(pos.x, pos.y, 10, 10 / AREA_SQUASH)
-  ctx.beginPath()
-  ctx.moveTo(pos.x - 7, pos.y); ctx.lineTo(pos.x + 7, pos.y)
-  ctx.moveTo(pos.x, pos.y - 5); ctx.lineTo(pos.x, pos.y + 5)
-  ctx.stroke()
+ if (power === 'goldvein') {
+  const gx = Math.round(toGridX(pos.x, pos.y)) - 1, gy = Math.round(toGridY(pos.x, pos.y)) - 1
+  const ok = footprintOpen(gx, gy, 2, 3)
+  diamond(gx, gy, 2, 3, ok ? '#ffd43b44' : BAD, '#fff2a6')
+ } else if (power === 'forest') {
+  const gx = Math.round(toGridX(pos.x, pos.y)), gy = Math.round(toGridY(pos.x, pos.y)), span = Math.ceil(rx / 18) + 1
+  for (let dy = -span; dy <= span; dy++) for (let dx = -span; dx <= span; dx++) {
+   const nx = gx + dx, ny = gy + dy
+   if (!valid(nx, ny)) continue
+   const ci = idx(nx, ny)
+   if (game.terrain[ci] >= 3 || occ[ci] >= 0 || areaDistance(px(ci), py(ci), pos.x, pos.y) > rx) continue
+   diamond(nx, ny, 1, 1, '#46c96b38', '#8effad88')
+  }
+ } else if (power === 'stonering') {
+  const gx = Math.round(toGridX(pos.x, pos.y)), gy = Math.round(toGridY(pos.x, pos.y)), span = 5
+  for (let dy = -span; dy <= span; dy++) for (let dx = -span; dx <= span; dx++) {
+   const d = Math.hypot(dx, dy)
+   if (d < 2.6 || d > 3.7) continue
+   const nx = gx + dx, ny = gy + dy
+   if (!valid(nx, ny) || game.terrain[idx(nx, ny)] >= 3 || occ[idx(nx, ny)] >= 0) continue
+   diamond(nx, ny, 1, 1, '#b8c4d448', '#ffffffaa')
+  }
+ }
+ if (offensive && bldgR > 0) {
+  for (const o of buildings.values()) {
+   if (isEnemy(team, o.team) && areaDistance(o.cx, o.cy, pos.x, pos.y) <= bldgR) {
+    diamond(o.x, o.y, o.w, o.h, '#ff4d2e30', spec.color)
+   }
+  }
+ }
+ ctx.globalAlpha = 0.16 + 0.05 * pulse; ctx.fillStyle = spec.color
+ ctx.beginPath(); ctx.ellipse(pos.x, pos.y, rx, ry, 0, 0, TAU); ctx.fill()
+ ctx.globalAlpha = 0.92; ctx.strokeStyle = spec.color; ctx.lineWidth = 2.3; ctx.setLineDash([8, 5])
+ ring(pos.x, pos.y, rx, ry)
+ ctx.setLineDash([])
+ const wave = (now * 0.0009) % 1, wr = 12 + wave * (rx - 12)
+ ctx.globalAlpha = (1 - wave) * 0.65; ctx.strokeStyle = '#fff5b8'; ctx.lineWidth = 1.6
+ ring(pos.x, pos.y, wr, wr / AREA_SQUASH)
+ ctx.globalAlpha = 0.9; ctx.strokeStyle = '#ffffffdd'; ctx.lineWidth = 1.8
+ ring(pos.x, pos.y, 10, 10 / AREA_SQUASH)
+ ctx.beginPath()
+ ctx.moveTo(pos.x - 8, pos.y); ctx.lineTo(pos.x + 8, pos.y)
+ ctx.moveTo(pos.x, pos.y - 5.5); ctx.lineTo(pos.x, pos.y + 5.5)
+ ctx.stroke()
+ if (allyBuff) {
   for (const u of units) {
    if (!isAlly(team, u.team) || areaDistance(u.x, u.y, pos.x, pos.y) > rx) continue
    const r = u.kind === 'myth' ? 15 : 11
-   ctx.strokeStyle = u.hp < u.maxHp ? '#73fff0' : '#73fff088'; ctx.lineWidth = u.hp < u.maxHp ? 2.2 : 1.4
+   ctx.strokeStyle = spec.color; ctx.lineWidth = 2
    ring(u.shown.x, u.shown.y, r, r * 0.46)
   }
- } else {
-  for (const o of buildings.values()) {
-   if (isEnemy(team, o.team) && areaDistance(o.cx, o.cy, pos.x, pos.y) <= bldgR) {
-    diamond(o.x, o.y, o.w, o.h, '#ff4d2e30', '#ff7b47')
-   }
-  }
-  ctx.fillStyle = `rgba(255, 87, 34, ${0.14 + 0.06 * pulse})`
-  ctx.beginPath(); ctx.ellipse(pos.x, pos.y, rx, ry, 0, 0, TAU); ctx.fill()
-  ctx.strokeStyle = '#ff7043ee'; ctx.lineWidth = 2.4; ctx.setLineDash([8, 5])
-  ring(pos.x, pos.y, rx, ry)
-  ctx.setLineDash([])
-  ctx.strokeStyle = '#fff199dd'; ctx.lineWidth = 1.8
-  ring(pos.x, pos.y, rx * 0.34, ry * 0.34)
-  ctx.beginPath()
-  ctx.moveTo(pos.x - 9, pos.y); ctx.lineTo(pos.x + 9, pos.y)
-  ctx.moveTo(pos.x, pos.y - 6); ctx.lineTo(pos.x, pos.y + 6)
-  ctx.stroke()
+ } else if (offensive) {
   for (const u of units) {
    if (!isEnemy(team, u.team) || areaDistance(u.x, u.y, pos.x, pos.y) > rx) continue
    const r = u.kind === 'myth' ? 15 : 11
-   ctx.strokeStyle = '#ff5c38'; ctx.lineWidth = 2.2
+   ctx.strokeStyle = spec.color; ctx.lineWidth = 2.2
    ring(u.shown.x, u.shown.y, r, r * 0.46)
   }
  }
@@ -420,8 +580,9 @@ export function drawFrame(now: number, marquee: { x: number; y: number; w: numbe
  drawTerrain()
  drawPings()
  drawHealSprings()
+ drawPowerZonesAndTraps()
  if (!(flatView() && relief.sculpt)) for (const it of visibleItems()) {
-  const dy = it.o ? lift(it.o.cx, it.o.cy) : lift(it.u!.shown.x, it.u!.shown.y)
+  const dy = it.o ? lift(it.o.cx, it.o.cy) : it.u ? lift(it.u.shown.x, it.u.shown.y) : lift(it.h!.shown.x, it.h!.shown.y)
   if (dy) ctx.translate(0, -dy)
   drawItem(it, now)
   if (dy) ctx.translate(0, dy)
@@ -432,6 +593,7 @@ export function drawFrame(now: number, marquee: { x: number; y: number; w: numbe
  drawBeams()
  drawParticles()
  drawMeteors()
+ drawTornadoesAndStorms()
  drawRallyFlag()
  drawBuildingTarget()
  drawPlacement()

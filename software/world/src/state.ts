@@ -3,7 +3,7 @@
 // So simulation code must not use Math.random, the clock, or anything about the local player
 // to decide what happens. Use nextRand() for gameplay randomness.
 import {
- AGE_SPEC, AI_STYLES, building, buildingLevelHpMult, buildingMaxHp, EASY_DAMAGE, footprint, housePopBonus, isSiegeKind, isTreeType, item, MAX_POP, names, resourceCapacity, SIEGE_TOWER_SPECS, T,
+ AGE_SPEC, AI_STYLES, building, buildingLevelHpMult, buildingMaxHp, EASY_DAMAGE, footprint, GOD_POWER_ORDER, HERD_SPECS, housePopBonus, isSiegeKind, isTreeType, item, MAX_POP, names, resourceCapacity, SIEGE_TOWER_SPECS, T,
  TEAM_NAME, TEAMS, TOWER_SPECS, treeNames, UNIT_SPECS
 } from './config'
 import type { AbilityUpgrade, AiLevel, AiStyle, Axis, GodPower, NextAge, Plan, ProjectileKind, Resource, Team, TechId, TowerSpec, UnitKind } from './config'
@@ -30,6 +30,8 @@ export interface WorldObj {
  upgrade?: { target: number; prog: number }
  towerSpec?: TowerSpec; specProg?: { target: TowerSpec; prog: number }
  relicKind?: number                            // for T.RELIC (0..3)
+ frozenLeft?: number                           // Frost Nova freeze timer on defensive buildings
+ tempLeft?: number                             // Stone Ring temporary wall lifetime
  // Render-only caches.
  spr?: Sprite; sprKey?: number; wallMask?: number; wallVersion?: number
 }
@@ -38,13 +40,21 @@ export type Facing = 0 | 1 | 2 | 3 // 0=SE (+X), 1=SW (+Y), 2=NW (-X), 3=NE (-Y)
 export interface Unit {
  id: number; team: Team; kind: UnitKind; i: number
  x: number; y: number; dx: number; dy: number; facing: Facing
- route: number[]; goalObj: number; goalAnchor: number; seekResource: '' | Resource
+ route: number[]; goalObj: number; goalAnchor: number; goalHerd: number; seekResource: '' | Resource
  attackUnit: number; attackObj: number; repairObj: number; tendObj: number; attackMoveCell: number
  stance: Stance; guardCell: number; roaming: boolean
  relic: number                                 // -1 if none, else RELIC_SPECS id
  time: number; atkCd: number; oilCd?: number; cargo: '' | Resource; amount: number
  hp: number; maxHp: number; flash: number; frame: number
+ stunLeft?: number; slowLeft?: number; illusionLeft?: number
  shown: { x: number; y: number; bob: number }   // where it is drawn; see smooth.ts
+}
+export interface Herd {
+ id: number; kind: number; owner: -1 | Team; i: number
+ x: number; y: number; dx: number; dy: number
+ route: number[]; food: number; maxFood: number
+ fattening: boolean; wanderCd: number; frame: number
+ shown: { x: number; y: number; bob: number }
 }
 export interface Projectile {
  sx: number; sy: number; tx: number; ty: number; t: number; dur: number
@@ -78,15 +88,29 @@ export const occ = new Int32Array(capacity).fill(-1)
 export const tcByTeam: number[] = TEAMS.map(() => -1)
 export const units: Unit[] = []
 export const unitById = new Map<number, Unit>()
+export const herds: Herd[] = []
+export const herdById = new Map<number, Herd>()
 export const projectiles: Projectile[] = []
 export const healSprings: { x: number; y: number; team: Team; left: number; pulse: number; radius: number; rate: number }[] = []
 export const meteors: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number; team: Team; radius: number; buildingRadius: number; unitDmg: number; buildingDmg: number }[] = []
+export type PowerZoneKind = 'mist' | 'skyeye' | 'harvest' | 'aegis' | 'warcry'
+export interface PowerZone { kind: PowerZoneKind; x: number; y: number; team: Team; left: number; dur: number; pulse: number; radius: number }
+export interface PowerTrap { kind: 'quicksand' | 'shock'; x: number; y: number; team: Team; radius: number; triggered: boolean; left: number; pulse: number; power: number }
+export interface Tornado { x: number; y: number; vx: number; vy: number; team: Team; left: number; radius: number; dps: number; bldgDps: number; pulse: number; turnCd: number }
+export interface LightningStorm { x: number; y: number; team: Team; left: number; radius: number; boltCd: number; dmg: number; pulse: number }
+export interface LightningBolt { x: number; y: number; age: number; dur: number; seed: number }
+export const powerZones: PowerZone[] = []
+export const powerTraps: PowerTrap[] = []
+export const tornadoes: Tornado[] = []
+export const lightningStorms: LightningStorm[] = []
+export const lightningBolts: LightningBolt[] = []
 export const stocks: Record<Resource, number>[] = TEAMS.map(() => ({ Food: 0, Wood: 0, Stone: 0, Gold: 0, Favor: 0 }))
 export const favorAcc: number[] = TEAMS.map(() => 0)
 export const teamAge: number[] = TEAMS.map(() => 1)
 export const teamRelics: number[][] = TEAMS.map(() => [])
-export const gpCooldown: Record<GodPower, number>[] = TEAMS.map(() => ({ heal: 0, meteor: 0 }))
-export const teamAbilities: Record<AbilityUpgrade, number>[] = TEAMS.map(() => ({ cooldown: 0, heal: 0, meteor: 0 }))
+const emptyCooldowns = () => Object.fromEntries(GOD_POWER_ORDER.map(k => [k, 0])) as Record<GodPower, number>
+export const gpCooldown: Record<GodPower, number>[] = TEAMS.map(emptyCooldowns)
+export const teamAbilities: Record<AbilityUpgrade, number>[] = TEAMS.map(() => ({ cooldown: 0, heal: 0, meteor: 0, mastery: 0 }))
 const emptyTechs = (): Record<TechId, boolean> => ({
  longSight: false, economyTools: false, plow: false,
  copperWeapons: false, copperArmor: false, masonry: false, divineFavor: false, siegeEngineers: false
@@ -108,7 +132,7 @@ export function markScouted(team: Team, gx: number, gy: number) {
 }
 export const teamSiegeTowerSpec: ('' | TowerSpec)[] = TEAMS.map(() => '')
 
-let nextObjId = 1, nextUnitId = 1
+let nextObjId = 1, nextUnitId = 1, nextHerdId = 1
 
 // ---------------------------------------------------------------- Deterministic random numbers
 let rngState = 1337
@@ -204,7 +228,7 @@ export function popCap(team: Team) {
 /** Living units plus everything already queued. */
 export function popUsed(team: Team) {
  let used = 0
- for (const u of units) if (u.team === team) used++
+ for (const u of units) if (u.team === team && !(u.illusionLeft && u.illusionLeft > 0)) used++
  for (const o of buildings.values()) if (o.team === team) used += o.queue.length
  return used
 }
@@ -272,7 +296,7 @@ export function spawnUnit(kind: UnitKind, team: Team, i: number, jitter = true):
  const u: Unit = {
   id, team, kind, i, x, y, shown: { x, y, bob: 0 },
   dx: 0, dy: 0, facing: 0, route: [],
-  goalObj: -1, goalAnchor: -1, seekResource: '', attackUnit: -1, attackObj: -1, repairObj: -1, tendObj: -1, attackMoveCell: -1,
+  goalObj: -1, goalAnchor: -1, goalHerd: -1, seekResource: '', attackUnit: -1, attackObj: -1, repairObj: -1, tendObj: -1, attackMoveCell: -1,
   stance: 'aggressive', guardCell: -1, roaming: false,
   relic: -1,
   time: 0, atkCd: 0, cargo: '', amount: 0,
@@ -288,9 +312,30 @@ export function removeUnit(u: Unit) {
  emit.unitDied(u)
 }
 
+export function spawnHerd(kind: number, i: number, owner: -1 | Team = -1): Herd {
+ const spec = HERD_SPECS[kind] ?? HERD_SPECS[0]
+ const id = nextHerdId++
+ const x = px(i) + 3.5 * Math.cos(id * 2.1), y = py(i) + 2.0 * Math.sin(id * 2.1)
+ const h: Herd = {
+  id, kind, owner, i, x, y, dx: 0, dy: 0, route: [],
+  food: spec.foodStart, maxFood: spec.foodMax,
+  fattening: false, wanderCd: 2 + (id % 5), frame: 0,
+  shown: { x, y, bob: 0 }
+ }
+ herds.push(h); herdById.set(id, h)
+ return h
+}
+
+export function removeHerd(h: Herd) {
+ const at = herds.indexOf(h)
+ if (at >= 0) herds.splice(at, 1)
+ herdById.delete(h.id)
+}
+
 /** Replaces a unit's target. Anything not given is cleared; `goalAnchor` is left for the caller. */
-export function setOrder(u: Unit, order: { goalObj?: number; attackUnit?: number; attackObj?: number; repairObj?: number; tendObj?: number; attackMoveCell?: number; roaming?: boolean } = {}) {
+export function setOrder(u: Unit, order: { goalObj?: number; goalHerd?: number; attackUnit?: number; attackObj?: number; repairObj?: number; tendObj?: number; attackMoveCell?: number; roaming?: boolean } = {}) {
  u.goalObj = order.goalObj ?? -1
+ u.goalHerd = order.goalHerd ?? -1
  u.attackUnit = order.attackUnit ?? -1
  u.attackObj = order.attackObj ?? -1
  u.repairObj = order.repairObj ?? -1
@@ -309,6 +354,7 @@ export function villagerTask(u: Unit): VillagerTask {
  if (u.cargo) return u.cargo
  if (u.repairObj >= 0 && objs.has(u.repairObj)) return 'build'
  if (u.tendObj >= 0 && objs.get(u.tendObj)?.growing) return 'build'
+ if (u.goalHerd >= 0 && herdById.has(u.goalHerd)) return 'Food'
  const o = objs.get(u.goalObj)
  if (o?.site) return 'build'
  const resource = o && item[o.type]
@@ -331,14 +377,16 @@ export function loadObjects(l: MapLayout) {
 export function clearMatch() {
  game.over = ''; game.built = false
  units.length = 0; unitById.clear(); nextUnitId = 1
+ herds.length = 0; herdById.clear(); nextHerdId = 1
  projectiles.length = 0; healSprings.length = 0; meteors.length = 0
+ powerZones.length = 0; powerTraps.length = 0; tornadoes.length = 0; lightningStorms.length = 0; lightningBolts.length = 0
  teamAge.fill(1)
  favorAcc.fill(0)
  for (const g of teamScouted) g.fill(0)
  scoutTick.fill(0)
  for (const r of teamRelics) r.length = 0
- for (const cd of gpCooldown) cd.heal = cd.meteor = 0
- for (const ab of teamAbilities) ab.cooldown = ab.heal = ab.meteor = 0
+ for (let t = 0; t < gpCooldown.length; t++) gpCooldown[t] = emptyCooldowns()
+ for (const ab of teamAbilities) ab.cooldown = ab.heal = ab.meteor = ab.mastery = 0
  for (let t = 0; t < teamTechs.length; t++) teamTechs[t] = emptyTechs()
  teamSiegeTowerSpec.fill('')
  for (const st of stocks) st.Food = st.Wood = st.Stone = st.Gold = st.Favor = 0

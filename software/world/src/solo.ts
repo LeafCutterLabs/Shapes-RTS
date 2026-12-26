@@ -1,8 +1,9 @@
 // The Solo Skirmish setup screen.
+import { isAomMapId } from './aom_maps'
 import { AI_STYLE_ORDER, AI_STYLES, TEAM_CSS, TEAM_NAME } from './config'
 import type { AiLevel, AiStyle } from './config'
 import { leaveLobby } from './lobby'
-import { savedLayout } from './maps'
+import { layoutCapacity, savedLayout } from './maps'
 import { myMap, soloConfig, startSolo } from './match'
 import type { SoloConfig } from './match'
 import { $ } from './view'
@@ -36,7 +37,7 @@ function rivalRow(i: number) {
 }
 
 function render() {
- const capacity = (savedLayout() ?? myMap.layout).players ?? 2
+ const capacity = layoutCapacity(savedLayout() ?? myMap.layout)
  const max = draft.mapName === 'custom' && !draft.watching && capacity === 8 ? 7 : 5
  const n = draft.enemyCount = Math.min(max, draft.enemyCount)
  watch.checked = !!draft.watching
@@ -48,11 +49,15 @@ function render() {
   b.textContent = String(count + Number(watch.checked))
   b.classList.toggle('active', count === n)
  })
- mapSelect.hidden = watch.checked
+ mapSelect.hidden = false
  for (const opt of mapSelect.options) {
-  opt.disabled = opt.value === 'custom' ? n >= capacity : opt.value === 'olive_bay' && n > 1
+  const multiOk = opt.value === 'six_shores' || isAomMapId(opt.value)
+  opt.disabled = watch.checked
+   ? !multiOk
+   : opt.value === 'custom' ? n >= capacity : opt.value === 'olive_bay' && n > 1
  }
- if (watch.checked || (draft.mapName === 'custom' ? n >= capacity : n > 1)) draft.mapName = 'six_shores'
+ const curMultiOk = draft.mapName === 'six_shores' || isAomMapId(draft.mapName)
+ if (watch.checked ? !curMultiOk : (draft.mapName === 'custom' ? n >= capacity : !curMultiOk && n > 1)) draft.mapName = 'six_shores'
  mapSelect.value = draft.mapName
  diplomacySelect.value = draft.diplomacy
  diplomacySelect.hidden = watch.checked || n < 2

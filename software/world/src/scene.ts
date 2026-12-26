@@ -4,19 +4,19 @@
 // so their overlaps are worked out once, when they appear, and kept as a graph. Each frame adds only the
 // moving units to that graph and walks it from back to front.
 import { building, colors, isSiegeKind, isTreeType, resourceBox, T, TEAM_HUE } from './config'
-import { isObjExplored, isUnitVisible } from './fog'
+import { isHerdVisible, isObjExplored, isUnitVisible } from './fog'
 import { N, toGridX, toGridY } from './grid'
 import { MAX_HEIGHT } from './maps'
 import { groundCell, LEVEL, lift } from './elevation'
 import { wallMask } from './placement'
 import { gateParts, relicSprite, resourcePrism, settlementSprite, structure } from './sprites'
 import type { Sprite } from './sprites'
-import { game, objs, occ, teamAge, units } from './state'
-import type { Unit, WorldObj } from './state'
+import { game, herds, objs, occ, teamAge, units } from './state'
+import type { Herd, Unit, WorldObj } from './state'
 import { view } from './view'
 
 export interface Item {
- o: WorldObj | null; u: Unit | null
+ o: WorldObj | null; u: Unit | null; h: Herd | null
  part: 'back' | 'arch' | 'front' | null          // gatehouses are split so units can walk through
  x1: number; x2: number; y1: number; y2: number      // footprint in cells
  sx1: number; sx2: number; sy1: number; sy2: number  // sprite bounds in world pixels
@@ -28,7 +28,7 @@ export interface Item {
  mark: number
 }
 const newItem = (): Item => ({
- o: null, u: null, part: null, x1: 0, x2: 0, y1: 0, y2: 0, sx1: 0, sx2: 0, sy1: 0, sy2: 0,
+ o: null, u: null, h: null, part: null, x1: 0, x2: 0, y1: 0, y2: 0, sx1: 0, sx2: 0, sy1: 0, sy2: 0,
  depth: 0, over: [], units: [], order: -1, waiting: 0, mark: 0
 })
 
@@ -128,7 +128,7 @@ function syncStatics() {
 }
 
 // ---------------------------------------------------------------- Per-frame ordering
-const unitItems: Item[] = [], visible: Item[] = [], moving: Item[] = [], sorted: Item[] = []
+const unitItems: Item[] = [], herdItems: Item[] = [], visible: Item[] = [], moving: Item[] = [], sorted: Item[] = []
 const heap: number[] = []
 const IDX = 4096, Q = 32
 let keys = new Float64Array(1024)
@@ -168,19 +168,33 @@ export function visibleItems(): Item[] {
   if (it.o && !isObjExplored(it.o)) continue
   if (it.sx2 >= L && it.sx1 <= R && it.sy2 >= U && it.sy1 <= D) visible.push(it)
  }
- if (!game.editing) units.forEach((u, k) => {
-  if (!isUnitVisible(u)) return
-  const it = unitItems[k] ??= newItem()
-  it.u = u
-  // Covers the sprite, its weapon, carried cargo, shadow and selection ring.
-  const { x, y } = u.shown, big = isSiegeKind(u.kind)
-  it.sx1 = x - (big ? 40 : 27); it.sx2 = x + (big ? 40 : 29); it.sy1 = y - (big ? 72 : 56); it.sy2 = y + (big ? 20 : 15)
-  if (it.sx2 < L || it.sx1 > R || it.sy2 < U || it.sy1 > D) return
-  const gx = toGridX(x, y), gy = toGridY(x, y)
-  it.x1 = gx + 0.25; it.x2 = gx + 0.75; it.y1 = gy + 0.25; it.y2 = gy + 0.75
-  it.depth = y
-  visible.push(it)
- })
+ if (!game.editing) {
+  units.forEach((u, k) => {
+   if (!isUnitVisible(u)) return
+   const it = unitItems[k] ??= newItem()
+   it.u = u; it.h = null
+   // Covers the sprite, its weapon, carried cargo, shadow and selection ring.
+   const { x, y } = u.shown, big = isSiegeKind(u.kind)
+   it.sx1 = x - (big ? 40 : 27); it.sx2 = x + (big ? 40 : 29); it.sy1 = y - (big ? 72 : 56); it.sy2 = y + (big ? 20 : 15)
+   if (it.sx2 < L || it.sx1 > R || it.sy2 < U || it.sy1 > D) return
+   const gx = toGridX(x, y), gy = toGridY(x, y)
+   it.x1 = gx + 0.25; it.x2 = gx + 0.75; it.y1 = gy + 0.25; it.y2 = gy + 0.75
+   it.depth = y
+   visible.push(it)
+  })
+  herds.forEach((h, k) => {
+   if (!isHerdVisible(h)) return
+   const it = herdItems[k] ??= newItem()
+   it.u = null; it.h = h
+   const { x, y } = h.shown
+   it.sx1 = x - 18; it.sx2 = x + 18; it.sy1 = y - 24; it.sy2 = y + 12
+   if (it.sx2 < L || it.sx1 > R || it.sy2 < U || it.sy1 > D) return
+   const gx = toGridX(x, y), gy = toGridY(x, y)
+   it.x1 = gx + 0.25; it.x2 = gx + 0.75; it.y1 = gy + 0.25; it.y2 = gy + 0.75
+   it.depth = y
+   visible.push(it)
+  })
+ }
 
  // Sort by depth using packed numbers: depth in the high digits, position in the low ones.
  const n = visible.length
@@ -192,7 +206,7 @@ export function visibleItems(): Item[] {
   const it = visible[k[i] % IDX]
   it.order = i; it.waiting = 0
   sorted.push(it)
-  if (it.u) { it.over.length = 0; moving.push(it) } else it.units.length = 0
+  if (it.u || it.h) { it.over.length = 0; moving.push(it) } else it.units.length = 0
  }
 
  for (const it of sorted) if (it.o) for (const next of it.over) if (next.order >= 0) next.waiting++
@@ -201,7 +215,7 @@ export function visibleItems(): Item[] {
   const link = (b: Item) => {
    const c = compare(a, b)
    if (c < 0) { a.over.push(b); b.waiting++ }
-   else if (c > 0) { (b.u ? b.over : b.units).push(a); a.waiting++ }
+   else if (c > 0) { (b.u || b.h ? b.over : b.units).push(a); a.waiting++ }
   }
   eachOverlap(a, b => { if (b.order >= 0) link(b) })
   for (let j = i + 1; j < moving.length && moving[j].sy1 <= a.sy2; j++) if (overlaps(a, moving[j])) link(moving[j])
