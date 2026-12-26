@@ -2,7 +2,7 @@
 import { footprint, names, T, WATER } from './config'
 import { idx, valid, X, Y } from './grid'
 import { myMap, setEditing, startClassic } from './match'
-import { cloneLayout, decode, isMine, oliveBayLayout, spawn, TC_X, TC_Y } from './maps'
+import { cloneLayout, decode, isMine, oliveBayLayout, randomLayout } from './maps'
 import type { MapLayout, SavedObj } from './maps'
 import { anchorFor } from './placement'
 import { game, loadObjects, myStock } from './state'
@@ -15,22 +15,28 @@ const brush = $('brush') as HTMLSelectElement
 names.forEach((name, i) => { if (i !== T.TOWN_CENTER) brush.add(new Option(name, String(i))) })
 brush.add(new Option('Forest grove', String(GROVE)))
 
-const undo: MapLayout[] = []
-function show(layout: MapLayout) { myMap.layout = layout; loadObjects(layout); paintTerrain() }
-function commit(next: MapLayout, msg: string) {
- undo.push(myMap.layout)
+const undo: { layout: MapLayout; restart: boolean }[] = []
+const size = $('mapSize') as HTMLSelectElement
+function show(layout: MapLayout, restart = false) {
+ const resized = layout.n !== myMap.layout.n
+ myMap.layout = layout
+ size.value = String(layout.n)
+ if (restart || resized) startClassic()
+ else { loadObjects(layout); paintTerrain() }
+}
+function commit(next: MapLayout, msg: string, restart = false) {
+ undo.push({ layout: myMap.layout, restart })
  if (undo.length > MAX_UNDO) undo.shift()
- show(next)
+ show(next, restart)
  hint(msg)
 }
 
 interface Area { x: number; y: number; w: number; h: number }
 const overlap = (a: Area, b: Area) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 const areaOf = (o: SavedObj): Area => { const [w, h] = footprint(o.t, o.a); return { x: o.x, y: o.y, w, h } }
-const TOWN: Area = { x: TC_X, y: TC_Y, w: 5, h: 5 }
-const spawnAreas = spawn.map((i): Area => ({ x: X(i), y: Y(i), w: 1, h: 1 }))
-const onTown = (a: Area) => overlap(a, TOWN)
-const onSpawn = (a: Area) => spawnAreas.some(s => overlap(a, s))
+const town = () => areaOf(myMap.layout.objs.find(o => o.t === T.TOWN_CENTER && isMine(o))!)
+const onTown = (a: Area) => overlap(a, town())
+const onSpawn = (a: Area) => overlap(a, { ...town(), y: town().y + 6, h: 1 })
 /** Removes whatever is in an area, except Blue's Town Center. */
 const clear = (l: MapLayout, a: Area) => { l.objs = l.objs.filter(o => (o.t === T.TOWN_CENTER && isMine(o)) || !overlap(areaOf(o), a)) }
 
@@ -61,19 +67,21 @@ export function paint(at: number) {
 }
 
 // ---------------------------------------------------------------- Buttons
+$('randomMap').onclick = () => commit(randomLayout(Number(size.value)), 'Random map ready - Undo to restore or Save map to keep', true)
 $('edit').onclick = () => {
+ size.value = String(myMap.layout.n)
  const started = game.built || Object.values(myStock()).some(Boolean) || myUnits().some(u => u.goalObj >= 0)
  if (!game.editing && started && !confirm('Editing resets resources and removes buildings added during play. Continue?')) return
  setBoxing(false)
  setEditing(!game.editing)
  startClassic()
 }
-$('undo').onclick = () => { const last = undo.pop(); if (last) { show(last); hint('Undone') } }
+$('undo').onclick = () => { const last = undo.pop(); if (last) { show(last.layout, last.restart); hint('Undone') } }
 $('save').onclick = () => {
  try { localStorage.oliveBayV3 = JSON.stringify(myMap.layout); hint('Saved on this browser') }
  catch { hint('Storage unavailable. Export a copy.') }
 }
-$('reset').onclick = () => commit(oliveBayLayout(), 'Original layout · Undo to restore')
+$('reset').onclick = () => commit(oliveBayLayout(), 'Original layout · Undo to restore', true)
 $('exportMap').onclick = () => {
  const a = document.createElement('a')
  a.href = URL.createObjectURL(new Blob([JSON.stringify(myMap.layout)], { type: 'application/json' }))
@@ -84,8 +92,8 @@ const upload = $('upload') as HTMLInputElement
 upload.onchange = async () => {
  const f = upload.files?.[0]
  try {
-  if (!f || f.size > 200000) throw Error('Too large')
-  commit(decode(await f.text()), 'Imported · Save to keep')
+  if (!f || f.size > 500000) throw Error('Too large')
+  commit(decode(await f.text()), 'Imported · Save to keep', true)
  } catch { hint('Invalid Olive Bay map') }
  upload.value = ''
 }

@@ -1,7 +1,7 @@
 // Fog of War & Scouting: tracks unexplored (0), explored (1), and live visible (2) cells for the local player's alliance.
 // Visual/UI layer only — never affects simulation determinism.
 import { building, VISION_BUILDING, VISION_UNIT } from './config'
-import { cell, count, idx, N, toGridX, toGridY } from './grid'
+import { cell, capacity, count, idx, N, toGridX, toGridY } from './grid'
 import { buildings, game, healSprings, isAlly, relicVisionBonus, techVisionBonus, units } from './state'
 import type { Unit, WorldObj } from './state'
 
@@ -9,16 +9,16 @@ export const FOG_UNEXPLORED = 0
 export const FOG_EXPLORED = 1
 export const FOG_VISIBLE = 2
 
-export const fog = new Uint8Array(count)
-const prevFog = new Uint8Array(count)
+export const fog = new Uint8Array(capacity)
+const prevFog = new Uint8Array(capacity)
 export let fogVersion = 0
 
 // Shared 72x72 fog texture updated via ImageData in ~0.01 ms and drawn with an isometric GPU transform.
 const fogCanvas = document.createElement('canvas')
 fogCanvas.width = N; fogCanvas.height = N
 const fogCtx = fogCanvas.getContext('2d')!
-const fogImg = fogCtx.createImageData(N, N)
-const fogData = fogImg.data
+let fogImg = fogCtx.createImageData(N, N)
+let fogData = fogImg.data
 let canvasVersion = -1
 
 export function getFogCanvas() {
@@ -35,6 +35,12 @@ export function getFogCanvas() {
 }
 
 export function resetFog() {
+ if (fogCanvas.width !== N) {
+  fogCanvas.width = fogCanvas.height = N
+  fogImg = fogCtx.createImageData(N, N)
+  fogData = fogImg.data
+  canvasVersion = -1
+ }
  fog.fill(FOG_UNEXPLORED)
  prevFog.fill(FOG_UNEXPLORED)
  fogVersion++

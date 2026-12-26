@@ -1,9 +1,15 @@
-// The 72x72 construction grid and its conversion to and from 2:1 isometric world pixels.
+// The construction grid and its conversion to and from 2:1 isometric world pixels.
 // A cell index is y * N + x. One cell is 17 world units a side, drawn as a 34x17 px diamond.
 
 export const CELL = 17
-export const N = 72
-export const count = N * N
+export const sizes = [56, 72, 96, 120]
+export const capacity = Math.max(...sizes) ** 2
+export let N = 72, count = N * N
+export function setSize(n: number) {
+ if (!sizes.includes(n)) throw Error('Unsupported size')
+ N = n
+ count = n * n
+}
 
 export const X = (i: number) => i % N
 export const Y = (i: number) => Math.floor(i / N)

@@ -4,7 +4,7 @@ import { CELL, count, N, px, py } from './grid'
 import { game } from './state'
 import { ctx, view } from './view'
 
-const OX = 1280, OY = 670 // world origin inside the terrain canvas
+const OX = 2100, OY = 1080 // world origin inside the terrain canvas
 export const PALETTE = ['#9eb65d', '#e5bd80', '#f4d391', '#389fae']
 const sheet = document.createElement('canvas'), g = sheet.getContext('2d')!
 sheet.width = OX * 2; sheet.height = OY * 2

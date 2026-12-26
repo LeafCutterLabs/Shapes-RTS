@@ -3,7 +3,7 @@
 // unreachable target is instant instead of flooding the whole map.
 import { item, T, TEAMS, WATER } from './config'
 import type { Team } from './config'
-import { cell, count, idx, N, px, py, toGridX, toGridY, valid, X, Y } from './grid'
+import { cell, capacity, count, idx, N, px, py, toGridX, toGridY, valid, X, Y } from './grid'
 import { game, isAlly, isTree, objs, occ, townCenter, units } from './state'
 import type { Unit, WorldObj } from './state'
 
@@ -16,7 +16,7 @@ function isGateArch(o: WorldObj, i: number, team: Team) {
 }
 
 interface Nav { passVersion: number; regionVersion: number; pass: Uint8Array; region: Int32Array }
-const navs: Nav[] = TEAMS.map(() => ({ passVersion: -1, regionVersion: -1, pass: new Uint8Array(count), region: new Int32Array(count) }))
+const navs: Nav[] = TEAMS.map(() => ({ passVersion: -1, regionVersion: -1, pass: new Uint8Array(capacity), region: new Int32Array(capacity) }))
 
 function passable(team: Team) {
  const nav = navs[team]
@@ -67,8 +67,8 @@ function connected(from: number, to: number, team: Team) {
 
 // ---------------------------------------------------------------- Breadth-first search
 // Shared scratch buffers. `seen[i] === stamp` means visited by the current search.
-const queue = new Int32Array(count), prev = new Int32Array(count)
-const seen = new Int32Array(count), goal = new Int32Array(count)
+const queue = new Int32Array(capacity), prev = new Int32Array(capacity)
+const seen = new Int32Array(capacity), goal = new Int32Array(capacity)
 let stamp = 0
 
 /** Shortest route to the nearest cell marked in `goal` with the current stamp. Assumes one is reachable. */
@@ -174,7 +174,7 @@ export function rallySpot(u: Unit, ci: number): number {
  return best
 }
 
-const crowd = new Uint16Array(count)
+const crowd = new Uint16Array(capacity)
 /** Walks to the side of an object, preferring near and uncrowded spots. */
 export function goObj(u: Unit, o: WorldObj) {
  const from = cellOf(u), borders = borderCells(o, u.team)

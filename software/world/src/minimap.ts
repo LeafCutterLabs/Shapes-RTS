@@ -8,7 +8,7 @@ import { $, pan, view } from './view'
 
 const map = $('minimap') as HTMLCanvasElement, g = map.getContext('2d')!
 const W = 440, H = 220              // canvas pixels: twice the CSS size, for sharp high-density screens
-const S = W / (N * CELL * 2)        // world pixels to minimap pixels
+let S = W / (N * CELL * 2)        // world pixels to minimap pixels
 map.width = W; map.height = H
 const mx = (x: number) => W / 2 + x * S, my = (y: number) => H / 2 + y * S
 
@@ -22,6 +22,7 @@ const ground = document.createElement('canvas'), bg = ground.getContext('2d')!
 ground.width = W; ground.height = H
 let groundVersion = -1, groundAt = 0
 function paintGround() {
+ S = W / (N * CELL * 2)
  bg.clearRect(0, 0, W, H)
  const cell = CELL * S + 0.6
  for (let i = 0; i < count; i++) {

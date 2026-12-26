@@ -8,7 +8,7 @@ import {
 } from './config'
 import type { AbilityUpgrade, AiLevel, AiStyle, Axis, GodPower, NextAge, Plan, ProjectileKind, Resource, Team, TechId, TowerSpec, UnitKind } from './config'
 import { emit } from './events'
-import { count, gxToPx, gyToPy, idx, px, py } from './grid'
+import { capacity, gxToPx, gyToPy, idx, px, py } from './grid'
 import type { MapLayout } from './maps'
 import type { Sprite } from './sprites'
 
@@ -59,7 +59,7 @@ export const game = {
  editing: false,
  over: '' as '' | 'victory' | 'defeat',
  built: false,          // anything constructed since the match began
- terrain: new Uint8Array(count),
+ terrain: new Uint8Array(capacity),
  seats: [] as SeatInfo[],
  /** Goes up whenever something that can block movement changes. Caches compare against it. */
  mapVersion: 0
@@ -71,7 +71,7 @@ export const buildings = new Map<number, WorldObj>()
 /** Planted trees currently growing toward full Tall Tree maturity. */
 export const growingTrees = new Set<WorldObj>()
 /** Object id covering each cell, or -1. */
-export const occ = new Int32Array(count).fill(-1)
+export const occ = new Int32Array(capacity).fill(-1)
 export const tcByTeam: number[] = TEAMS.map(() => -1)
 export const units: Unit[] = []
 export const unitById = new Map<number, Unit>()
@@ -90,8 +90,9 @@ const emptyTechs = (): Record<TechId, boolean> => ({
 })
 export const teamTechs: Record<TechId, boolean>[] = TEAMS.map(emptyTechs)
 export const hasTech = (team: Team, id: TechId) => teamTechs[team][id]
-export const SCOUT_STEP = 4, SCOUT_N = 18
-export const teamScouted: Uint16Array[] = TEAMS.map(() => new Uint16Array(SCOUT_N * SCOUT_N))
+export const SCOUT_STEP = 4
+export let SCOUT_N = 18
+export const teamScouted: Uint16Array[] = TEAMS.map(() => new Uint16Array(capacity / SCOUT_STEP ** 2))
 const scoutTick: number[] = TEAMS.map(() => 0)
 export function markScouted(team: Team, gx: number, gy: number) {
  const sx = Math.floor(gx / SCOUT_STEP), sy = Math.floor(gy / SCOUT_STEP)
@@ -315,6 +316,7 @@ export function villagerTask(u: Unit): VillagerTask {
 
 // ---------------------------------------------------------------- Starting over
 export function loadObjects(l: MapLayout) {
+ SCOUT_N = l.n / SCOUT_STEP
  objs.clear(); buildings.clear(); growingTrees.clear(); occ.fill(-1); tcByTeam.fill(-1); nextObjId = 1
  game.terrain = Uint8Array.from(l.terrain)
  game.mapVersion++

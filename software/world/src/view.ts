@@ -28,8 +28,8 @@ export function zoomTo(zoom: number, x = view.w / 2, y = view.h / 2) {
  view.x = p.x - (x - view.w / 2) / view.zoom; view.y = p.y - (y - view.h / 2) / view.zoom
 }
 export function pan(dx: number, dy: number) {
- if (dx) view.x = clamp(view.x + dx, -960, 960)
- if (dy) view.y = clamp(view.y + dy, -510, 510)
+ if (dx) view.x = clamp(view.x + dx, -N * CELL, N * CELL)
+ if (dy) view.y = clamp(view.y + dy, -N * CELL / 2, N * CELL / 2)
 }
 export function lookAt(x: number, y: number) { view.x = x; view.y = y }
 export const lookAtCell = (gx: number, gy: number) => lookAt(gxToPx(gx, gy), gyToPy(gx, gy))

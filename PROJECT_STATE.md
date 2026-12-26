@@ -65,6 +65,8 @@ Design idea (unimplemented, user leaning toward): **Fuel-gauge diegetic health &
 
 ## Completed work
 
+- 2026-12-26 Astra added Random in software/world/index.html and software/world/src with 56, 72, 96 and 120 square grids. Normal retains the original 72. Selecting a size waits for Random to protect edits. Build, 27 existing suites, software/world/tests/editor_sizes.cjs and 200 generated map checks passed.
+
 - Codex added Solo setup God View in software/world/index.html and src. Six Shores supports 2-6 AI in free-for-all with full vision, team focus and playback controls. Build, god_view, solo, unit_regressions and both hotkey suites passed. Pages publishes from main.
 
 - Codex pushed c731ade to main. Build and software/world/tests/unit_regressions.cjs passed. Live Pages world.js matched software/world/world.js byte for byte.

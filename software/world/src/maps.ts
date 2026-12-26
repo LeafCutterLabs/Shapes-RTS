@@ -1,7 +1,7 @@
 // Built-in maps and the saved-map format.
 import { footprint, names, STARTING_VILLAGERS, T, WATER } from './config'
 import type { Axis, Team } from './config'
-import { count, idx, N, valid, X, Y } from './grid'
+import { count, setSize, sizes, idx, N, valid, X, Y } from './grid'
 import type { SeatInfo } from './state'
 
 export interface SavedObj { t: number; x: number; y: number; a?: Axis; m?: Team }
@@ -57,6 +57,7 @@ const groveDistance = (groves: Grove[], x: number, y: number) =>
 
 // ---------------------------------------------------------------- Olive Bay (Blue village + Red northeast outpost)
 export function oliveBayLayout(): MapLayout {
+ setSize(72)
  const terrain = makeTerrain((x, y) => {
   const coast = 58 + Math.sin(x * 0.225) * 3.2
   if (y > coast || x < 4 || x > 67 || y < 4) return WATER
@@ -141,6 +142,7 @@ const TWIN_BASES: Partial<Record<Team, Base>> = {
 
 /** Four corner bases for LAN play. */
 export function twinShoresLayout(seats: SeatInfo[]): MapLayout {
+ setSize(72)
  const plazas: Spot[] = [[19, 49], [48, 18], [19, 18], [48, 49]]
  const terrain = islandTerrain((x, y) => {
   if (Math.abs(x - CENTER) <= 1 || Math.abs(y - CENTER) <= 1) return DIRT
@@ -163,6 +165,7 @@ const SIX_BASES: Record<Team, Base> = {
 
 /** Ring of six bases for solo skirmishes. */
 export function sixShoresLayout(seats: SeatInfo[]): MapLayout {
+ setSize(72)
  const terrain = islandTerrain((x, y) => {
   if (Math.abs(x - CENTER) <= 1 && y >= 15 && y <= 57) return DIRT
   if (Math.abs(y - CENTER) <= 1 && x >= 15 && x <= 57) return DIRT
@@ -182,13 +185,13 @@ export function cloneLayout(l: MapLayout): MapLayout {
 /** Parses and checks an exported map. Throws if it is not playable. */
 export function decode(s: string): MapLayout {
  const m = JSON.parse(s)
- if (!m || m.v !== 2 || m.n !== N || !Array.isArray(m.terrain) || m.terrain.length !== count || !Array.isArray(m.objs)) throw Error('Invalid map')
+ if (!m || m.v !== 2 || !sizes.includes(m.n) || !Array.isArray(m.terrain) || m.terrain.length !== m.n ** 2 || !Array.isArray(m.objs)) throw Error('Invalid map')
  if (m.terrain.some((t: unknown) => !Number.isInteger(t) || (t as number) < 0 || (t as number) > WATER)) throw Error('Bad terrain')
  let hasBlueTC = false
  for (const o of m.objs) {
   if (!o || !Number.isInteger(o.t) || o.t < 4 || o.t >= names.length || !Number.isInteger(o.x) || !Number.isInteger(o.y)) throw Error('Bad object')
   const [w, h] = footprint(o.t, o.a)
-  if (!valid(o.x, o.y) || !valid(o.x + w - 1, o.y + h - 1)) throw Error('Object off the map')
+  if (o.x < 0 || o.y < 0 || o.x + w > m.n || o.y + h > m.n) throw Error('Object off the map')
   if (o.t === T.TOWN_CENTER && (o.m ?? 0) === 0) hasBlueTC = true
  }
  if (!hasBlueTC) throw Error('Missing TC')
@@ -200,3 +203,40 @@ export function savedLayout(): MapLayout | undefined {
  try { return decode(localStorage.oliveBayV3) } catch { return undefined }
 }
 export const isMine = (o: SavedObj) => (o.m ?? 0) === 0
+/** Keep a clear diagonal road between the two bases and vary the coastline and woods. */
+export function randomLayout(n: number, seed = Math.floor(Math.random() * 2 ** 32)): MapLayout {
+ setSize(n)
+ function roll() {
+  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+  return seed / 2 ** 32
+ }
+ const phase = roll() * 6.28, flip = roll() < 0.5
+ const bases = [12, n - 13].map(x => ({ x, y: flip ? n - 1 - x : x }))
+ const road = (x: number, y: number) => Math.abs(x - (flip ? n - 1 - y : y))
+ const terrain = makeTerrain((x, y) => {
+  const shore = Math.min(x, y, n - 1 - x, n - 1 - y) - 4 - 2 * Math.sin((x + y) / 5 + phase) - Math.cos((x - y) / 4 + phase)
+  if (shore < 0) return WATER
+  if (shore < 1.6) return SAND
+  return road(x, y) <= 1 ? DIRT : GRASS
+ })
+ const b = mapBuilder(terrain)
+ for (const [team, { x, y }] of bases.entries()) {
+  b.put(T.TOWN_CENTER, [x - 2, y - 2], team as Team)
+  const dx = x < n / 2 ? 6 : -7
+  b.put(T.GOLD, [x + dx, y])
+  b.put(T.STONE, [x + dx, y + (flip ? Math.sign(dx) : -Math.sign(dx)) * 3])
+ }
+ const open = (x: number, y: number) => road(x, y) > 6 && bases.every(p => Math.hypot(x - p.x, y - p.y) > 9)
+ for (let i = 0; i < count / 220; i++) {
+  const x = Math.floor(roll() * n), y = Math.floor(roll() * n)
+  if (open(x, y)) b.put([T.GOLD, T.STONE, T.RELIC, T.SETTLEMENT][i % 4], [x, y])
+ }
+ const blocked = b.treeFree(1)
+ const woods: Grove[] = bases.map(({x,y}) => [x, y + (y < n / 2 ? 11 : -11), 5, 4])
+ for (let i = 0; i < count / 340; i++) woods.push([roll() * n, roll() * n, 3 + roll() * 5, 3 + roll() * 5])
+ for (let i = 0; i < count; i++) {
+  const x = X(i), y = Y(i)
+  if (!blocked[i] && terrain[i] === GRASS && open(x, y) && groveDistance(woods, x, y) < 1 && roll() < .74) b.tree(x, y)
+ }
+ return { v: 2, n, terrain, objs: b.objs }
+}

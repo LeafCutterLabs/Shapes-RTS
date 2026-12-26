@@ -5,6 +5,7 @@ import { resetAI } from './ai'
 import { clearEffects } from './effects'
 import { resetFog, updateFog } from './fog'
 import { syncHud, updateTeamBadge } from './hud'
+import { setSize } from './grid'
 import { cloneLayout, isMine, oliveBayLayout, savedLayout, sixShoresLayout, startCells, twinShoresLayout } from './maps'
 import type { MapLayout } from './maps'
 import { closeMenus } from './menus'
@@ -61,6 +62,7 @@ interface Setup {
  firstRaid: (team: Team) => number
 }
 function begin(s: Setup) {
+ setSize(s.layout.n)
  game.watching = !!s.watching
  game.watchSpeed = 1
  document.body.classList.toggle('watching', game.watching)
