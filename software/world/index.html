@@ -161,6 +161,9 @@ body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){displa
 @media(max-width:760px){#spectators{max-width:calc(100% - 140px)}}
 #heightHelp{align-self:center;font-size:13px;color:#ffdf9e;padding:3px 6px}
 #flatGrid[aria-pressed=true]{background:#ffdf9e;color:#132f39}
+#coopEditBtn{background:#9be3ff;border-color:#4aa3c7;color:#11303d;font-weight:700}
+#coopEditBtn.active{background:#7cf29c;border-color:#289c4a;color:#0e2e19}
+#coopCopyBtn{background:#fff2cf;border-color:#4aa3c7;color:#11303d;font-weight:700}
 </style>
 <canvas></canvas>
 <header>
@@ -234,7 +237,7 @@ body.watching :is(#stats,#idleFlag,#idleMilFlag,#play,#hint,#plans,#edit){displa
    <select id=mirrorCount aria-label="Mirror player count"><option value=4>4 players - top quarter</option><option value=8>8 players - top right eighth</option></select>
    <button id=mirrorMap title="4 players copy the top diamond. 8 players copy its right half. Undo restores your map.">Mirror</button>
    <label title="Only the highlighted area can be edited. Changes repeat across the map."><input id=liveMirror type=checkbox> Live mirror</label>
-   <select id=brush aria-label="Map brush"><option value="-1">Elevation</option></select><select id=brushWidth aria-label="Elevation brush size"><option value=0>1&times;1</option><option value=1>3&times;3</option><option value=2>5&times;5</option></select><button id=flatGrid aria-pressed="false" title="Flatten the view to reach hidden squares">Flat grid</button><span id=heightHelp>Left drag +1 &nbsp; Right drag &minus;1 &nbsp; Middle drag to pan</span><button id=undo>Undo</button><button id=save>Save map</button><button id=exportMap>Export</button><label>Import<input type=file hidden id=upload accept=".json"></label><button id=reset>Original</button></div>
+   <select id=brush aria-label="Map brush"><option value="-1">Elevation</option></select><select id=brushWidth aria-label="Elevation brush size"><option value=0>1&times;1</option><option value=1>3&times;3</option><option value=2>5&times;5</option></select><button id=flatGrid aria-pressed="false" title="Flatten the view to reach hidden squares">Flat grid</button><span id=heightHelp>Left drag +1 &nbsp; Right drag &minus;1 &nbsp; Middle drag to pan</span><button id=coopEditBtn title="Edit this map live with friends on your home Wi-Fi">Co-op edit</button><button id=coopCopyBtn hidden title="Copy the invite link to share with co-editors">Copy link</button><button id=undo>Undo</button><button id=save>Save map</button><button id=exportMap>Export</button><label>Import<input type=file hidden id=upload accept=".json"></label><button id=reset>Original</button></div>
 </footer>
 
 <canvas id=minimap role=img aria-label="Minimap. Tap to look somewhere else."></canvas>

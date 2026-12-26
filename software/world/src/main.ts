@@ -1,6 +1,6 @@
 // Entry point: connects the simulation to the page and runs the frame loop.
 import './debug'
-import './editor'
+import { enterCollabEdit } from './editor'
 import './solo'
 import './toolbar'
 import './tooltip'
@@ -62,4 +62,6 @@ window.onresize = resize
 resize()
 startClassic()
 requestAnimationFrame(frame)
-if (new URLSearchParams(location.search).has('lobby')) openLobby()
+const params = new URLSearchParams(location.search)
+if (params.has('edit')) enterCollabEdit(params.get('room') || undefined)
+else if (params.has('lobby')) openLobby()

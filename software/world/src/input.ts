@@ -1,4 +1,5 @@
 // Mouse, touch and keyboard on the battlefield.
+import { sendEditorCursor } from './collab'
 import { building, canTrain, HERD_SPECS, item, names, RELIC_SPECS, T, UNIT_SPECS } from './config'
 import { GOD_POWERS } from './combat'
 import { addPing } from './effects'
@@ -351,6 +352,7 @@ canvas.onpointermove = e => {
 
 canvas.onpointerleave = e => {
  relief.hover = -1
+ if (game.editing) sendEditorCursor(-1, 0)
  if (e.pointerType !== 'touch') { lastMouse = null; if (ui.power) ui.powerPos = null }
 }
 canvas.onpointercancel = e => {
@@ -629,6 +631,9 @@ export function tickInput(dt: number) {
  if (game.editing && lastMouse && painting === null) {
   const w = toWorld(lastMouse.x, lastMouse.y)
   relief.hover = groundCell(w.x, w.y)
+  sendEditorCursor(relief.hover, relief.sized ? relief.radius : 0)
+ } else if (game.editing && painting !== null) {
+  sendEditorCursor(relief.hover, relief.sized ? relief.radius : 0)
  }
  if (dirs.size && ui.power && lastMouse) previewPower(lastMouse)
  if (hover) { const at = hover; hover = null; updateCursor(at) }

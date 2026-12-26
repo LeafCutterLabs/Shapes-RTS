@@ -15,6 +15,68 @@ const staticFiles = {
 }
 
 const TEAM_NAMES = ['Blue', 'Red', 'Gold', 'Purple', 'Teal', 'Orange', 'Pink', 'Green']
+const TEAM_COLORS = ['#3482e6', '#e0483e', '#d99e1a', '#9c52e0', '#1da69a', '#e8702a', '#e75ca7', '#78bb40']
+const OBJ_SIZES = { 4: [5, 5], 5: [2, 2], 6: [3, 3], 9: [2, 2], 10: [2, 3], 11: [2, 2], 12: [5, 1], 14: [4, 4], 15: [2, 2], 16: [5, 5], 18: [3, 3], 19: [3, 3] }
+function objSize(o) {
+ if (o.t === 10 && o.a) return [3, 2]
+ if (o.t === 12 && o.a) return [1, 5]
+ return OBJ_SIZES[o.t] || [1, 1]
+}
+function applyEditorOps(layout, ops) {
+ if (!layout || !Array.isArray(ops)) return
+ const len = layout.n * layout.n
+ for (const op of ops) {
+  if (!op || typeof op !== 'object') continue
+  if (op.t === 'height' && Number.isInteger(op.i) && op.i >= 0 && op.i < len && Number.isInteger(op.z)) {
+   if (!layout.heights) layout.heights = Array(len).fill(0)
+   layout.heights[op.i] = Math.max(-24, Math.min(24, op.z))
+  } else if (op.t === 'terrain' && Number.isInteger(op.i) && op.i >= 0 && op.i < len && Number.isInteger(op.v) && op.v >= 0 && op.v <= 3) {
+   layout.terrain[op.i] = op.v
+  } else if (op.t === 'removeAt' && Number.isInteger(op.x) && Number.isInteger(op.y)) {
+   const rw = op.w || 1, rh = op.h || 1
+   layout.objs = layout.objs.filter(o => {
+    if (o.t === 4 && !o.m) return true
+    if (op.treesOnly && o.t !== 7 && o.t !== 8) return true
+    const [ow, oh] = objSize(o)
+    return !(o.x < op.x + rw && op.x < o.x + ow && o.y < op.y + rh && op.y < o.y + oh)
+   })
+  } else if (op.t === 'addObj' && op.obj && Number.isInteger(op.obj.t) && Number.isInteger(op.obj.x) && Number.isInteger(op.obj.y)) {
+   const o = op.obj
+   if (!layout.objs.some(e => e.t === o.t && e.x === o.x && e.y === o.y)) layout.objs.push(o)
+  }
+ }
+}
+
+const editorRooms = new Map()
+let nextEid = 1
+function getEditorRoom(roomId) {
+ const key = String(roomId || 'main').slice(0, 32)
+ let r = editorRooms.get(key)
+ if (!r) {
+  r = { id: key, rev: 0, layout: null, editors: new Map(), colorIdx: 0 }
+  editorRooms.set(key, r)
+ }
+ return r
+}
+function editorPresence(r) {
+ return [...r.editors.values()].map(e => ({ eid: e.eid, name: e.name, color: e.color, cell: e.cell, radius: e.radius }))
+}
+function broadcastEditor(r, payload, exceptEid = null) {
+ const msg = `data: ${JSON.stringify(payload)}\n\n`
+ for (const [eid, ed] of r.editors.entries()) {
+  if (eid === exceptEid || !ed.res) continue
+  try { ed.res.write(msg) }
+  catch { disconnectEditor(r, eid) }
+ }
+}
+function disconnectEditor(r, eid) {
+ const ed = r.editors.get(eid)
+ if (!ed) return
+ r.editors.delete(eid)
+ if (ed.res) { try { ed.res.end() } catch { } }
+ broadcastEditor(r, { type: 'presence', editors: editorPresence(r) })
+ if (!r.editors.size) editorRooms.delete(r.id)
+}
 
 function getLanIps() {
  const out = []
@@ -165,6 +227,98 @@ const server = http.createServer(async (req, res) => {
   return
  }
 
+ // Server-Sent Events stream for real-time collaborative map editing
+ if (req.method === 'GET' && pathname === '/editor-events') {
+  const roomId = u.searchParams.get('room') || 'main'
+  const eid = u.searchParams.get('eid') || ''
+  const r = getEditorRoom(roomId)
+  const ed = r.editors.get(eid)
+  if (!ed) { res.writeHead(404); return res.end('Unknown editor') }
+  res.writeHead(200, {
+   'Content-Type': 'text/event-stream; charset=utf-8',
+   'Cache-Control': 'no-cache, no-transform',
+   'Connection': 'keep-alive',
+   'X-Accel-Buffering': 'no'
+  })
+  res.write(': connected\n\n')
+  ed.res = res
+  res.write(`data: ${JSON.stringify({ type: 'presence', editors: editorPresence(r) })}\n\n`)
+  req.on('close', () => disconnectEditor(r, eid))
+  return
+ }
+
+ // Collaborative map editor API routes
+ if (req.method === 'POST' && pathname === '/api/editor/join') {
+  try {
+   const body = await readJson(req)
+   const r = getEditorRoom(body.room)
+   const eid = 'e' + (nextEid++)
+   const color = TEAM_COLORS[(r.colorIdx++) % TEAM_COLORS.length]
+   const name = String(body.name || '').trim().slice(0, 18) || `Editor ${eid.slice(1)}`
+   if (!r.layout && body.layout && body.layout.v === 2) {
+    r.layout = body.layout
+    r.rev = 1
+   }
+   r.editors.set(eid, { eid, name, color, cell: -1, radius: 0, res: null })
+   broadcastEditor(r, { type: 'presence', editors: editorPresence(r) }, eid)
+   return sendJson(res, 200, {
+    eid, color, name, room: r.id, rev: r.rev, layout: r.layout,
+    editors: editorPresence(r),
+    lanUrls: getLanIps().map(ip => `http://${ip}:${PORT}`)
+   })
+  } catch (e) { return sendJson(res, 400, { error: e.message }) }
+ }
+
+ if (req.method === 'POST' && pathname === '/api/editor/leave') {
+  try {
+   const body = await readJson(req)
+   const r = editorRooms.get(String(body.room || 'main').slice(0, 32))
+   if (r && body.eid) disconnectEditor(r, String(body.eid))
+   return sendJson(res, 200, { ok: true })
+  } catch (e) { return sendJson(res, 400, { error: e.message }) }
+ }
+
+ if (req.method === 'POST' && pathname === '/api/editor/op') {
+  try {
+   const body = await readJson(req)
+   const r = editorRooms.get(String(body.room || 'main').slice(0, 32))
+   const eid = String(body.eid || '')
+   if (!r || !r.editors.has(eid)) return sendJson(res, 403, { error: 'Not in editor room' })
+   applyEditorOps(r.layout, body.ops)
+   r.rev++
+   broadcastEditor(r, { type: 'patch', eid, rev: r.rev, ops: body.ops }, eid)
+   return sendJson(res, 200, { ok: true, rev: r.rev })
+  } catch (e) { return sendJson(res, 400, { error: e.message }) }
+ }
+
+ if (req.method === 'POST' && pathname === '/api/editor/layout') {
+  try {
+   const body = await readJson(req)
+   const r = editorRooms.get(String(body.room || 'main').slice(0, 32))
+   const eid = String(body.eid || '')
+   const ed = r?.editors.get(eid)
+   if (!r || !ed || !body.layout || body.layout.v !== 2) return sendJson(res, 400, { error: 'Invalid layout' })
+   r.layout = body.layout
+   r.rev++
+   broadcastEditor(r, { type: 'layout', eid, name: ed.name, rev: r.rev, layout: r.layout }, eid)
+   return sendJson(res, 200, { ok: true, rev: r.rev })
+  } catch (e) { return sendJson(res, 400, { error: e.message }) }
+ }
+
+ if (req.method === 'POST' && pathname === '/api/editor/cursor') {
+  try {
+   const body = await readJson(req)
+   const r = editorRooms.get(String(body.room || 'main').slice(0, 32))
+   const eid = String(body.eid || '')
+   const ed = r?.editors.get(eid)
+   if (!r || !ed) return sendJson(res, 403, { error: 'Not in editor room' })
+   ed.cell = Number.isInteger(body.cell) ? body.cell : -1
+   ed.radius = Number.isInteger(body.radius) ? Math.max(0, Math.min(2, body.radius)) : 0
+   broadcastEditor(r, { type: 'cursor', eid, cell: ed.cell, radius: ed.radius }, eid)
+   return sendJson(res, 200, { ok: true })
+  } catch (e) { return sendJson(res, 400, { error: e.message }) }
+ }
+
  // API routes
  if (req.method === 'GET' && pathname === '/api/info') {
   return sendJson(res, 200, { lanUrls: getLanIps().map(ip => `http://${ip}:${PORT}`) })
@@ -310,6 +464,13 @@ setInterval(() => {
   for (const [pid, client] of r.clients.entries()) {
    try { client.res.write(': ping\n\n') }
    catch { disconnectClient(r, pid) }
+  }
+ }
+ for (const r of editorRooms.values()) {
+  for (const [eid, ed] of r.editors.entries()) {
+   if (!ed.res) continue
+   try { ed.res.write(': ping\n\n') }
+   catch { disconnectEditor(r, eid) }
   }
  }
 }, 15000)

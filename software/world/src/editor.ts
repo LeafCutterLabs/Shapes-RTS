@@ -1,5 +1,7 @@
 // The map editor: painting terrain, forest, water, elevation, objects, classic presets, undo, save, import and export.
 import { AOM_MAPS, classicAomLayout, isAomMapId } from './aom_maps'
+import { collab, collabHooks, flushEditorOps, joinCollab, leaveCollab, queueEditorOps, sendEditorLayout, shareCollabUrl } from './collab'
+import type { EditorOp } from './collab'
 import { footprint, isTreeType, names, T, WATER } from './config'
 import type { Team } from './config'
 import { CELL, cell, count, idx, N, valid, X, Y } from './grid'
@@ -33,10 +35,12 @@ function show(layout: MapLayout, restart = false) {
  if (restart || resized) startClassic()
  else { loadObjects(layout); paintTerrain() }
 }
-function commit(next: MapLayout, msg: string, restart = false) {
+function commit(next: MapLayout, msg: string, restart = false, broadcastLayout = true) {
  undo.push({ layout: myMap.layout, restart })
  if (undo.length > MAX_UNDO) undo.shift()
- show(relief.live ? mirrorLayout(next, relief.live) : next, restart)
+ const finalLayout = relief.live ? mirrorLayout(next, relief.live) : next
+ show(finalLayout, restart)
+ if (broadcastLayout) sendEditorLayout(finalLayout)
  hint(msg)
 }
 
@@ -70,9 +74,16 @@ export function paint(at: number) {
  if (!valid(x, y) || !valid(x + w - 1, y + h - 1) || onTown(area) || onSpawn(area)) return hint('Keep the town center and starting paths clear.')
  if (!editable(idx(x, y+h-1)) || !editable(idx(x+w-1, y+h-1)) || (relief.live === 8 && w+h > 2 && x === y+h-1)) return hint('Keep the full footprint inside the highlighted area.')
  clear(next, area)
- for (let gy = y; gy < y + h; gy++) for (let gx = x; gx < x + w; gx++) if (next.terrain[idx(gx, gy)] === WATER) next.terrain[idx(gx, gy)] = 0
- next.objs.push(axis ? { t: tool, x, y, a: axis } : { t: tool, x, y })
- commit(next, names[tool] + ' placed · Save to keep this layout')
+ const ops: EditorOp[] = [{ t: 'removeAt', x, y, w, h }]
+ for (let gy = y; gy < y + h; gy++) for (let gx = x; gx < x + w; gx++) {
+  const ci = idx(gx, gy)
+  if (next.terrain[ci] === WATER) { next.terrain[ci] = 0; ops.push({ t: 'terrain', i: ci, v: 0 }) }
+ }
+ const placed: SavedObj = axis ? { t: tool, x, y, a: axis } : { t: tool, x, y }
+ next.objs.push(placed)
+ ops.push({ t: 'addObj', obj: placed })
+ commit(next, names[tool] + ' placed · Save to keep this layout', false, !!relief.live)
+ if (!relief.live) queueEditorOps(ops)
 }
 
 // One immutable starting surface for picking and one undo entry per drag stroke.
@@ -97,6 +108,7 @@ export function extendStroke(p: Point) {
  const { tool, before, seen, alt, last } = stroke
  const steps = Math.max(1, Math.ceil(Math.hypot(p.x - last.x, p.y - last.y) / 3))
  let dirtyTerrain = false, dirtyObjs = false
+ const ops: EditorOp[] = []
 
  const ensureWorkingCopy = () => {
   if (myMap.layout !== before) return
@@ -135,7 +147,19 @@ export function extendStroke(p: Point) {
     }
     ensureWorkingCopy()
     myMap.layout.heights![i] = nextZ
-    if (relief.live) reflectHeight(myMap.layout.heights!, i, N, relief.live)
+    ops.push({ t: 'height', i, z: nextZ })
+    if (relief.live) {
+     reflectHeight(myMap.layout.heights!, i, N, relief.live)
+     const h = myMap.layout.heights!
+     for (let t = 1; t < relief.live; t++) {
+      let rx = X(i), ry = Y(i)
+      if (t >= 4) [rx, ry] = [ry, rx]
+      const q = t % 4
+      const mx = q === 1 || q === 2 ? N - 1 - rx : rx
+      const my = q === 1 || q === 3 ? N - 1 - ry : ry
+      ops.push({ t: 'height', i: my * N + mx, z: h[my * N + mx] })
+     }
+    }
     hint('One level per stroke. Undo restores the whole stroke.')
    }
   } else if (tool === GROVE) {
@@ -149,13 +173,16 @@ export function extendStroke(p: Point) {
      if (!hadTree) continue
      ensureWorkingCopy()
      myMap.layout.objs = myMap.layout.objs.filter(o => !isTreeType(o.t) || !overlap(areaOf(o), one))
+     ops.push({ t: 'removeAt', x: one.x, y: one.y, w: 1, h: 1, treesOnly: true })
      dirtyObjs = true
     } else {
      // Left-drag plants mixed Olive & Pine forest on any non-water land
      if (myMap.layout.terrain[i] === WATER || onTown(one) || onSpawn(one)) continue
      if (myMap.layout.objs.some(o => overlap(areaOf(o), one))) continue
      ensureWorkingCopy()
-     myMap.layout.objs.push({ t: ((i * 13) % 7) % 2 ? T.PINE : T.OLIVE, x: one.x, y: one.y })
+     const treeObj: SavedObj = { t: ((i * 13) % 7) % 2 ? T.PINE : T.OLIVE, x: one.x, y: one.y }
+     myMap.layout.objs.push(treeObj)
+     ops.push({ t: 'addObj', obj: treeObj })
      dirtyObjs = true
     }
    }
@@ -175,13 +202,15 @@ export function extendStroke(p: Point) {
     if (myMap.layout.terrain[i] === paintType && !hadObj && !needsFlatten) continue
     ensureWorkingCopy()
     myMap.layout.terrain[i] = paintType
-    if (needsFlatten && myMap.layout.heights) myMap.layout.heights[i] = 0
-    if (hadObj) { clear(myMap.layout, one); dirtyObjs = true }
+    ops.push({ t: 'terrain', i, v: paintType })
+    if (needsFlatten && myMap.layout.heights) { myMap.layout.heights[i] = 0; ops.push({ t: 'height', i, z: 0 }) }
+    if (hadObj) { clear(myMap.layout, one); ops.push({ t: 'removeAt', x: one.x, y: one.y, w: 1, h: 1 }); dirtyObjs = true }
     dirtyTerrain = true
    }
   }
  }
 
+ if (ops.length && (!relief.live || tool === ELEVATION)) queueEditorOps(ops)
  if (dirtyObjs || dirtyTerrain) {
   loadObjects(myMap.layout)
   if (dirtyTerrain) paintTerrain()
@@ -196,7 +225,11 @@ export function endStroke() {
  const s = stroke
  stroke = null
  if (s && s.changed && s.tool !== ELEVATION && relief.live) {
-  show(mirrorLayout(myMap.layout, relief.live), false)
+  const mirrored = mirrorLayout(myMap.layout, relief.live)
+  show(mirrored, false)
+  sendEditorLayout(mirrored)
+ } else {
+  flushEditorOps()
  }
 }
 
@@ -287,6 +320,7 @@ $('edit').onclick = () => {
  if (myMap.layout.players) mirrorCount.value = String(myMap.layout.players)
  const started = game.built || Object.values(myStock()).some(Boolean) || myUnits().some(u => u.goalObj >= 0)
  if (!game.editing && started && !confirm('Editing resets resources and removes buildings added during play. Continue?')) return
+ if (game.editing && collab.active) leaveCollab()
  stopLive(); endStroke(); relief.hover = -1
  setBoxing(false)
  setEditing(!game.editing)
@@ -298,6 +332,7 @@ $('undo').onclick = () => {
  if (!last) return
  if (last.restart) stopLive()
  show(last.layout, last.restart)
+ sendEditorLayout(last.layout)
  hint('Undone')
 }
 $('save').onclick = () => {
@@ -322,4 +357,90 @@ upload.onchange = async () => {
   commit(imported, 'Imported · Save to keep', true)
  } catch { hint('Invalid Olive Bay map') }
  upload.value = ''
+}
+
+// ---------------------------------------------------------------- Collaborative map editing
+const coopBtn = $('coopEditBtn') as HTMLButtonElement
+const coopCopyBtn = $('coopCopyBtn') as HTMLButtonElement
+
+function syncCoopUi() {
+ coopBtn.classList.toggle('active', collab.active)
+ coopBtn.textContent = collab.active ? `Co-op: ${collab.totalCount()} editing` : 'Co-op edit'
+ coopCopyBtn.hidden = !collab.active
+}
+
+collabHooks.onPresence = syncCoopUi
+
+collabHooks.onPatch = ops => {
+ if (!game.editing) return
+ let dirtyTerrain = false, dirtyObjs = false, dirtyHeights = false
+ for (const op of ops) {
+  if (op.t === 'height') {
+   if (!myMap.layout.heights) {
+    myMap.layout.heights = Array(count).fill(0)
+    game.heights = myMap.layout.heights
+   }
+   if (op.i >= 0 && op.i < count) { myMap.layout.heights[op.i] = op.z; dirtyHeights = true }
+  } else if (op.t === 'terrain') {
+   if (op.i >= 0 && op.i < count) { myMap.layout.terrain[op.i] = op.v; dirtyTerrain = true }
+  } else if (op.t === 'removeAt') {
+   const area: Area = { x: op.x, y: op.y, w: op.w, h: op.h }
+   if (op.treesOnly) myMap.layout.objs = myMap.layout.objs.filter(o => !isTreeType(o.t) || !overlap(areaOf(o), area))
+   else clear(myMap.layout, area)
+   dirtyObjs = true
+  } else if (op.t === 'addObj') {
+   const o = op.obj
+   if (!myMap.layout.objs.some(e => e.t === o.t && e.x === o.x && e.y === o.y)) {
+    myMap.layout.objs.push(o)
+    dirtyObjs = true
+   }
+  }
+ }
+ if (dirtyHeights) game.mapVersion++
+ if (dirtyObjs || dirtyTerrain) loadObjects(myMap.layout)
+ if (dirtyTerrain) paintTerrain()
+}
+
+collabHooks.onLayout = (layout, byName) => {
+ if (!game.editing) return
+ stopLive(); endStroke()
+ show(layout, layout.n !== myMap.layout.n)
+ hint(`${byName} updated the map`)
+}
+
+export async function enterCollabEdit(room?: string) {
+ if (!game.editing) {
+  stopLive(); endStroke(); relief.hover = -1
+  setBoxing(false)
+  setEditing(true)
+  syncBrushUi()
+  startClassic()
+ }
+ try {
+  const joined = await joinCollab(myMap.layout, room)
+  if (joined.layout) show(joined.layout, joined.layout.n !== myMap.layout.n)
+  syncCoopUi()
+  hint(`Co-op edit live (${collab.totalCount()} online) · Share: ${shareCollabUrl()}`)
+ } catch {
+  hint('Co-op edit needs the local LAN server: run node software/world/serve.cjs on your home Wi-Fi.')
+ }
+}
+
+coopBtn.onclick = () => {
+ if (collab.active) {
+  leaveCollab()
+  hint('Left co-op map edit. Your current map is still open locally.')
+ } else {
+  enterCollabEdit()
+ }
+}
+
+coopCopyBtn.onclick = async () => {
+ const url = shareCollabUrl()
+ try {
+  await navigator.clipboard.writeText(url)
+  hint(`Invite link copied! Share on Wi-Fi: ${url}`)
+ } catch {
+  hint(`Share this link on Wi-Fi: ${url}`)
+ }
 }

@@ -1,6 +1,7 @@
 // The ground is painted once into an offscreen canvas and copied to the screen each frame.
+import { collab } from './collab'
 import { WATER } from './config'
-import { CELL, count, N, px, py, X, Y } from './grid'
+import { CELL, count, idx, N, px, py, valid, X, Y } from './grid'
 import { brushCells, editable, flatView, LEVEL, relief } from './elevation'
 import { game } from './state'
 import { ctx, view } from './view'
@@ -113,6 +114,32 @@ export function drawHover() {
   ctx.rect(-2*w, top, 4*w, 2*w)
   ctx.fillStyle = '#071f3390'; ctx.fill('evenodd')
   ctx.restore()
+ }
+ if (collab.active && collab.peers.size) {
+  for (const peer of collab.peers.values()) {
+   if (peer.cell < 0 || peer.cell >= count) continue
+   const pcx = X(peer.cell), pcy = Y(peer.cell), pr = peer.radius
+   ctx.save()
+   for (let py0 = pcy - pr; py0 <= pcy + pr; py0++) {
+    for (let px0 = pcx - pr; px0 <= pcx + pr; px0++) {
+     if (!valid(px0, py0)) continue
+     const j = idx(px0, py0)
+     tile(px(j), py(j) - (flatView() ? 0 : LEVEL * (game.heights?.[j] ?? 0)))
+     ctx.fillStyle = peer.color + '44'; ctx.fill()
+     ctx.strokeStyle = peer.color; ctx.lineWidth = (j === peer.cell ? 2.2 : 1.1) / view.zoom; ctx.stroke()
+    }
+   }
+   const pz = game.heights?.[peer.cell] ?? 0
+   const lx = px(peer.cell), ly = py(peer.cell) - (flatView() ? 0 : LEVEL * pz)
+   ctx.translate(lx, ly - 10); ctx.scale(1 / view.zoom, 1 / view.zoom)
+   ctx.font = 'bold 12px system-ui, sans-serif'
+   const tw = Math.max(36, ctx.measureText(peer.name).width + 14)
+   ctx.fillStyle = peer.color; ctx.fillRect(-tw / 2, -23, tw, 19)
+   ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 1.2; ctx.strokeRect(-tw / 2, -23, tw, 19)
+   ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'
+   ctx.fillText(peer.name, 0, -9)
+   ctx.restore()
+  }
  }
  if (i < 0 || i >= count || !editable(i)) return
  const z = game.heights?.[i] ?? 0, x = px(i), y = py(i) - (flatView() ? 0 : LEVEL * z)
