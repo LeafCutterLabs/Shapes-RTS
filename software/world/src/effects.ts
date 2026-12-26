@@ -4,7 +4,12 @@ export const particles: {
  x: number; y: number; vx: number; vy: number; z: number; vz: number; color: string; age: number; life: number
 }[] = []
 export const shockwaves: { x: number; y: number; age: number; dur: number; maxR: number; color: string }[] = []
+export const beams: { sx: number; sy: number; tx: number; ty: number; age: number; dur: number }[] = []
 export const pings: { x: number; y: number; color: string; age: number }[] = []
+
+export function addBeam(sx: number, sy: number, tx: number, ty: number, dur = 0.36) {
+ beams.push({ sx, sy, tx, ty, age: 0, dur })
+}
 
 export function spawnBurst(x: number, y: number, color: string, n: number) {
  for (let k = 0; k < n; k++) {
@@ -36,13 +41,16 @@ export function tickParticles(dt: number) {
   p.x += p.vx * dt; p.y += p.vy * dt
   p.z = Math.max(0, p.z + p.vz * dt); p.vz -= 160 * dt
  }
+ for (let k = beams.length - 1; k >= 0; k--) {
+  if ((beams[k].age += dt) >= beams[k].dur) beams.splice(k, 1)
+ }
 }
 
 export function tickShockwaves(dt: number) {
  for (let k = shockwaves.length - 1; k >= 0; k--) if ((shockwaves[k].age += dt) >= shockwaves[k].dur) shockwaves.splice(k, 1)
 }
 
-export function clearEffects() { particles.length = 0; shockwaves.length = 0 }
+export function clearEffects() { particles.length = 0; shockwaves.length = 0; beams.length = 0 }
 
 export function tickPings(dt: number) {
  for (let k = pings.length - 1; k >= 0; k--) if ((pings[k].age += dt) >= 0.4) pings.splice(k, 1)

@@ -1,13 +1,13 @@
 // What each unit does every step: fight, repair, build, gather and walk.
-import { farmFoodLoad, isSiegeKind, item, lumberCampBonus, names, RELIC_SPECS, T, templeFavorMult, UNIT_SPECS } from './config'
+import { farmFoodLoad, isSiegeKind, item, lumberCampBonus, names, RELIC_SPECS, SIEGE_TOWER_SPECS, T, templeFavorMult, UNIT_SPECS } from './config'
 import type { Resource } from './config'
 import { damageObj, damageUnit, distToObj, distUnits, nearestEnemyBuilding, nearestEnemyUnit, nearestEnemyWall, shoot, withBonus } from './combat'
-import { spawnBurst } from './effects'
+import { addBeam, shockwaves, spawnBurst } from './effects'
 import { emit } from './events'
 import { cell, idx, N, px, py, X, Y } from './grid'
 import { canReach, cellOf, clearLine, forestEdge, goCell, goObj, homeCell, pathToObj, sendToGather, walkable } from './paths'
 import {
- addFavor, buildings, game, growingTrees, hasTech, isAlly, isEnemy, isTree, nextRand, objs, relicGatherMult, removeObj, stocks, teamRelics, techFavorMult, techGatherMult, townCenter, townCenters, unitById, unitDamageMult, unitRange, units
+ addFavor, buildings, game, growingTrees, hasTech, isAlly, isEnemy, isTree, nextRand, objs, relicGatherMult, removeObj, stocks, teamRelics, teamSiegeTowerSpec, techFavorMult, techGatherMult, townCenter, townCenters, unitById, unitDamageMult, unitRange, units
 } from './state'
 import type { Unit, WorldObj } from './state'
 
@@ -76,7 +76,19 @@ function fightUnit(u: Unit, foe: Unit, dt: number) {
   faceToward(u, foe.x - u.x, foe.y - u.y)
   if (!strike(u)) return
   const dmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind))
-  if (range > 2) shoot(u, u.x, u.y - 22, foe, dmg, spec.bonusVs, { kind: spec.projectile, splash: spec.splash, buildingMult: spec.buildingMult })
+  if (u.kind === 'siege_tower' && teamSiegeTowerSpec[u.team] === 'sun') {
+   addBeam(u.x, u.y - 54, foe.x, foe.y - 12)
+   spawnBurst(foe.x, foe.y - 12, '#ffea75', 8)
+   damageUnit(foe, dmg)
+   if (u.team === game.myTeam || foe.team === game.myTeam) emit.sound('laser')
+   return
+  }
+  const stOil = u.kind === 'siege_tower' && teamSiegeTowerSpec[u.team] === 'oil'
+  if (range > 2) shoot(u, u.x, u.y - 22, foe, dmg, spec.bonusVs, {
+   kind: stOil ? 'fireboulder' : spec.projectile,
+   splash: stOil ? SIEGE_TOWER_SPECS.oil.splash : spec.splash,
+   buildingMult: spec.buildingMult
+  })
   else { damageUnit(foe, withBonus(dmg, spec.bonusVs, foe, u.kind)); hitSound(u, foe) }
   return
  }
@@ -111,7 +123,19 @@ function fightBuilding(u: Unit, target: WorldObj, dt: number) {
   faceToward(u, target.cx - u.x, target.cy - u.y)
   if (!strike(u)) return
   const baseDmg = Math.round(spec.dmg * unitDamageMult(u.team, u.kind))
-  if (range > 2) shoot(u, u.x, u.y - 24, target, baseDmg, undefined, { kind: spec.projectile, splash: spec.splash, buildingMult: spec.buildingMult })
+  if (u.kind === 'siege_tower' && teamSiegeTowerSpec[u.team] === 'sun') {
+   addBeam(u.x, u.y - 54, target.cx, target.cy - 18)
+   spawnBurst(target.cx, target.cy - 18, '#ffea75', 8)
+   damageObj(target, Math.round(baseDmg * (spec.buildingMult ?? 1)))
+   if (u.team === game.myTeam || target.team === game.myTeam) emit.sound('laser')
+   return
+  }
+  const stOil = u.kind === 'siege_tower' && teamSiegeTowerSpec[u.team] === 'oil'
+  if (range > 2) shoot(u, u.x, u.y - 24, target, baseDmg, undefined, {
+   kind: stOil ? 'fireboulder' : spec.projectile,
+   splash: stOil ? SIEGE_TOWER_SPECS.oil.splash : spec.splash,
+   buildingMult: spec.buildingMult
+  })
   else { damageObj(target, Math.round(baseDmg * (spec.buildingMult ?? 1))); hitSound(u, target) }
   return
  }
@@ -379,6 +403,21 @@ export function tickUnit(u: Unit, dt: number) {
  u.flash = Math.max(0, u.flash - dt)
  u.atkCd = Math.max(0, u.atkCd - dt)
  if (u.kind === 'hero' && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + 2.5 * dt)
+ // Oil & Volley Siege Tower: pours boiling tar onto nearby enemy attackers.
+ if (u.kind === 'siege_tower' && teamSiegeTowerSpec[u.team] === 'oil') {
+  u.oilCd = Math.max(0, (u.oilCd ?? 0) - dt)
+  if (u.oilCd <= 0) {
+   const close = units.filter(v => v.hp > 0 && isEnemy(u.team, v.team) && distUnits(u, v) <= 2.2)
+   if (close.length) {
+    u.oilCd = 1.4
+    const oilDmg = Math.round(16 * unitDamageMult(u.team, 'siege_tower'))
+    for (const v of close) damageUnit(v, oilDmg)
+    spawnBurst(u.x, u.y - 10, '#ff6a1a', 10)
+    shockwaves.push({ x: u.x, y: u.y, age: 0, dur: 0.35, maxR: 42, color: '#ff7b24' })
+    if (u.team === game.myTeam) emit.sound('hit')
+   }
+  }
+ }
 
  if (u.attackUnit >= 0) {
   const foe = unitById.get(u.attackUnit)

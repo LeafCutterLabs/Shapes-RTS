@@ -2,7 +2,7 @@
 import { building, cargoColors, colors, footprint, isSiegeKind, T, TEAM_HUE, UNIT_SPECS } from './config'
 import type { Resource } from './config'
 import { AREA_SQUASH, areaDistance, powerBuildingRadius, powerRadius } from './combat'
-import { particles, pings, shockwaves } from './effects'
+import { beams, particles, pings, shockwaves } from './effects'
 import { getFogCanvas } from './fog'
 import { CELL, gxToPx, gyToPy, idx, N, px, py, valid, X, Y } from './grid'
 import { anchorFor, canPlace, footprintOpen, wallMask } from './placement'
@@ -12,7 +12,7 @@ import type { Item } from './scene'
 import { drawDelay } from './smooth'
 import { carriedRelicSprite, drawFuelSprite, resourcePrism, structure, unitSprite } from './sprites'
 import type { Sprite } from './sprites'
-import { buildings, canPay, game, healSprings, isAlly, isEnemy, meteors, myStock, objs, projectiles, unitById, units } from './state'
+import { buildings, canPay, game, healSprings, isAlly, isEnemy, meteors, myStock, objs, projectiles, teamSiegeTowerSpec, unitById, units } from './state'
 import type { Unit, WorldObj } from './state'
 import { drawTerrain } from './terrain'
 import { placementAxis, selected, ui } from './ui'
@@ -54,6 +54,11 @@ function drawProduction(o: WorldObj, sp: Sprite) {
  if (o.upgrade) {
   ctx.fillStyle = '#132f39ee'; ctx.fillRect(x - 24, top - 8, 48, 6)
   ctx.fillStyle = '#7de2ff'; ctx.fillRect(x - 23, top - 7, 46 * o.upgrade.prog, 4)
+ }
+ if (o.specProg) {
+  ctx.fillStyle = '#132f39ee'; ctx.fillRect(x - 26, top - 15, 52, 6)
+  ctx.fillStyle = o.specProg.target === 'sun' ? '#ffe159' : '#ff7b24'
+  ctx.fillRect(x - 25, top - 14, 50 * o.specProg.prog, 4)
  }
  if (o.queue.length) {
   ctx.fillStyle = '#132f39dd'; ctx.fillRect(x - 22, top, 44, 5)
@@ -97,7 +102,8 @@ function drawUnit(u: Unit, now: number) {
   else if (elapsed < 0.45) anim = 2
   else if (elapsed < 0.82) anim = 3
  }
- drawFuelSprite(ctx, unitSprite(u.kind, TEAM_HUE[u.team], u.facing, anim), x, y + bob, frac, u.flash > 0, frac < 0.25 && Math.sin(now * 0.016) > 0)
+ const stVar = u.kind === 'siege_tower' ? (teamSiegeTowerSpec[u.team] === 'oil' ? 1 : teamSiegeTowerSpec[u.team] === 'sun' ? 2 : 0) : 0
+ drawFuelSprite(ctx, unitSprite(u.kind, TEAM_HUE[u.team], u.facing, anim, stVar), x, y + bob, frac, u.flash > 0, frac < 0.25 && Math.sin(now * 0.016) > 0)
  if (u.cargo) drawSprite(cargoCube(u.cargo), x, y - 22 + bob)
  if (u.relic >= 0) {
   ctx.strokeStyle = '#f5c2ffaa'; ctx.lineWidth = 1.6
@@ -371,6 +377,28 @@ function drawFogOfWar() {
  ctx.restore()
 }
 
+function drawBeams() {
+ if (!beams.length) return
+ ctx.save()
+ ctx.lineCap = 'round'
+ for (const b of beams) {
+  const fade = Math.max(0, 1 - b.age / b.dur)
+  ctx.globalAlpha = 0.36 * fade; ctx.strokeStyle = '#ff9d1c'; ctx.lineWidth = 9.5 * fade + 2
+  ctx.beginPath(); ctx.moveTo(b.sx, b.sy); ctx.lineTo(b.tx, b.ty); ctx.stroke()
+  ctx.globalAlpha = 0.85 * fade; ctx.strokeStyle = '#ffe866'; ctx.lineWidth = 4.2 * fade + 1
+  ctx.beginPath(); ctx.moveTo(b.sx, b.sy); ctx.lineTo(b.tx, b.ty); ctx.stroke()
+  ctx.globalAlpha = fade; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8 * fade + 0.6
+  ctx.beginPath(); ctx.moveTo(b.sx, b.sy); ctx.lineTo(b.tx, b.ty); ctx.stroke()
+  // Solar flare at mirror emitter and impact point
+  ctx.fillStyle = '#fff5b8'; ctx.globalAlpha = 0.75 * fade
+  ctx.beginPath(); ctx.arc(b.sx, b.sy, 6.5 * fade + 2, 0, TAU); ctx.fill()
+  ctx.beginPath(); ctx.arc(b.tx, b.ty, 8 * fade + 2, 0, TAU); ctx.fill()
+  ctx.fillStyle = '#ffffff'; ctx.globalAlpha = fade
+  ctx.beginPath(); ctx.arc(b.tx, b.ty, 3.8 * fade + 1, 0, TAU); ctx.fill()
+ }
+ ctx.restore()
+}
+
 // ----------------------------------------------------------------
 export function drawFrame(now: number, marquee: { x: number; y: number; w: number; h: number } | null) {
  ctx.fillStyle = '#298e9e'; ctx.fillRect(0, 0, view.w, view.h)
@@ -382,6 +410,7 @@ export function drawFrame(now: number, marquee: { x: number; y: number; w: numbe
  for (const it of visibleItems()) drawItem(it, now)
  drawFogOfWar()
  drawProjectiles()
+ drawBeams()
  drawParticles()
  drawMeteors()
  drawRallyFlag()

@@ -3,9 +3,9 @@
 // the same commands on the same turn, so each handler must behave identically everywhere.
 // `mine` only decides who sees messages.
 import {
- ABILITY_UPGRADES, AGE_SPEC, building, buildingUpgradeSpec, destroyRefund, item, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, planFor, T, TEAM_HUE, TEAM_NAME, TECH_SPECS, trainableAt, UNIT_SPECS
+ ABILITY_UPGRADES, AGE_SPEC, building, buildingUpgradeSpec, destroyRefund, item, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, planFor, SIEGE_TOWER_SPECS, T, TEAM_HUE, TEAM_NAME, TECH_SPECS, TOWER_SPECS, trainableAt, UNIT_SPECS
 } from './config'
-import type { AbilityUpgrade, Axis, GodPower, NextAge, Team, TechId, UnitKind } from './config'
+import type { AbilityUpgrade, Axis, GodPower, NextAge, Team, TechId, TowerSpec, UnitKind } from './config'
 import { castGodPower, damageUnit, distObjs, distToObj, distUnits, GOD_POWERS } from './combat'
 import { spawnBurst } from './effects'
 import { emit } from './events'
@@ -15,7 +15,7 @@ import { anchorFor, canPlace, footprintOpen, settlementAt, wallsUnderGate } from
 import { buildingArrowStats, tryAutoQueue } from './production'
 import {
  addObj, buildingEffectiveMaxHp, buildings, canPay, game, gpCooldown, hasTech, isAlly, isEnemy, objs, pay, placeObj, popCap, popUsed, removeObj, resourceLabel,
- setOrder, stocks, teamAbilities, teamAge, teamLabel, teamTechs, unitById, unitHpMult, units
+ setOrder, stocks, teamAbilities, teamAge, teamLabel, teamSiegeTowerSpec, teamTechs, unitById, unitHpMult, units
 } from './state'
 import type { Stance, Unit, WorldObj } from './state'
 
@@ -43,6 +43,8 @@ interface Commands {
  rally: { objId: number; x: number; y: number; targetObjId?: number }
  buildingTarget: { objId: number; targetObjId?: number; targetUnitId?: number }
  upgradeBuilding: { objId: number }
+ upgradeTowerSpec: { objId: number; spec: TowerSpec }
+ chooseSiegeTowerSpec: { spec: TowerSpec }
  destroyBuilding: { objId: number }
  killUnits: { ids: number[] }
 }
@@ -167,6 +169,27 @@ const handlers: Handlers = {
   tell(mine, `Upgrading ${names[o.type]} to Lv ${target}…`)
  },
 
+ upgradeTowerSpec({ team, objId, spec }, mine) {
+  const o = ownBuilding(team, objId), def = TOWER_SPECS[spec]
+  if (!o || !def || o.type !== T.TOWER || o.towerSpec || o.specProg) return
+  if (!canPay(team, def)) return
+  pay(team, def)
+  o.specProg = { target: spec, prog: 0 }
+  if (mine) { emit.sound('cmd'); emit.changed() }
+  tell(mine, `Upgrading Watch Tower into ${def.name}…`)
+ },
+
+ chooseSiegeTowerSpec({ team, spec }, mine) {
+  const def = SIEGE_TOWER_SPECS[spec]
+  if (!def || teamSiegeTowerSpec[team]) return
+  const hasBlacksmith = [...buildings.values()].some(b => b.team === team && !b.site && b.type === T.BLACKSMITH)
+  if (!hasBlacksmith || !canPay(team, def)) return
+  pay(team, def)
+  teamSiegeTowerSpec[team] = spec
+  if (mine) { emit.sound('ageUp'); emit.changed() }
+  tell(mine, `${def.name} unlocked! ${def.desc}`)
+ },
+
  destroyBuilding({ team, objId }, mine) {
   const o = objs.get(objId)
   if (!o || !building(o.type) || o.team !== team || o.type === T.TOWN_CENTER) return
@@ -181,6 +204,10 @@ const handlers: Handlers = {
   if (o.upgrade) {
    const up = buildingUpgradeSpec(o.type, o.upgrade.target)
    if (up) { st.Wood += up.wood; st.Stone += up.stone; st.Gold += up.gold }
+  }
+  if (o.specProg) {
+   const def = TOWER_SPECS[o.specProg.target]
+   st.Wood += def.wood; st.Stone += def.stone; st.Gold += def.gold
   }
   const wasSite = !!o.site
   spawnBurst(o.cx, o.cy, `hsl(${TEAM_HUE[o.team]} 76% 52%)`, 14)
@@ -223,7 +250,7 @@ const handlers: Handlers = {
    for (const o of buildings.values()) {
     if (o.team !== team) continue
     const oldMax = o.maxHp
-    o.maxHp = buildingEffectiveMaxHp(o.type, team, o.level)
+    o.maxHp = buildingEffectiveMaxHp(o.type, team, o.level, o.towerSpec)
     if (!o.site) o.hp = Math.min(o.maxHp, o.hp + Math.max(0, o.maxHp - oldMax))
    }
   }

@@ -3,10 +3,10 @@
 // So simulation code must not use Math.random, the clock, or anything about the local player
 // to decide what happens. Use nextRand() for gameplay randomness.
 import {
- AGE_SPEC, AI_STYLES, building, buildingLevelHpMult, buildingMaxHp, EASY_DAMAGE, footprint, housePopBonus, isSiegeKind, isTreeType, item, MAX_POP, names, resourceCapacity, T,
- TEAM_NAME, TEAMS, treeNames, UNIT_SPECS
+ AGE_SPEC, AI_STYLES, building, buildingLevelHpMult, buildingMaxHp, EASY_DAMAGE, footprint, housePopBonus, isSiegeKind, isTreeType, item, MAX_POP, names, resourceCapacity, SIEGE_TOWER_SPECS, T,
+ TEAM_NAME, TEAMS, TOWER_SPECS, treeNames, UNIT_SPECS
 } from './config'
-import type { AbilityUpgrade, AiLevel, AiStyle, Axis, GodPower, NextAge, Plan, ProjectileKind, Resource, Team, TechId, UnitKind } from './config'
+import type { AbilityUpgrade, AiLevel, AiStyle, Axis, GodPower, NextAge, Plan, ProjectileKind, Resource, Team, TechId, TowerSpec, UnitKind } from './config'
 import { emit } from './events'
 import { count, gxToPx, gyToPy, idx, px, py } from './grid'
 import type { MapLayout } from './maps'
@@ -27,6 +27,7 @@ export interface WorldObj {
  targetObj?: number; targetUnit?: number       // manual focus-fire target for defensive buildings
  ageUp?: { target: NextAge; prog: number }
  upgrade?: { target: number; prog: number }
+ towerSpec?: TowerSpec; specProg?: { target: TowerSpec; prog: number }
  relicKind?: number                            // for T.RELIC (0..3)
  // Render-only caches.
  spr?: Sprite; sprKey?: number; wallMask?: number; wallVersion?: number
@@ -40,7 +41,7 @@ export interface Unit {
  attackUnit: number; attackObj: number; repairObj: number; tendObj: number; attackMoveCell: number
  stance: Stance; guardCell: number
  relic: number                                 // -1 if none, else RELIC_SPECS id
- time: number; atkCd: number; cargo: '' | Resource; amount: number
+ time: number; atkCd: number; oilCd?: number; cargo: '' | Resource; amount: number
  hp: number; maxHp: number; flash: number; frame: number
  shown: { x: number; y: number; bob: number }   // where it is drawn; see smooth.ts
 }
@@ -83,11 +84,12 @@ export const teamRelics: number[][] = TEAMS.map(() => [])
 export const gpCooldown: Record<GodPower, number>[] = TEAMS.map(() => ({ heal: 0, meteor: 0 }))
 export const teamAbilities: Record<AbilityUpgrade, number>[] = TEAMS.map(() => ({ cooldown: 0, heal: 0, meteor: 0 }))
 const emptyTechs = (): Record<TechId, boolean> => ({
- boilingOil: false, longSight: false, economyTools: false, plow: false,
+ longSight: false, economyTools: false, plow: false,
  copperWeapons: false, copperArmor: false, masonry: false, divineFavor: false, siegeEngineers: false
 })
 export const teamTechs: Record<TechId, boolean>[] = TEAMS.map(emptyTechs)
 export const hasTech = (team: Team, id: TechId) => teamTechs[team][id]
+export const teamSiegeTowerSpec: ('' | TowerSpec)[] = TEAMS.map(() => '')
 
 let nextObjId = 1, nextUnitId = 1
 
@@ -131,19 +133,24 @@ export const relicTowerMult = (team: Team) => 1 + 0.2 * relicCount(team, 3)
 const ageMult = (team: Team, key: 'dmgMult' | 'hpMult') => teamAge[team] >= 2 ? AGE_SPEC[teamAge[team] as NextAge][key] : 1
 /** Damage dealt by a team's soldiers and arrows. Easy computer players hit softly. */
 export const damageMult = (team: Team) => ageMult(team, 'dmgMult') * (1 + 0.15 * relicCount(team, 1)) * (game.seats[team]?.kind === 'ai' && game.seats[team].aiLevel === 'easy' ? EASY_DAMAGE : 1)
-export const unitDamageMult = (team: Team, kind: UnitKind) =>
- damageMult(team) * (
+export const unitDamageMult = (team: Team, kind: UnitKind) => {
+ const base = damageMult(team) * (
   kind === 'myth' ? (hasTech(team, 'divineFavor') ? 1.2 : 1)
    : isSiegeKind(kind) ? (hasTech(team, 'siegeEngineers') ? 1.25 : 1)
    : kind !== 'villager' && hasTech(team, 'copperWeapons') ? 1.2 : 1
  )
-export const unitRange = (team: Team, kind: UnitKind) =>
- UNIT_SPECS[kind].range + (isSiegeKind(kind) && hasTech(team, 'siegeEngineers') ? 1.5 : 0)
+ const stSpec = kind === 'siege_tower' ? teamSiegeTowerSpec[team] : ''
+ return base * (stSpec ? SIEGE_TOWER_SPECS[stSpec].dmgMult : 1)
+}
+export const unitRange = (team: Team, kind: UnitKind) => {
+ const stSpec = kind === 'siege_tower' ? teamSiegeTowerSpec[team] : ''
+ return UNIT_SPECS[kind].range + (isSiegeKind(kind) && hasTech(team, 'siegeEngineers') ? 1.5 : 0) + (stSpec ? SIEGE_TOWER_SPECS[stSpec].rangeAdd : 0)
+}
 export const ageHpMult = (team: Team) => ageMult(team, 'hpMult')
 export const unitHpMult = (team: Team, kind: UnitKind) =>
  kind === 'villager' ? 1 : ageHpMult(team) * (kind === 'myth' ? (hasTech(team, 'divineFavor') ? 1.2 : 1) : hasTech(team, 'copperArmor') ? 1.2 : 1)
-export const buildingEffectiveMaxHp = (type: number, team: Team, level: number) =>
- Math.round(buildingMaxHp(type) * ageHpMult(team) * buildingLevelHpMult(type, level) * (hasTech(team, 'masonry') ? 1.3 : 1))
+export const buildingEffectiveMaxHp = (type: number, team: Team, level: number, towerSpec?: TowerSpec) =>
+ Math.round(buildingMaxHp(type) * ageHpMult(team) * buildingLevelHpMult(type, level) * (hasTech(team, 'masonry') ? 1.3 : 1) * (towerSpec ? TOWER_SPECS[towerSpec].hpMult : 1))
 export const techGatherMult = (team: Team, res: Resource) =>
  res === 'Food' ? (hasTech(team, 'plow') ? 1.25 : 1) : (res === 'Wood' || res === 'Stone' || res === 'Gold') && hasTech(team, 'economyTools') ? 1.25 : 1
 export const techFavorMult = (team: Team) => hasTech(team, 'divineFavor') ? 1.4 : 1
@@ -310,5 +317,6 @@ export function clearMatch() {
  for (const cd of gpCooldown) cd.heal = cd.meteor = 0
  for (const ab of teamAbilities) ab.cooldown = ab.heal = ab.meteor = 0
  for (let t = 0; t < teamTechs.length; t++) teamTechs[t] = emptyTechs()
+ teamSiegeTowerSpec.fill('')
  for (const st of stocks) st.Food = st.Wood = st.Stone = st.Gold = st.Favor = 0
 }

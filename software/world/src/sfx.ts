@@ -3,7 +3,7 @@
 
 export type SfxKind =
  | 'select' | 'cmd' | 'drop' | 'build' | 'train'
- | 'arrow' | 'hit' | 'raid' | 'ageUp' | 'heal' | 'meteor'
+ | 'arrow' | 'laser' | 'hit' | 'raid' | 'ageUp' | 'heal' | 'meteor'
  | 'victory' | 'defeat'
 
 let audioCtx: AudioContext | null = null
@@ -12,7 +12,7 @@ try { muted = localStorage.oliveBayMute === '1' } catch { }
 
 const lastPlayed: Partial<Record<SfxKind, number>> = {}
 const COOLDOWNS: Partial<Record<SfxKind, number>> = {
- arrow: 110, hit: 95, drop: 260, select: 50, cmd: 50, build: 120, train: 140
+ arrow: 110, laser: 120, hit: 95, drop: 260, select: 50, cmd: 50, build: 120, train: 140
 }
 
 function ensureCtx(): AudioContext | null {
@@ -100,6 +100,10 @@ export function playSfx(kind: SfxKind) {
   case 'arrow':
    tone(ctx, 340, 170, 0.09, 'triangle', 0.045)
    noiseBurst(ctx, 0.07, 2200, 0.03)
+   break
+  case 'laser':
+   tone(ctx, 1180, 420, 0.16, 'sawtooth', 0.055)
+   tone(ctx, 1760, 880, 0.14, 'sine', 0.045)
    break
   case 'hit':
    tone(ctx, 145, 70, 0.08, 'sawtooth', 0.05)

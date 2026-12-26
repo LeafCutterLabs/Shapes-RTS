@@ -237,9 +237,11 @@ export function spriteFor(o: WorldObj, part: Item['part'] = null): Sprite {
   return structure(o.type, hue, (o.wallMask! & 15) | (tier << 4))
  }
  if (building(o.type)) {
+  const specBits = o.towerSpec === 'oil' ? 1 : o.towerSpec === 'sun' ? 2 : 0
   const v = o.type === T.GATE ? o.axis | (tier << 1)
    : o.type === T.TOWN_CENTER ? teamAge[o.team] - 1
-   : (o.type === T.TOWER || o.type === T.HOUSE) ? tier
+   : o.type === T.TOWER ? (tier | (specBits << 2))
+   : o.type === T.HOUSE ? tier
    : 0
   return structure(o.type, hue, v)
  }

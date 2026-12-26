@@ -7,7 +7,8 @@ export type GatherResource = 'Food' | 'Wood' | 'Stone' | 'Gold'
 export type UnitKind = 'villager' | 'infantry' | 'ranged' | 'cavalry' | 'hero' | 'myth' | 'ballista' | 'catapult' | 'siege_tower' | 'trebuchet'
 export type GodPower = 'heal' | 'meteor'
 export type AbilityUpgrade = 'cooldown' | 'heal' | 'meteor'
-export type TechId = 'boilingOil' | 'longSight' | 'economyTools' | 'plow' | 'copperWeapons' | 'copperArmor' | 'masonry' | 'divineFavor' | 'siegeEngineers'
+export type TowerSpec = 'oil' | 'sun'
+export type TechId = 'longSight' | 'economyTools' | 'plow' | 'copperWeapons' | 'copperArmor' | 'masonry' | 'divineFavor' | 'siegeEngineers'
 export type Age = 1 | 2 | 3
 export type NextAge = 2 | 3
 
@@ -165,6 +166,38 @@ export const barracksTrainMult = (level: number) => level >= 3 ? 1.6 : level ===
 export const templeFavorMult = (level: number) => level >= 3 ? 1.7 : level === 2 ? 1.35 : 1
 export const towerLevelBonus = (level: number) =>
  level >= 3 ? { dmgMult: 2.1, rangeAdd: 2 } : level === 2 ? { dmgMult: 1.5, rangeAdd: 1 } : { dmgMult: 1, rangeAdd: 0 }
+export interface TowerSpecDef {
+ name: string; icon: string; wood: number; stone: number; gold: number; time: number
+ hpMult: number; dmgMult: number; rangeAdd: number; reload: number; desc: string
+}
+export const TOWER_SPECS: Record<TowerSpec, TowerSpecDef> = {
+ oil: {
+  name: 'Arrow & Oil Tower', icon: '🔥', wood: 90, stone: 60, gold: 90, time: 7,
+  hpMult: 1.3, dmgMult: 1.15, rangeAdd: 0.5, reload: 1.0,
+  desc: 'Area effect · 3-arrow volley + boiling tar AoE (+30% HP)'
+ },
+ sun: {
+  name: 'Sun Tower', icon: '☀', wood: 100, stone: 80, gold: 120, time: 8,
+  hpMult: 1.35, dmgMult: 2.1, rangeAdd: 2, reload: 0.78,
+  desc: 'Focused · giant sun mirror laser (+2 range, +110% dmg, +35% HP)'
+ }
+}
+export interface SiegeTowerSpecDef {
+ name: string; icon: string; wood: number; gold: number
+ dmgMult: number; rangeAdd: number; splash: number; desc: string
+}
+export const SIEGE_TOWER_SPECS: Record<TowerSpec, SiegeTowerSpecDef> = {
+ oil: {
+  name: 'Siege Tower: Oil & Volley', icon: '🔥', wood: 110, gold: 100,
+  dmgMult: 1.1, rangeAdd: 0.5, splash: 2.1,
+  desc: 'Area effect · splash tar volleys + close boiling oil'
+ },
+ sun: {
+  name: 'Siege Tower: Sun Beam', icon: '☀', wood: 120, gold: 120,
+  dmgMult: 1.75, rangeAdd: 1.8, splash: 0,
+  desc: 'Focused · sun mirror laser beam (+1.8 range, +75% dmg)'
+ }
+}
 export function destroyRefund(type: number) {
  const plan = planFor(type)
  return { wood: plan ? Math.floor(plan.wood * 0.5) : 0, stone: plan ? Math.floor(plan.stone * 0.5) : 0 }
@@ -344,13 +377,9 @@ export interface TechSpec {
  food: number; wood: number; stone: number; gold: number; desc: string
 }
 export const TECH_IDS: readonly TechId[] = [
- 'boilingOil', 'longSight', 'economyTools', 'plow', 'copperWeapons', 'copperArmor', 'masonry', 'divineFavor', 'siegeEngineers'
+ 'longSight', 'economyTools', 'plow', 'copperWeapons', 'copperArmor', 'masonry', 'divineFavor', 'siegeEngineers'
 ]
 export const TECH_SPECS: Record<TechId, TechSpec> = {
- boilingOil: {
-  id: 'boilingOil', name: 'Boiling Oil', icon: '🔥', buildings: [T.TOWER], age: 1,
-  food: 90, wood: 0, stone: 0, gold: 90, desc: 'Towers pour burning tar on nearby attackers'
- },
  longSight: {
   id: 'longSight', name: 'Signal Fires', icon: '👁', buildings: [T.TOWER], age: 1,
   food: 0, wood: 70, stone: 0, gold: 70, desc: '+4 tower sight · +2 TC sight · +1.5 tower range'

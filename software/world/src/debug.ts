@@ -9,7 +9,7 @@ import { lan } from './net'
 import { wallMask } from './placement'
 import { resourceHeight } from './scene'
 import { isMuted } from './sfx'
-import { game, gpCooldown, isIdleMilitary, isMilitary, myStock, objs, popCap, popUsed, stocks, teamAbilities, teamAge, teamRelics, teamTechs, units } from './state'
+import { game, gpCooldown, isIdleMilitary, isMilitary, myStock, objs, popCap, popUsed, stocks, teamAbilities, teamAge, teamRelics, teamSiegeTowerSpec, teamTechs, units } from './state'
 import type { Unit, WorldObj } from './state'
 import { controlGroups, selected, ui } from './ui'
 import { lookAtCell, toScreen, view } from './view'
@@ -21,7 +21,7 @@ const describeUnit = (u: Unit) => ({
 })
 const describeObj = (o: WorldObj) => ({
  id: o.id, type: o.type, team: o.team, name: names[o.type], x: o.x, y: o.y, w: o.w, h: o.h, axis: o.axis,
- left: o.left, maxLeft: o.maxLeft, growing: !!o.growing, hp: o.hp, maxHp: o.maxHp, level: o.level, upgrading: !!o.upgrade, site: !!o.site, queue: o.queue.slice(), autoQueue: o.autoQueue.slice(),
+ left: o.left, maxLeft: o.maxLeft, growing: !!o.growing, hp: o.hp, maxHp: o.maxHp, level: o.level, upgrading: !!o.upgrade, towerSpec: o.towerSpec ?? '', specUpgrading: o.specProg?.target ?? '', site: !!o.site, queue: o.queue.slice(), autoQueue: o.autoQueue.slice(),
  targetObj: o.targetObj ?? -1,
  ...screen(o.cx, o.cy),
  wallMask: o.type === T.WALL ? wallMask(o.x, o.y, o.team) : 0,
@@ -40,6 +40,7 @@ const describeObj = (o: WorldObj) => ({
  get gpCooldown() { return { ...gpCooldown[game.myTeam] } },
  get abilities() { return { ...teamAbilities[game.myTeam] } },
  get techs() { return { ...teamTechs[game.myTeam] } },
+ get siegeTowerSpec() { return teamSiegeTowerSpec[game.myTeam] },
  get powerPreview() { return ui.power ? { power: ui.power, radius: powerRadius(game.myTeam, ui.power), pos: ui.powerPos ? { ...ui.powerPos } : null } : null },
  get muted() { return isMuted() },
  get villagerCounts() { const { other: _, ...counts } = villagerCounts(); return counts },

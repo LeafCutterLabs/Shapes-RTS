@@ -1,12 +1,12 @@
 // The Build and Train menus at the bottom of the screen.
 import {
- ABILITY_UPGRADE_ORDER, ABILITY_UPGRADES, AGE_SPEC, BUILDING_UPGRADES, buildingUpgradeSpec, colors, destroyRefund, footprint, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, plans, T, TEAM_HUE, TECH_IDS, techsForBuilding, trainableAt, UNIT_SPECS
+ ABILITY_UPGRADE_ORDER, ABILITY_UPGRADES, AGE_SPEC, BUILDING_UPGRADES, buildingUpgradeSpec, colors, destroyRefund, footprint, MAX_ABILITY_LEVEL, MAX_BUILDING_LEVEL, MAX_QUEUE, names, plans, SIEGE_TOWER_SPECS, T, TEAM_HUE, TECH_IDS, techsForBuilding, TOWER_SPECS, trainableAt, UNIT_SPECS
 } from './config'
-import type { AbilityUpgrade, NextAge, Plan, TechSpec, UnitKind } from './config'
+import type { AbilityUpgrade, NextAge, Plan, TechSpec, TowerSpec, UnitKind } from './config'
 import { issueCmd } from './net'
 import { resourcePrism, structure, unitSprite } from './sprites'
 import type { Sprite } from './sprites'
-import { canPay, game, hasTech, objs, popCap, popUsed, teamAbilities, teamAge, teamTechs, villagerTask } from './state'
+import { canPay, game, hasTech, objs, popCap, popUsed, teamAbilities, teamAge, teamSiegeTowerSpec, teamTechs, villagerTask } from './state'
 import type { WorldObj } from './state'
 import { hasSelectedVillagers, hint, myUnits, selected, setBoxing, setPower, ui } from './ui'
 import { $ } from './view'
@@ -25,14 +25,16 @@ function iconButton(sprite: Sprite, label: string, cost: string) {
 
 // Refreshes the open menu in place, so buttons are never rebuilt under the player's finger.
 let updaters: (() => void)[] = []
-let shownSite = false, shownLevel = 1, shownAge = 1, shownAbSig = '', shownTechSig = ''
+let shownSite = false, shownLevel = 1, shownSpec = '', shownStSpec = '', shownAge = 1, shownAbSig = '', shownTechSig = ''
 const abSig = () => { const a = teamAbilities[game.myTeam]; return `${a.cooldown},${a.heal},${a.meteor}` }
 const techSig = () => TECH_IDS.map(id => teamTechs[game.myTeam][id] ? '1' : '0').join('')
 export function updateMenu() {
  if (ui.menu === 'train') {
   const b = ui.building
   if (!b || !objs.has(b.id)) { closeMenus(); return }
-  if (shownSite !== !!b.site || shownLevel !== b.level || shownTechSig !== techSig() || (b.type === T.TOWN_CENTER && (shownAge !== teamAge[game.myTeam] || shownAbSig !== abSig()))) {
+  const curSpec = b.towerSpec ? 'done:' + b.towerSpec : b.specProg ? 'prog:' + b.specProg.target : ''
+  const curSt = teamSiegeTowerSpec[game.myTeam]
+  if (shownSite !== !!b.site || shownLevel !== b.level || shownSpec !== curSpec || shownStSpec !== curSt || shownTechSig !== techSig() || (b.type === T.TOWN_CENTER && (shownAge !== teamAge[game.myTeam] || shownAbSig !== abSig()))) {
    showTrainMenu(b); return
   }
  }
@@ -247,12 +249,71 @@ function techButton(spec: TechSpec) {
  return b
 }
 
+function towerSpecButton(o: WorldObj, spec: TowerSpec) {
+ const team = game.myTeam, tier = Math.max(0, Math.min(2, o.level - 1))
+ const def = TOWER_SPECS[spec], specBits = spec === 'oil' ? 1 : 2
+ const sprite = structure(T.TOWER, TEAM_HUE[team], tier | (specBits << 2))
+ const cls = spec === 'sun' ? 'sun-btn' : 'oil-btn'
+ if (o.towerSpec === spec) {
+  const { b } = iconButton(sprite, `${def.icon} ${def.name} ✓`, def.desc)
+  b.id = 'spec_' + spec; b.className = `${cls} maxed`; b.type = 'button'; b.disabled = true
+  return b
+ }
+ const cost = { wood: def.wood, stone: def.stone, gold: def.gold }
+ const costStr = costText([[def.wood, 'w'], [def.stone, 's'], [def.gold, 'g']])
+ const { b, title } = iconButton(sprite, '', `${costStr} · ${def.desc}`)
+ const label = document.createElement('b')
+ label.className = 'age-lbl'
+ title.prepend(label)
+ b.id = 'spec_' + spec; b.className = cls; b.type = 'button'
+ b.title = `Choose ${def.name} (mutually exclusive): ${def.desc}`
+ const percent = () => `${Math.round((o.specProg?.prog ?? 0) * 100)}%`
+ b.onclick = () => {
+  if (o.specProg?.target === spec) return hint(`Upgrading to ${def.name} (${percent()})…`)
+  if (o.towerSpec || o.specProg) return
+  if (!canPay(team, cost)) return hint(`Gather ${def.wood} wood + ${def.stone} stone + ${def.gold} gold for ${def.name}.`)
+  issueCmd({ t: 'upgradeTowerSpec', team, objId: o.id, spec })
+ }
+ updaters.push(() => {
+  const active = o.specProg?.target === spec
+  b.classList.toggle('short', !active && !canPay(team, cost))
+  b.classList.toggle('active', active)
+  label.textContent = active ? `${def.name} · ${percent()}` : `${def.icon} ${def.name}`
+ })
+ return b
+}
+
+function siegeTowerSpecButton(spec: TowerSpec) {
+ const team = game.myTeam, def = SIEGE_TOWER_SPECS[spec], chosen = teamSiegeTowerSpec[team]
+ const sprite = unitSprite('siege_tower', TEAM_HUE[team], 0, 0, spec === 'oil' ? 1 : 2)
+ const cls = spec === 'sun' ? 'sun-btn' : 'oil-btn'
+ if (chosen === spec) {
+  const { b } = iconButton(sprite, `${def.icon} ${def.name} ✓`, def.desc)
+  b.id = 'siege_spec_' + spec; b.className = `${cls} maxed`; b.type = 'button'; b.disabled = true
+  return b
+ }
+ const cost = { wood: def.wood, gold: def.gold }
+ const costStr = costText([[def.wood, 'w'], [def.gold, 'g']])
+ const { b } = iconButton(sprite, `${def.icon} ${def.name}`, `${costStr} · ${def.desc}`)
+ b.id = 'siege_spec_' + spec; b.className = cls; b.type = 'button'
+ b.title = `Choose ${def.name} (mutually exclusive): ${def.desc}`
+ b.onclick = () => {
+  if (teamSiegeTowerSpec[team]) return
+  if (!canPay(team, cost)) return hint(`Gather ${def.wood} wood + ${def.gold} gold for ${def.name}.`)
+  issueCmd({ t: 'chooseSiegeTowerSpec', team, spec })
+ }
+ updaters.push(() => { b.classList.toggle('short', !canPay(team, cost)) })
+ return b
+}
+
 export function showTrainMenu(o: WorldObj) {
  stopPlacing()
  setPower(null)
  ui.building = o
  shownSite = !!o.site
  shownLevel = o.level
+ shownSpec = o.towerSpec ? 'done:' + o.towerSpec : o.specProg ? 'prog:' + o.specProg.target : ''
+ shownStSpec = teamSiegeTowerSpec[game.myTeam]
  shownAge = teamAge[game.myTeam]
  shownAbSig = abSig()
  shownTechSig = techSig()
@@ -262,6 +323,16 @@ export function showTrainMenu(o: WorldObj) {
   panel.append(...trainableAt(o.type, age).map(kind => trainButton(o, kind)))
   if (o.type === T.TOWN_CENTER && age < 3) panel.append(ageUpButton(o, (age + 1) as NextAge))
   else if (o.type !== T.TOWN_CENTER && BUILDING_UPGRADES[o.type]) panel.append(upgradeButton(o))
+  if (o.type === T.TOWER) {
+   const locked = o.towerSpec ?? o.specProg?.target
+   if (!locked || locked === 'oil') panel.append(towerSpecButton(o, 'oil'))
+   if (!locked || locked === 'sun') panel.append(towerSpecButton(o, 'sun'))
+  }
+  if (o.type === T.BLACKSMITH) {
+   const locked = teamSiegeTowerSpec[game.myTeam]
+   if (!locked || locked === 'oil') panel.append(siegeTowerSpecButton('oil'))
+   if (!locked || locked === 'sun') panel.append(siegeTowerSpecButton('sun'))
+  }
   for (const tech of techsForBuilding(o.type)) if (age >= tech.age) panel.append(techButton(tech))
   if (o.type === T.TOWN_CENTER) {
    for (const ab of ABILITY_UPGRADE_ORDER) if (age >= ABILITY_UPGRADES[ab].age) panel.append(abilityUpgradeButton(ab))

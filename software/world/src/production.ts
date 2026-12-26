@@ -1,8 +1,8 @@
 // Town Centers, Barracks and Watch Towers: training, ageing up and defensive fire.
-import { AGE_SPEC, barracksTrainMult, buildingUpgradeSpec, item, names, T, templeFavorMult, towerLevelBonus, UNIT_SPECS } from './config'
+import { AGE_SPEC, barracksTrainMult, buildingUpgradeSpec, item, names, T, templeFavorMult, TOWER_SPECS, towerLevelBonus, UNIT_SPECS } from './config'
 import type { NextAge, Team } from './config'
-import { damageUnit, distObjs, distToObj, nearestEnemyBuildingTo, nearestEnemyTo, shoot } from './combat'
-import { shockwaves, spawnBurst } from './effects'
+import { damageObj, damageUnit, distObjs, distToObj, nearestEnemyBuildingTo, nearestEnemyTo, shoot } from './combat'
+import { addBeam, shockwaves, spawnBurst } from './effects'
 import { emit } from './events'
 import { cell, idx, N } from './grid'
 import { borderCells, goCell, rallySpot, sendToGather } from './paths'
@@ -64,7 +64,7 @@ function reachAge(team: Team, age: NextAge) {
  for (const o of buildings.values()) {
   if (o.team !== team) continue
   const oldMax = o.maxHp
-  o.maxHp = buildingEffectiveMaxHp(o.type, team, o.level)
+  o.maxHp = buildingEffectiveMaxHp(o.type, team, o.level, o.towerSpec)
   if (!o.site) o.hp = Math.min(o.maxHp, Math.round(o.hp * (mult / before) + Math.max(0, o.maxHp - oldMax) * 0.5))
  }
  const tc = townCenter(team)
@@ -83,7 +83,11 @@ export function buildingArrowStats(o: WorldObj) {
  if (o.type !== T.TOWER) return base
  const b = towerLevelBonus(o.level)
  const sightRange = hasTech(o.team, 'longSight') ? 1.5 : 0
- return { range: base.range + b.rangeAdd + sightRange, reload: base.reload, dmg: Math.round(base.dmg * b.dmgMult) }
+ const spec = o.towerSpec ? TOWER_SPECS[o.towerSpec] : undefined
+ const specRange = spec?.rangeAdd ?? 0
+ const specDmg = spec?.dmgMult ?? 1
+ const reload = spec?.reload ?? base.reload
+ return { range: base.range + b.rangeAdd + sightRange + specRange, reload, dmg: Math.round(base.dmg * b.dmgMult * specDmg) }
 }
 
 function finishUpgrade(o: WorldObj) {
@@ -91,13 +95,32 @@ function finishUpgrade(o: WorldObj) {
  delete o.upgrade
  const oldMax = o.maxHp
  o.level = target
- o.maxHp = buildingEffectiveMaxHp(o.type, o.team, o.level)
+ o.maxHp = buildingEffectiveMaxHp(o.type, o.team, o.level, o.towerSpec)
  o.hp = Math.min(o.maxHp, o.hp + Math.max(0, o.maxHp - oldMax))
  spawnBurst(o.cx, o.cy - 20, '#ffdf6b', 14)
  if (o.team === game.myTeam) {
   emit.sound('ageUp')
   emit.changed()
   emit.hint(`${names[o.type]} upgraded to Lv ${o.level}!`)
+ }
+}
+
+function finishTowerSpec(o: WorldObj) {
+ const spec = o.specProg!.target
+ delete o.specProg
+ o.towerSpec = spec
+ const oldMax = o.maxHp
+ o.maxHp = buildingEffectiveMaxHp(o.type, o.team, o.level, spec)
+ o.hp = Math.min(o.maxHp, o.hp + Math.max(0, o.maxHp - oldMax))
+ const color = spec === 'sun' ? '#ffea75' : '#ff7b24'
+ spawnBurst(o.cx, o.cy - 54, color, 20)
+ shockwaves.push({ x: o.cx, y: o.cy, age: 0, dur: 0.5, maxR: 54, color })
+ if (o.team === game.myTeam) {
+  emit.sound('ageUp')
+  emit.changed()
+  emit.hint(spec === 'sun'
+   ? 'Sun Tower complete! Fires high-power focused solar beams.'
+   : 'Arrow & Oil Tower complete! Fires 3-arrow volleys & boiling tar AoE.')
  }
 }
 
@@ -116,18 +139,18 @@ function pickBuildingTarget(o: WorldObj, range: number) {
 }
 
 function defend(o: WorldObj, dt: number) {
- // Boiling Oil: towers pour burning tar onto close-range enemy attackers.
- if (o.type === T.TOWER && hasTech(o.team, 'boilingOil')) {
+ // Arrow & Oil Tower (Area Effect): pours boiling tar onto close-range enemy attackers.
+ if (o.type === T.TOWER && o.towerSpec === 'oil') {
   o.oilCd = Math.max(0, (o.oilCd ?? 0) - dt)
   if (o.oilCd <= 0) {
-   const close = units.filter(u => u.hp > 0 && isEnemy(o.team, u.team) && distToObj(u, o) <= 2.4)
+   const close = units.filter(u => u.hp > 0 && isEnemy(o.team, u.team) && distToObj(u, o) <= 2.6)
    if (close.length) {
-    o.oilCd = 1.4
-    const oilDmg = Math.round(18 * damageMult(o.team) * relicTowerMult(o.team))
+    o.oilCd = 1.3
+    const oilDmg = Math.round(20 * damageMult(o.team) * relicTowerMult(o.team))
     for (const u of close) damageUnit(u, oilDmg)
     spawnBurst(o.cx, o.cy - 10, '#ff6a1a', 12)
     spawnBurst(o.cx, o.cy - 6, '#3a2414', 6)
-    shockwaves.push({ x: o.cx, y: o.cy, age: 0, dur: 0.38, maxR: 48, color: '#ff7b24' })
+    shockwaves.push({ x: o.cx, y: o.cy, age: 0, dur: 0.38, maxR: 52, color: '#ff7b24' })
     if (o.team === game.myTeam) emit.sound('hit')
    }
   }
@@ -139,8 +162,32 @@ function defend(o: WorldObj, dt: number) {
  const target = pickBuildingTarget(o, arrows.range)
  if (!target) return
  o.fireCd = arrows.reload
+ const totalDmg = Math.round(arrows.dmg * damageMult(o.team) * relicTowerMult(o.team))
+ if (o.type === T.TOWER && o.towerSpec === 'sun') {
+  // Sun Tower (Focused): high-power focused single-target solar laser beam.
+  const tier = Math.max(0, Math.min(2, o.level - 1))
+  const mirrorH = 6 + tier * 2 + 30 + tier * 14 + 5 + tier * 0.8 + 22
+  const atUnit = 'kind' in target
+  const tx = atUnit ? target.x : target.cx, ty = atUnit ? target.y - 12 : target.cy - 18
+  addBeam(o.cx, o.cy - mirrorH, tx, ty)
+  spawnBurst(tx, ty, '#ffea75', 8)
+  if (atUnit) damageUnit(target, totalDmg)
+  else damageObj(target, totalDmg)
+  if (o.team === game.myTeam || target.team === game.myTeam) emit.sound('laser')
+  return
+ }
  const height = o.type === T.TOWER ? 46 + (o.level - 1) * 15 : 56 + (teamAge[o.team] - 1) * 14
- shoot(o, o.cx, o.cy - height, target, Math.round(arrows.dmg * damageMult(o.team) * relicTowerMult(o.team)))
+ shoot(o, o.cx, o.cy - height, target, totalDmg)
+ // Arrow & Oil Tower (Area Effect): fire 2 extra volley arrows at other enemies in range.
+ if (o.type === T.TOWER && o.towerSpec === 'oil') {
+  let extras = 0
+  for (const u of units) {
+   if (extras >= 2) break
+   if (u === target || u.hp <= 0 || !isEnemy(o.team, u.team) || distToObj(u, o) > arrows.range) continue
+   shoot(o, o.cx, o.cy - height, u, Math.round(totalDmg * 0.75))
+   extras++
+  }
+ }
 }
 
 export function tickBuildings(dt: number) {
@@ -157,6 +204,7 @@ export function tickBuildings(dt: number) {
    if (!spec) delete o.upgrade
    else if ((o.upgrade.prog += dt / spec.time) >= 1) finishUpgrade(o)
   }
+  if (o.specProg && (o.specProg.prog += dt / TOWER_SPECS[o.specProg.target].time) >= 1) finishTowerSpec(o)
   if (o.type === T.TEMPLE) addFavor(o.team, 0.35 * templeFavorMult(o.level) * techFavorMult(o.team) * dt)
   tryAutoQueue(o)
   const trainMult = (o.type === T.BARRACKS || o.type === T.BLACKSMITH) ? barracksTrainMult(o.level) : o.type === T.TEMPLE ? templeFavorMult(o.level) : 1

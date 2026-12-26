@@ -149,11 +149,15 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    face(66, [1, 0, fTop], [13, 0, fTop + 4], [27, 0, fTop + 5], [27, 0, fTop - 8], [13, 0, fTop - 9], [1, 0, fTop - 13])
   })
  } else if (t === T.TOWER) {
-  // Watch Tower: 2x2 cells = 34x34 world units; grows taller and more fortified at Lv 2 (variant=1) & Lv 3 (variant=2)
-  const tier = Math.max(0, Math.min(2, variant))
-  sp = new Sprite(86, 146, 43, 118, (c, ghost) => {
+  // Watch Tower: 2x2 cells = 34x34 world units; variant = tier (0..2) | (spec << 2) where spec: 0=base, 1=oil, 2=sun
+  const tier = Math.max(0, Math.min(2, variant & 3))
+  const spec = (variant >> 2) & 3
+  const oil = spec === 1, sun = spec === 2
+  sp = new Sprite(96, 170, 48, 140, (c, ghost) => {
    const { box, slab } = isoHelpers(c, hue, ghost)
    const gold = isoHelpers(c, 45, ghost)
+   const iron = isoHelpers(c, 22, ghost, false, 24)
+   const fire = isoHelpers(c, 24, ghost, false, 92)
    const baseW = 28 + tier * 2, baseH = 6 + tier * 2
    const shaftW = 19 + tier * 1.5, shaftH = 30 + tier * 14
    const topZ = baseH + shaftH
@@ -163,12 +167,50 @@ export function structure(t: number, hue: number, variant = 0): Sprite {
    slab(baseW, 0, baseH)
    if (tier >= 1) slab(shaftW + 4, baseH, 3.5)
    slab(shaftW, baseH, shaftH)
-   if (tier >= 1) gold.slab(rimW - 1, topZ - 1.5, 2)
+   if (oil) iron.slab(rimW, topZ - 1.8, 2.4)
+   else if (tier >= 1 || sun) gold.slab(rimW - 1, topZ - 1.5, 2)
    slab(rimW, topZ, rimH)
    for (const [mx, my] of [[-rimW / 2, -rimW / 2], [mOff, -rimW / 2], [-rimW / 2, mOff], [mOff, mOff]]) {
     box(mx, my, merlZ, 5, 5, merlH)
    }
-   if (tier >= 2) gold.slab(12, merlZ, 4)
+   if (oil) {
+    // Boiling Oil / Tar cauldron & glowing fire braziers atop the parapet
+    iron.slab(14, merlZ, 6.5)
+    fire.slab(10.5, merlZ + 6.5, 3.2)
+    for (const [bx, by] of [[-rimW / 2 + 1, -rimW / 2 + 1], [mOff + 1, mOff + 1]]) {
+     fire.box(bx, by, merlZ + merlH, 3, 3, 2.5)
+    }
+   } else if (sun) {
+    // Giant Sun Mirror dish mounted on golden cradle struts atop the tower
+    gold.slab(14, merlZ, 4)
+    gold.box(-7, -2, merlZ + 4, 3, 4, 14)
+    gold.box(4, -2, merlZ + 4, 3, 4, 14)
+    const mirrorY = -(merlZ + 22)
+    c.save()
+    c.translate(0, mirrorY)
+    c.beginPath(); c.ellipse(0, 0, 16, 13.5, -0.18, 0, Math.PI * 2)
+    c.fillStyle = ghost ? 'hsla(45 80% 70% / 0.18)' : '#d99818'
+    c.fill()
+    c.lineWidth = 1.6; c.strokeStyle = ghost ? 'hsla(45 80% 75% / 0.65)' : '#5c3906'; c.stroke()
+    c.beginPath(); c.ellipse(0.8, 0.4, 12.8, 10.6, -0.18, 0, Math.PI * 2)
+    if (ghost) {
+     c.fillStyle = 'hsla(48 90% 80% / 0.14)'
+    } else {
+     const grad = c.createRadialGradient(-2, -2, 1.5, 0.8, 0.4, 13)
+     grad.addColorStop(0, '#fffff2')
+     grad.addColorStop(0.45, '#ffeb7a')
+     grad.addColorStop(0.85, '#f5b324')
+     grad.addColorStop(1, '#c97b10')
+     c.fillStyle = grad
+    }
+    c.fill()
+    c.lineWidth = 1.1; c.strokeStyle = ghost ? 'hsla(48 90% 85% / 0.55)' : '#fff4b8'; c.stroke()
+    c.beginPath(); c.arc(1.5, 0.8, 3.2, 0, Math.PI * 2)
+    c.fillStyle = ghost ? 'hsla(48 100% 90% / 0.25)' : '#ffffff'; c.fill()
+    c.restore()
+   } else if (tier >= 2) {
+    gold.slab(12, merlZ, 4)
+   }
   })
  } else if (t === T.HOUSE) {
   // House: 2x2 cell footprint, seamless single gable growing taller on upgrade (variant 0=Lv 1, 1=Lv 2, 2=Lv 3)
@@ -646,10 +688,11 @@ const UNIT_KIND_INDEX: Record<UnitKind, number> = {
  villager: 0, infantry: 1, ranged: 2, cavalry: 3, hero: 4, myth: 5,
  ballista: 6, catapult: 7, siege_tower: 8, trebuchet: 9
 }
-export function unitSprite(kind: UnitKind, hue: number, dir = 0, anim = 0): Sprite {
+export function unitSprite(kind: UnitKind, hue: number, dir = 0, anim = 0, variant = 0): Sprite {
  const d = kind === 'villager' ? 0 : (dir & 3)
  const a = isSiegeKind(kind) ? (anim & 3) : 0
- const key = ((hue * 16 + UNIT_KIND_INDEX[kind]) * 4 + d) * 4 + a
+ const v = kind === 'siege_tower' ? (variant & 3) : 0
+ const key = (((hue * 16 + UNIT_KIND_INDEX[kind]) * 4 + d) * 4 + a) * 4 + v
  const saved = unitCache.get(key)
  if (saved) return saved
 
@@ -830,6 +873,27 @@ export function unitSprite(kind: UnitKind, hue: number, dir = 0, anim = 0): Spri
     drawSlit(c, 2.6, -7.6, 4.2, -7.6, 25, 32, d, ghost, false)
    }
    rotBox(team, -9.2, -8.2, 37.2, 18.4, 16.4, 4, d)
+   if (v === 1) {
+    // Oil & Volley Siege Tower: fiery boiling tar cauldron atop roof
+    const iron = isoHelpers(c, 22, ghost, false, 24)
+    const fire = isoHelpers(c, 24, ghost, false, 92)
+    rotBox(iron, -5.5, -5.5, 41.2, 11, 11, 5.5, d)
+    rotBox(fire, -4, -4, 46.7, 8, 8, 3, d)
+   } else if (v === 2) {
+    // Sun Siege Tower: golden solar mirror mounted atop roof
+    const gold = isoHelpers(c, 45, ghost)
+    rotBox(gold, -5, -5, 41.2, 10, 10, 4, d)
+    c.save()
+    c.translate(0, -56)
+    c.beginPath(); c.ellipse(0, 0, 11.5, 9.5, -0.15, 0, Math.PI * 2)
+    c.fillStyle = ghost ? 'hsla(45 80% 70% / 0.18)' : '#d99818'; c.fill()
+    c.lineWidth = 1.4; c.strokeStyle = ghost ? 'hsla(45 80% 75% / 0.65)' : '#5c3906'; c.stroke()
+    c.beginPath(); c.ellipse(0.6, 0.3, 8.8, 7.2, -0.15, 0, Math.PI * 2)
+    c.fillStyle = ghost ? 'hsla(48 90% 80% / 0.14)' : '#ffef8a'; c.fill()
+    c.beginPath(); c.arc(1, 0.5, 2.4, 0, Math.PI * 2)
+    c.fillStyle = ghost ? 'hsla(48 100% 90% / 0.25)' : '#ffffff'; c.fill()
+    c.restore()
+   }
    if (rampInFront) drawRamp()
   })
  } else {
