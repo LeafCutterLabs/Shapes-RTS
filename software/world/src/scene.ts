@@ -41,24 +41,35 @@ function compare(a: Item, b: Item) {
 }
 
 // ---------------------------------------------------------------- Screen-space buckets of static items
-const BUCKET = 64, COLS = 48, ROWS = 30
+const BUCKET = 64, COLS = 68, ROWS = 36
+const HALF_COLS = COLS >> 1, HALF_ROWS = ROWS >> 1
 const buckets: Item[][] = Array.from({ length: COLS * ROWS }, () => [])
-const bucketAt = (v: number, size: number) => Math.max(0, Math.min(size - 1, Math.floor(v / BUCKET) + size / 2))
+const bucketAt = (v: number, size: number, half: number) => Math.max(0, Math.min(size - 1, Math.floor(v / BUCKET) + half))
 let mark = 0
 function eachBucket(it: Item, visit: (bucket: Item[]) => void) {
- const c2 = bucketAt(it.sx2, COLS), r2 = bucketAt(it.sy2, ROWS)
- for (let r = bucketAt(it.sy1, ROWS); r <= r2; r++) for (let c = bucketAt(it.sx1, COLS); c <= c2; c++) visit(buckets[r * COLS + c])
+ const c2 = bucketAt(it.sx2, COLS, HALF_COLS), r2 = bucketAt(it.sy2, ROWS, HALF_ROWS)
+ for (let r = bucketAt(it.sy1, ROWS, HALF_ROWS); r <= r2; r++) {
+  const row = r * COLS
+  for (let c = bucketAt(it.sx1, COLS, HALF_COLS); c <= c2; c++) visit(buckets[row + c])
+ }
 }
 /** Calls `visit` once for each static item overlapping `it`. */
 function eachOverlap(it: Item, visit: (other: Item) => void) {
  mark++
- eachBucket(it, bucket => {
-  for (const other of bucket) {
-   if (other.mark === mark) continue
-   other.mark = mark
-   if (other !== it && overlaps(it, other)) visit(other)
+ const c1 = bucketAt(it.sx1, COLS, HALF_COLS), c2 = bucketAt(it.sx2, COLS, HALF_COLS)
+ const r1 = bucketAt(it.sy1, ROWS, HALF_ROWS), r2 = bucketAt(it.sy2, ROWS, HALF_ROWS)
+ for (let r = r1; r <= r2; r++) {
+  const row = r * COLS
+  for (let c = c1; c <= c2; c++) {
+   const bucket = buckets[row + c]
+   for (let k = 0; k < bucket.length; k++) {
+    const other = bucket[k]
+    if (other.mark === mark) continue
+    other.mark = mark
+    if (other !== it && overlaps(it, other)) visit(other)
+   }
   }
- })
+ }
 }
 const drop = <V>(list: V[], v: V) => { const k = list.indexOf(v); if (k >= 0) list.splice(k, 1) }
 
@@ -162,38 +173,58 @@ export function visibleItems(): Item[] {
  const halfW = view.w / 2 / view.zoom + 8, halfH = view.h / 2 / view.zoom + 8 + (game.heights ? LEVEL * MAX_HEIGHT : 0)
  const L = view.x - halfW, R = view.x + halfW, U = view.y - halfH, D = view.y + halfH
 
+ // Reset order only for items visible last frame (O(visible) instead of O(all statics)).
+ for (let i = 0; i < sorted.length; i++) sorted[i].order = -1
  visible.length = moving.length = sorted.length = 0
- for (const it of statics) {
-  it.order = -1
-  if (it.o && !isObjExplored(it.o)) continue
-  if (it.sx2 >= L && it.sx1 <= R && it.sy2 >= U && it.sy1 <= D) visible.push(it)
+
+ // Query only the screen-space buckets overlapping the viewport.
+ mark++
+ const c1 = bucketAt(L, COLS, HALF_COLS), c2 = bucketAt(R, COLS, HALF_COLS)
+ const r1 = bucketAt(U, ROWS, HALF_ROWS), r2 = bucketAt(D, ROWS, HALF_ROWS)
+ for (let r = r1; r <= r2; r++) {
+  const row = r * COLS
+  for (let c = c1; c <= c2; c++) {
+   const bucket = buckets[row + c]
+   for (let k = 0; k < bucket.length; k++) {
+    const it = bucket[k]
+    if (it.mark === mark) continue
+    it.mark = mark
+    if (it.sx2 < L || it.sx1 > R || it.sy2 < U || it.sy1 > D) continue
+    if (it.o && !isObjExplored(it.o)) continue
+    visible.push(it)
+   }
+  }
  }
  if (!game.editing) {
-  units.forEach((u, k) => {
-   if (!isUnitVisible(u)) return
+  for (let k = 0; k < units.length; k++) {
+   const u = units[k]
+   const { x, y } = u.shown, big = isSiegeKind(u.kind)
+   const sx1 = x - (big ? 40 : 27), sx2 = x + (big ? 40 : 29), sy1 = y - (big ? 72 : 56), sy2 = y + (big ? 20 : 15)
+   if (sx2 < L || sx1 > R || sy2 < U || sy1 > D) continue
+   if (!isUnitVisible(u)) continue
    const it = unitItems[k] ??= newItem()
    it.u = u; it.h = null
    // Covers the sprite, its weapon, carried cargo, shadow and selection ring.
-   const { x, y } = u.shown, big = isSiegeKind(u.kind)
-   it.sx1 = x - (big ? 40 : 27); it.sx2 = x + (big ? 40 : 29); it.sy1 = y - (big ? 72 : 56); it.sy2 = y + (big ? 20 : 15)
-   if (it.sx2 < L || it.sx1 > R || it.sy2 < U || it.sy1 > D) return
+   it.sx1 = sx1; it.sx2 = sx2; it.sy1 = sy1; it.sy2 = sy2
    const gx = toGridX(x, y), gy = toGridY(x, y)
    it.x1 = gx + 0.25; it.x2 = gx + 0.75; it.y1 = gy + 0.25; it.y2 = gy + 0.75
    it.depth = y
    visible.push(it)
-  })
-  herds.forEach((h, k) => {
-   if (!isHerdVisible(h)) return
+  }
+  for (let k = 0; k < herds.length; k++) {
+   const h = herds[k]
+   const { x, y } = h.shown
+   const sx1 = x - 18, sx2 = x + 18, sy1 = y - 24, sy2 = y + 12
+   if (sx2 < L || sx1 > R || sy2 < U || sy1 > D) continue
+   if (!isHerdVisible(h)) continue
    const it = herdItems[k] ??= newItem()
    it.u = null; it.h = h
-   const { x, y } = h.shown
-   it.sx1 = x - 18; it.sx2 = x + 18; it.sy1 = y - 24; it.sy2 = y + 12
-   if (it.sx2 < L || it.sx1 > R || it.sy2 < U || it.sy1 > D) return
+   it.sx1 = sx1; it.sx2 = sx2; it.sy1 = sy1; it.sy2 = sy2
    const gx = toGridX(x, y), gy = toGridY(x, y)
    it.x1 = gx + 0.25; it.x2 = gx + 0.75; it.y1 = gy + 0.25; it.y2 = gy + 0.75
    it.depth = y
    visible.push(it)
-  })
+  }
  }
 
  // Sort by depth using packed numbers: depth in the high digits, position in the low ones.
@@ -209,7 +240,12 @@ export function visibleItems(): Item[] {
   if (it.u || it.h) { it.over.length = 0; moving.push(it) } else it.units.length = 0
  }
 
- for (const it of sorted) if (it.o) for (const next of it.over) if (next.order >= 0) next.waiting++
+ for (let i = 0; i < n; i++) {
+  const it = sorted[i]
+  if (!it.o) continue
+  const over = it.over
+  for (let j = 0; j < over.length; j++) if (over[j].order >= 0) over[j].waiting++
+ }
  for (let i = 0; i < moving.length; i++) {
   const a = moving[i]
   const link = (b: Item) => {
@@ -222,16 +258,23 @@ export function visibleItems(): Item[] {
  }
 
  visible.length = 0
- const release = (it: Item) => { if (it.order >= 0 && --it.waiting === 0) push(it.order) }
- for (const it of sorted) if (!it.waiting) push(it.order)
+ for (let i = 0; i < n; i++) if (!sorted[i].waiting) push(i)
  while (heap.length) {
   const it = sorted[pop()]
   visible.push(it)
-  it.over.forEach(release)
-  it.units.forEach(release)
+  const over = it.over
+  for (let j = 0; j < over.length; j++) {
+   const next = over[j]
+   if (next.order >= 0 && --next.waiting === 0) push(next.order)
+  }
+  const ulist = it.units
+  for (let j = 0; j < ulist.length; j++) {
+   const next = ulist[j]
+   if (next.order >= 0 && --next.waiting === 0) push(next.order)
+  }
  }
  // Overlap cycles shouldn't happen, but never let one hide something.
- if (visible.length < n) for (const it of sorted) if (it.waiting > 0) visible.push(it)
+ if (visible.length < n) for (let i = 0; i < n; i++) if (sorted[i].waiting > 0) visible.push(sorted[i])
  return visible
 }
 
@@ -274,11 +317,24 @@ export function spriteFor(o: WorldObj, part: Item['part'] = null): Sprite {
 
 /** The building or resource drawn at a world point, or failing that, the one standing on that cell. */
 export function objectAt(x: number, y: number): WorldObj | null {
+ if (syncedVersion !== game.mapVersion) syncStatics()
+ const liftPad = game.heights ? MAX_HEIGHT * LEVEL + 2 : 1
+ const c = bucketAt(x, COLS, HALF_COLS)
+ const r1 = bucketAt(y - liftPad, ROWS, HALF_ROWS), r2 = bucketAt(y + liftPad, ROWS, HALF_ROWS)
  let hit: WorldObj | null = null
- for (const o of objs.values()) {
-  if (hit && o.cy < hit.cy) continue
-  const sp = spriteFor(o), dx = x - o.cx + sp.ox, dy = y - o.cy + lift(o.cx, o.cy) + sp.oy
-  if (dx >= 0 && dy >= 0 && dx < sp.w + 1 && dy < sp.h + 1 && sp.hit(dx, dy)) hit = o
+ mark++
+ for (let r = r1; r <= r2; r++) {
+  const bucket = buckets[r * COLS + c]
+  for (let k = 0; k < bucket.length; k++) {
+   const it = bucket[k]
+   if (it.mark === mark) continue
+   it.mark = mark
+   const o = it.o
+   if (!o || (hit && o.cy < hit.cy)) continue
+   if (x < it.sx1 || x > it.sx2 + 1) continue
+   const sp = spriteFor(o), dx = x - o.cx + sp.ox, dy = y - o.cy + lift(o.cx, o.cy) + sp.oy
+   if (dx >= 0 && dy >= 0 && dx < sp.w + 1 && dy < sp.h + 1 && sp.hit(dx, dy)) hit = o
+  }
  }
  return hit ?? objs.get(occ[groundCell(x, y)]) ?? null
 }

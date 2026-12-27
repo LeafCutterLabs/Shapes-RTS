@@ -970,15 +970,18 @@ export function drawFuelSprite(
  const clamped = Math.max(0.03, Math.min(1, frac))
  // 1. Always show the full ghost/wireframe shell so the 100% size and hitbox stay readable
  ctx.drawImage(sp.shell, dx, dy, sp.w, sp.h)
- // 2. Clip and draw the solid filled portion from bottom up to the fuel level
+ // 2. Draw the solid filled portion from bottom up to the fuel level using source-rect slicing (avoids clip path overhead).
  const [top, bottom] = sp.fillRange, cutY = bottom - (bottom - top) * clamped
+ const dh = sp.h - cutY
+ if (dh <= 0) return
+ const sy = cutY * SCALE, sh = sp.image.height - sy
+ if (!flash && !pulse) {
+  ctx.drawImage(sp.image, 0, sy, sp.image.width, sh, dx, dy + cutY, sp.w, dh)
+  return
+ }
  ctx.save()
- ctx.beginPath()
- ctx.rect(dx, dy + cutY, sp.w, sp.h - cutY)
- ctx.clip()
- if (pulse) ctx.filter = 'brightness(1.25)'
- else if (flash) ctx.filter = 'brightness(1.45)'
- ctx.drawImage(sp.image, dx, dy, sp.w, sp.h)
+ ctx.filter = pulse ? 'brightness(1.25)' : 'brightness(1.45)'
+ ctx.drawImage(sp.image, 0, sy, sp.image.width, sh, dx, dy + cutY, sp.w, dh)
  ctx.restore()
 }
 

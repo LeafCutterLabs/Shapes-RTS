@@ -3,7 +3,7 @@ import { abilityHealStats, abilityMeteorStats, AGE_NAME, AGE_ROMAN, RELIC_SPECS,
 import type { GodPower, Resource } from './config'
 import { cooldownRate, GOD_POWERS } from './combat'
 import { closeMenus, updateMenu } from './menus'
-import { canPay, game, gpCooldown, isIdleMilitary, isMilitary, myStock, popCap, popUsed, teamAbilities, teamAge, teamRelics, townCenter, units, villagerTask } from './state'
+import { buildings, canPay, game, gpCooldown, isIdleMilitary, isMilitary, myStock, popCap, popUsed, teamAbilities, teamAge, teamRelics, townCenter, units, villagerTask } from './state'
 import type { VillagerTask } from './state'
 import { controlGroups, hint, selectControlGroup, selected, setBoxing, ui } from './ui'
 import { $, lookAt, zoomTo } from './view'
@@ -52,7 +52,20 @@ export function syncHud() {
   }
   return
  }
- const team = game.myTeam, used = popUsed(team), cap = popCap(team), counts = villagerCounts(), age = teamAge[team]
+ const team = game.myTeam, age = teamAge[team]
+ // Single pass over units for pop, villager job counts, and military counts.
+ const counts: Record<VillagerTask, number> = { Food: 0, Wood: 0, Stone: 0, Gold: 0, Favor: 0, build: 0, idle: 0, other: 0 }
+ let livingPop = 0, milTotal = 0, milIdle = 0
+ for (let i = 0; i < units.length; i++) {
+  const u = units[i]
+  if (u.team !== team) continue
+  if (!(u.illusionLeft && u.illusionLeft > 0)) livingPop++
+  if (u.kind === 'villager') counts[villagerTask(u)]++
+  else { milTotal++; if (isIdleMilitary(u)) milIdle++ }
+ }
+ let queuedPop = 0
+ for (const o of buildings.values()) if (o.team === team) queuedPop += o.queue.length
+ const used = livingPop + queuedPop, cap = popCap(team)
  text('popVal', `${used}/${cap}`)
  toggle('popChip', 'full', used >= cap)
  for (const r of RESOURCES) {
@@ -72,28 +85,38 @@ export function syncHud() {
  }
  text('idleCount', String(counts.idle))
  visible('idleFlag', !game.editing && counts.idle > 0)
- const mil = militaryCounts()
- text('idleMilCount', String(mil.idle))
- visible('idleMilFlag', !game.editing && mil.idle > 0)
- visible('allMil', !game.editing && mil.total > 0)
- show('allMil.n', mil.total, n => {
+ text('idleMilCount', String(milIdle))
+ visible('idleMilFlag', !game.editing && milIdle > 0)
+ visible('allMil', !game.editing && milTotal > 0)
+ show('allMil.n', milTotal, n => {
   $('allMil').innerHTML = `🛡<span class=sr-only> Army (${n})</span><span class=mini-n>${n}</span>`
  })
  visible('atkMove', !game.editing && selected.size > 0)
  toggle('atkMove', 'active', ui.attackMove)
  visible('roamBtn', !game.editing && selected.size > 0)
- toggle('roamBtn', 'active', selected.size > 0 && [...selected].some(u => u.roaming))
+ let anyRoaming = false, selMilCount = 0, allAgg = true, allDef = true, allHold = true
+ const selIds: number[] = []
+ for (const u of selected) {
+  selIds.push(u.id)
+  if (u.roaming) anyRoaming = true
+  if (u.team === team && isMilitary(u)) {
+   selMilCount++
+   if (u.stance !== 'aggressive') allAgg = false
+   if (u.stance !== 'defensive') allDef = false
+   if (u.stance !== 'stand') allHold = false
+  }
+ }
+ toggle('roamBtn', 'active', anyRoaming)
  visible('killBtn', !game.editing && selected.size > 0)
- const selSig = [...selected].map(u => u.id).sort((a, b) => a - b).join(',')
+ const selSig = selIds.length ? selIds.sort((a, b) => a - b).join(',') : ''
  show('killBtn.sel', selSig, () => {
   const b = $('killBtn')
   if (b.classList.contains('confirming')) { b.classList.remove('confirming'); b.textContent = '🗑' }
  })
- const selMil = [...selected].filter(u => u.team === game.myTeam && isMilitary(u))
- visible('stances', !game.editing && selMil.length > 0)
- toggle('stanceAgg', 'active', selMil.length > 0 && selMil.every(u => u.stance === 'aggressive'))
- toggle('stanceDef', 'active', selMil.length > 0 && selMil.every(u => u.stance === 'defensive'))
- toggle('stanceHold', 'active', selMil.length > 0 && selMil.every(u => u.stance === 'stand'))
+ visible('stances', !game.editing && selMilCount > 0)
+ toggle('stanceAgg', 'active', selMilCount > 0 && allAgg)
+ toggle('stanceDef', 'active', selMilCount > 0 && allDef)
+ toggle('stanceHold', 'active', selMilCount > 0 && allHold)
  const grpKey = controlGroups.map((g, n) => n > 0 && g.size ? `${n}:${g.size}` : '').filter(Boolean).join(',')
  show('groups.sig', game.editing ? '' : grpKey, sig => {
   const box = $('groups')

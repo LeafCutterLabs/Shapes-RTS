@@ -1,8 +1,8 @@
 // The small map in the corner. Tap or drag on it to move the camera.
 import { building, colors, isTreeType, T, TEAM_CSS } from './config'
 import { fogVersion, getFogCanvas, isHerdVisible, isObjExplored, isUnitVisible } from './fog'
-import { count, N, CELL, px, py } from './grid'
-import { game, herds, objs, units } from './state'
+import { count, N, CELL } from './grid'
+import { buildings, game, herds, objs, units } from './state'
 import { PALETTE } from './terrain'
 import { $, pan, view } from './view'
 
@@ -20,15 +20,30 @@ function diamond(c: CanvasRenderingContext2D, x: number, y: number, rx: number, 
 // Painted to their own canvas, and only again when something on the map appears or disappears.
 const ground = document.createElement('canvas'), bg = ground.getContext('2d')!
 ground.width = W; ground.height = H
+const terrainTex = document.createElement('canvas'), tctx = terrainTex.getContext('2d')!
+let terrainImg: ImageData | null = null, terrainU32: Uint32Array | null = null
+// Precomputed little-endian ABGR colors matching PALETTE = ['#9eb65d', '#e5bd80', '#f4d391', '#389fae']
+const PALETTE_U32 = new Uint32Array(PALETTE.map(hex => {
+ const r = parseInt(hex.slice(1, 3), 16), gr = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16)
+ return (255 << 24) | (b << 16) | (gr << 8) | r
+}))
 let groundVersion = -1, groundAt = 0
 function paintGround() {
  S = W / (N * CELL * 2)
  bg.clearRect(0, 0, W, H)
- const cell = CELL * S + 0.6
- for (let i = 0; i < count; i++) {
-  bg.fillStyle = PALETTE[game.terrain[i]]
-  diamond(bg, mx(px(i)), my(py(i)), cell, cell / 2); bg.fill()
+ if (terrainTex.width !== N) {
+  terrainTex.width = terrainTex.height = N
+  terrainImg = tctx.createImageData(N, N)
+  terrainU32 = new Uint32Array(terrainImg.data.buffer)
  }
+ const land = game.terrain, u32 = terrainU32!
+ for (let i = 0; i < count; i++) u32[i] = PALETTE_U32[land[i]]
+ tctx.putImageData(terrainImg!, 0, 0)
+ bg.save()
+ bg.transform(CELL * S, CELL * S / 2, -CELL * S, CELL * S / 2, W / 2, H / 2 - N * (CELL * S / 2))
+ bg.imageSmoothingEnabled = false
+ bg.drawImage(terrainTex, -0.5, -0.5)
+ bg.restore()
  for (const o of objs.values()) {
   if (!isObjExplored(o)) continue
   const built = building(o.type), half = (o.w + o.h) / 2 * CELL * S
@@ -52,7 +67,7 @@ function findAlerts(now: number) {
  while (alerts.length && now - alerts[0].at > ALERT) alerts.shift()
  const add = (x: number, y: number) => { if (!alerts.some(a => Math.hypot(a.x - x, a.y - y) < 160)) alerts.push({ x, y, at: now }) }
  for (const u of units) if (u.team === game.myTeam && u.flash > 0) add(u.x, u.y)
- for (const o of objs.values()) if (o.team === game.myTeam && o.flash > 0) add(o.cx, o.cy)
+ for (const o of buildings.values()) if (o.team === game.myTeam && o.flash > 0) add(o.cx, o.cy)
 }
 
 // ----------------------------------------------------------------

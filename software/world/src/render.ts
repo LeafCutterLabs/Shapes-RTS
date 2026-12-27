@@ -31,7 +31,10 @@ function ring(x: number, y: number, rx: number, ry: number) {
 function diamond(ax: number, ay: number, w: number, h: number, fill: string, stroke: string) {
  const x0 = ax - 0.5, y0 = ay - 0.5
  ctx.beginPath()
- for (const [gx, gy] of [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]) ctx.lineTo(gxToPx(gx, gy), gyToPy(gx, gy))
+ ctx.moveTo(gxToPx(x0, y0), gyToPy(x0, y0))
+ ctx.lineTo(gxToPx(x0 + w, y0), gyToPy(x0 + w, y0))
+ ctx.lineTo(gxToPx(x0 + w, y0 + h), gyToPy(x0 + w, y0 + h))
+ ctx.lineTo(gxToPx(x0, y0 + h), gyToPy(x0, y0 + h))
  ctx.closePath()
  ctx.fillStyle = fill; ctx.fill()
  ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke()
@@ -91,7 +94,8 @@ function drawLevelPips(o: WorldObj, sp: Sprite) {
  }
 }
 
-const cargoCube = (r: Resource) => resourcePrism(6.5, 6.5, 6.5, cargoColors[r])
+const cargoCache: Partial<Record<Resource, Sprite>> = {}
+const cargoCube = (r: Resource) => cargoCache[r] ??= resourcePrism(6.5, 6.5, 6.5, cargoColors[r])
 function drawUnit(u: Unit, now: number) {
  const { x, y, bob } = u.shown, big = u.kind === 'myth' || isSiegeKind(u.kind)
  if (selected.has(u)) { disc(x, y, big ? 15 : 10.5, '#fffac6'); disc(x, y, big ? 12.5 : 8.5, '#2582a2') }
@@ -324,22 +328,24 @@ function drawTornadoesAndStorms() {
 const flight = (p: { t: number; dur: number }) => Math.max(0, Math.min(1, (p.t - drawDelay()) / p.dur))
 
 function drawProjectiles() {
- for (const p of projectiles) {
+ for (let i = 0; i < projectiles.length; i++) {
+  const p = projectiles[i]
   const arc = p.kind === 'fireboulder' ? 84 : p.kind === 'boulder' ? 56 : p.kind === 'bolt' ? 14 : 26
-  const at = (f: number): [number, number] => [p.sx + (p.tx - p.sx) * f, p.sy + (p.ty - p.sy) * f - Math.sin(f * Math.PI) * arc]
-  const f = flight(p), [x, y] = at(f)
+  const f = flight(p), dx = p.tx - p.sx, dy = p.ty - p.sy
+  const x = p.sx + dx * f, y = p.sy + dy * f - Math.sin(f * Math.PI) * arc
   if (p.kind === 'boulder' || p.kind === 'fireboulder') {
-   const fire = p.kind === 'fireboulder'
+   const fire = p.kind === 'fireboulder', tf = Math.max(0, f - 0.16)
    ctx.strokeStyle = fire ? '#ff9c38aa' : '#9aa4b266'
    ctx.lineWidth = fire ? 6.5 : 3.5
-   ctx.beginPath(); ctx.moveTo(...at(Math.max(0, f - 0.16))); ctx.lineTo(x, y); ctx.stroke()
+   ctx.beginPath(); ctx.moveTo(p.sx + dx * tf, p.sy + dy * tf - Math.sin(tf * Math.PI) * arc); ctx.lineTo(x, y); ctx.stroke()
    ctx.fillStyle = fire ? '#ff5722' : '#6c7585'
    ctx.beginPath(); ctx.arc(x, y, fire ? 6.2 : 4.6, 0, TAU); ctx.fill()
    ctx.strokeStyle = fire ? '#fff199' : '#323842'; ctx.lineWidth = 1.2; ctx.stroke()
   } else {
+   const tf = Math.max(0, f - (p.kind === 'bolt' ? 0.16 : 0.12))
    ctx.lineWidth = p.kind === 'bolt' ? 3.2 : 2.4
    ctx.strokeStyle = p.color
-   ctx.beginPath(); ctx.moveTo(...at(Math.max(0, f - (p.kind === 'bolt' ? 0.16 : 0.12)))); ctx.lineTo(x, y); ctx.stroke()
+   ctx.beginPath(); ctx.moveTo(p.sx + dx * tf, p.sy + dy * tf - Math.sin(tf * Math.PI) * arc); ctx.lineTo(x, y); ctx.stroke()
   }
  }
 }
@@ -353,22 +359,22 @@ function drawParticles() {
 }
 
 function drawMeteors() {
- for (const m of meteors) {
-  const f = flight(m), tail = Math.max(0, f - 0.35), grow = 1 - 0.15 * f
-  const at = (t: number): [number, number] => [m.sx + (m.tx - m.sx) * t, m.sy + (m.ty - m.sy) * t]
+ for (let i = 0; i < meteors.length; i++) {
+  const m = meteors[i], f = flight(m), tail = Math.max(0, f - 0.35), grow = 1 - 0.15 * f
+  const dx = m.tx - m.sx, dy = m.ty - m.sy
+  const fx = m.sx + dx * f, fy = m.sy + dy * f
   ctx.save()
   ctx.strokeStyle = '#ff6238cc'; ctx.lineWidth = 2.4; ctx.setLineDash([6, 4])
   ring(m.tx, m.ty, m.radius * grow, (m.radius / AREA_SQUASH) * grow)
   ctx.setLineDash([])
   ctx.strokeStyle = '#ff9c38aa'; ctx.lineWidth = 11; ctx.lineCap = 'round'
-  ctx.beginPath(); ctx.moveTo(...at(tail)); ctx.lineTo(...at(f)); ctx.stroke()
-  for (const [r, color] of [[12, '#ff5722'], [6.5, '#fff199']] as const) {
-   ctx.fillStyle = color; ctx.beginPath(); ctx.arc(...at(f), r, 0, TAU); ctx.fill()
-  }
+  ctx.beginPath(); ctx.moveTo(m.sx + dx * tail, m.sy + dy * tail); ctx.lineTo(fx, fy); ctx.stroke()
+  ctx.fillStyle = '#ff5722'; ctx.beginPath(); ctx.arc(fx, fy, 12, 0, TAU); ctx.fill()
+  ctx.fillStyle = '#fff199'; ctx.beginPath(); ctx.arc(fx, fy, 6.5, 0, TAU); ctx.fill()
   ctx.restore()
  }
- for (const s of shockwaves) {
-  const f = s.age / s.dur
+ for (let i = 0; i < shockwaves.length; i++) {
+  const s = shockwaves[i], f = s.age / s.dur
   ctx.globalAlpha = 1 - f; ctx.strokeStyle = s.color; ctx.lineWidth = 5 * (1 - f) + 1.5
   ring(s.x, s.y, s.maxR * f, s.maxR * 0.5 * f)
  }
@@ -581,11 +587,15 @@ export function drawFrame(now: number, marquee: { x: number; y: number; w: numbe
  drawPings()
  drawHealSprings()
  drawPowerZonesAndTraps()
- if (!(flatView() && relief.sculpt)) for (const it of visibleItems()) {
-  const dy = it.o ? lift(it.o.cx, it.o.cy) : it.u ? lift(it.u.shown.x, it.u.shown.y) : lift(it.h!.shown.x, it.h!.shown.y)
-  if (dy) ctx.translate(0, -dy)
-  drawItem(it, now)
-  if (dy) ctx.translate(0, dy)
+ if (!(flatView() && relief.sculpt)) {
+  const items = visibleItems(), useLift = !!game.heights && !flatView()
+  for (let i = 0; i < items.length; i++) {
+   const it = items[i]
+   const dy = useLift ? (it.o ? lift(it.o.cx, it.o.cy) : it.u ? lift(it.u.shown.x, it.u.shown.y) : lift(it.h!.shown.x, it.h!.shown.y)) : 0
+   if (dy) ctx.translate(0, -dy)
+   drawItem(it, now)
+   if (dy) ctx.translate(0, dy)
+  }
  }
  drawHover()
  drawFogOfWar()

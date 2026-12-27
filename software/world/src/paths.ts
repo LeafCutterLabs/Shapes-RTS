@@ -106,17 +106,23 @@ export function pathToCell(from: number, to: number, team: Team): number[] | nul
  return search(from, team)
 }
 
-/** Walkable cells touching an object's sides. */
+/** Walkable cells touching an object's sides (walks only the 4 perimeter edges, zero duplicates). */
 export function borderCells(o: WorldObj, team: Team): number[] {
  const pass = passable(team), out: number[] = []
- const add = (x: number, y: number) => {
-  if (!valid(x, y)) return
-  if (x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) return
-  const i = idx(x, y)
-  if (pass[i] && !out.includes(i)) out.push(i)
+ const x0 = o.x, x1 = o.x + o.w - 1, y0 = o.y, y1 = o.y + o.h - 1
+ if (y0 > 0) {
+  const row = (y0 - 1) * N
+  for (let x = x0; x <= x1; x++) if (pass[row + x]) out.push(row + x)
  }
- for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) {
-  add(x - 1, y); add(x + 1, y); add(x, y - 1); add(x, y + 1)
+ if (y1 + 1 < N) {
+  const row = (y1 + 1) * N
+  for (let x = x0; x <= x1; x++) if (pass[row + x]) out.push(row + x)
+ }
+ if (x0 > 0) {
+  for (let y = y0; y <= y1; y++) { const i = y * N + x0 - 1; if (pass[i]) out.push(i) }
+ }
+ if (x1 + 1 < N) {
+  for (let y = y0; y <= y1; y++) { const i = y * N + x1 + 1; if (pass[i]) out.push(i) }
  }
  return out
 }
@@ -164,17 +170,28 @@ export function goHerdCell(h: Herd, to: number) {
  return true
 }
 
+// Stamped crowd buffer: O(1) clear instead of filling all `capacity` entries on every path call.
+const crowd = new Uint16Array(capacity), crowdMark = new Int32Array(capacity)
+let crowdStamp = 0
+function fillCrowd(skip: Unit) {
+ const st = ++crowdStamp
+ for (let k = 0; k < units.length; k++) {
+  const v = units[k]
+  if (v === skip) continue
+  const c = v.route.length ? v.route[v.route.length - 1] : cellOf(v)
+  if (c < 0) continue
+  if (crowdMark[c] !== st) { crowdMark[c] = st; crowd[c] = 1 } else crowd[c]++
+ }
+ return st
+}
+const crowdAt = (c: number, st: number) => crowdMark[c] === st ? crowd[c] : 0
+
 /** Picks the nearest uncrowded walkable cell around `ci` so units rallying to a spot spread out cleanly. */
 export function rallySpot(u: Unit, ci: number): number {
  if (ci < 0) return ci
  const from = cellOf(u)
  if (from < 0) return ci
- crowd.fill(0)
- for (const v of units) {
-  if (v === u) continue
-  const c = v.route.length ? v.route[v.route.length - 1] : cellOf(v)
-  if (c >= 0) crowd[c]++
- }
+ const st = fillCrowd(u)
  const gx = X(ci), gy = Y(ci)
  let best = ci, bestScore = Infinity
  for (let r = 0; r <= 6; r++) {
@@ -182,7 +199,7 @@ export function rallySpot(u: Unit, ci: number): number {
    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !valid(gx + dx, gy + dy)) continue
    const i = idx(gx + dx, gy + dy)
    if (!walkable(i, u.team) || (i !== from && !connected(from, i, u.team))) continue
-   const score = crowd[i] * 100 + Math.hypot(dx, dy)
+   const score = crowdAt(i, st) * 100 + Math.sqrt(dx * dx + dy * dy)
    if (score < bestScore) { bestScore = score; best = i }
   }
   if (bestScore < 100) break // found an empty cell in this ring
@@ -190,18 +207,16 @@ export function rallySpot(u: Unit, ci: number): number {
  return best
 }
 
-const crowd = new Uint16Array(capacity)
 /** Walks to the side of an object, preferring near and uncrowded spots. */
 export function goObj(u: Unit, o: WorldObj) {
  const from = cellOf(u), borders = borderCells(o, u.team)
  if (!borders.length || from < 0) return false
- crowd.fill(0)
- for (const v of units) {
-  const c = v === u ? -1 : v.route.length ? v.route[v.route.length - 1] : cellOf(v)
-  if (c >= 0) crowd[c]++
- }
+ const st = fillCrowd(u)
  const fx = X(from), fy = Y(from)
- const ranked = borders.map(i => ({ i, score: Math.hypot(X(i) - fx, Y(i) - fy) + crowd[i] * 2.8 })).sort((a, b) => a.score - b.score)
+ const ranked = borders.map(i => {
+  const dx = X(i) - fx, dy = Y(i) - fy
+  return { i, score: Math.sqrt(dx * dx + dy * dy) + crowdAt(i, st) * 2.8 }
+ }).sort((a, b) => a.score - b.score)
  for (const { i } of ranked.slice(0, 6)) {
   const p = pathToCell(from, i, u.team)
   if (p) { assignRoute(u, p); return true }
@@ -236,21 +251,27 @@ export function stepUnitsOff(o: WorldObj) {
 
 /** True if a unit can walk the straight line without clipping a corner. */
 export function clearLine(x: number, y: number, tx: number, ty: number, team: Team) {
- const pass = passable(team)
- const open = (wx: number, wy: number) => {
-  const a = Math.round(toGridX(wx, wy)), b = Math.round(toGridY(wx, wy))
-  return a >= 0 && a < N && b >= 0 && b < N && pass[b * N + a] === 1
- }
- let last = cell(x, y)
- const steps = Math.ceil(Math.hypot(tx - x, ty - y) / 3)
+ const pass = passable(team), heights = game.heights
+ const ddx = tx - x, ddy = ty - y
+ const steps = Math.ceil(Math.sqrt(ddx * ddx + ddy * ddy) / 3)
+ if (steps <= 0) return true
+ let last = heights ? cell(x, y) : 0
+ const invSteps = 1 / steps
  for (let k = 1; k <= steps; k++) {
-  const a = x + (tx - x) * k / steps, b = y + (ty - y) * k / steps
-  if (game.heights) {
+  const f = k * invSteps, a = x + ddx * f, b = y + ddy * f
+  if (heights) {
    const next = cell(a, b)
-   if (!canStep(last, next)) return false
+   if (next < 0 || last < 0 || Math.abs(heights[last] - heights[next]) > MAX_STEP) return false
    last = next
   }
-  if (!open(a - 2, b) || !open(a + 2, b) || !open(a, b - 1.2) || !open(a, b + 1.2)) return false
+  let gx = Math.round(toGridX(a - 2, b)), gy = Math.round(toGridY(a - 2, b))
+  if (gx < 0 || gx >= N || gy < 0 || gy >= N || pass[gy * N + gx] !== 1) return false
+  gx = Math.round(toGridX(a + 2, b)); gy = Math.round(toGridY(a + 2, b))
+  if (gx < 0 || gx >= N || gy < 0 || gy >= N || pass[gy * N + gx] !== 1) return false
+  gx = Math.round(toGridX(a, b - 1.2)); gy = Math.round(toGridY(a, b - 1.2))
+  if (gx < 0 || gx >= N || gy < 0 || gy >= N || pass[gy * N + gx] !== 1) return false
+  gx = Math.round(toGridX(a, b + 1.2)); gy = Math.round(toGridY(a, b + 1.2))
+  if (gx < 0 || gx >= N || gy < 0 || gy >= N || pass[gy * N + gx] !== 1) return false
  }
  return true
 }

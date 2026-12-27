@@ -14,22 +14,20 @@ export const fog = new Uint8Array(capacity)
 const prevFog = new Uint8Array(capacity)
 export let fogVersion = 0
 
-// Shared 72x72 fog texture updated via ImageData in ~0.01 ms and drawn with an isometric GPU transform.
+// Shared N×N fog texture updated via Uint32Array ImageData in ~0.01 ms and drawn with an isometric GPU transform.
 const fogCanvas = document.createElement('canvas')
 fogCanvas.width = N; fogCanvas.height = N
 const fogCtx = fogCanvas.getContext('2d')!
 let fogImg = fogCtx.createImageData(N, N)
-let fogData = fogImg.data
+let fogU32 = new Uint32Array(fogImg.data.buffer)
 let canvasVersion = -1
+// Little-endian ABGR for rgb(9, 22, 30) with alpha 222 / 105 / 0
+const FOG_RGBA = new Uint32Array([(222 << 24) | (30 << 16) | (22 << 8) | 9, (105 << 24) | (30 << 16) | (22 << 8) | 9, (30 << 16) | (22 << 8) | 9])
 
 export function getFogCanvas() {
  if (canvasVersion !== fogVersion) {
   canvasVersion = fogVersion
-  for (let i = 0; i < count; i++) {
-   const s = fog[i], k = i * 4
-   fogData[k] = 9; fogData[k + 1] = 22; fogData[k + 2] = 30
-   fogData[k + 3] = s === FOG_UNEXPLORED ? 222 : s === FOG_EXPLORED ? 105 : 0
-  }
+  for (let i = 0; i < count; i++) fogU32[i] = FOG_RGBA[fog[i]]
   fogCtx.putImageData(fogImg, 0, 0)
  }
  return fogCanvas
@@ -39,25 +37,23 @@ export function resetFog() {
  if (fogCanvas.width !== N) {
   fogCanvas.width = fogCanvas.height = N
   fogImg = fogCtx.createImageData(N, N)
-  fogData = fogImg.data
+  fogU32 = new Uint32Array(fogImg.data.buffer)
   canvasVersion = -1
  }
- fog.fill(FOG_UNEXPLORED)
- prevFog.fill(FOG_UNEXPLORED)
+ fog.fill(FOG_UNEXPLORED, 0, count)
+ prevFog.fill(FOG_UNEXPLORED, 0, count)
  fogVersion++
 }
 
 function reveal(cx: number, cy: number, radius: number) {
  const r2 = radius * radius
- const x0 = Math.max(0, Math.floor(cx - radius)), x1 = Math.min(N - 1, Math.ceil(cx + radius))
  const y0 = Math.max(0, Math.floor(cy - radius)), y1 = Math.min(N - 1, Math.ceil(cy + radius))
  for (let y = y0; y <= y1; y++) {
-  const dy = y - cy, dy2 = dy * dy
-  const row = y * N
-  for (let x = x0; x <= x1; x++) {
-   const dx = x - cx
-   if (dx * dx + dy2 <= r2) fog[row + x] = FOG_VISIBLE
-  }
+  const dy = y - cy, rem = r2 - dy * dy
+  if (rem < 0) continue
+  const span = Math.sqrt(rem)
+  const x0 = Math.max(0, Math.ceil(cx - span)), x1 = Math.min(N - 1, Math.floor(cx + span))
+  if (x0 <= x1) fog.fill(FOG_VISIBLE, y * N + x0, y * N + x1 + 1)
  }
 }
 
@@ -68,7 +64,7 @@ export function updateFog() {
   return
  }
  if (game.editing) return
- prevFog.set(fog)
+ prevFog.set(fog.subarray(0, count))
  for (let i = 0; i < count; i++) if (fog[i] === FOG_VISIBLE) fog[i] = FOG_EXPLORED
 
  const my = game.myTeam

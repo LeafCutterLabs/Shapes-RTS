@@ -1,7 +1,7 @@
 // The ground is painted once into an offscreen canvas and copied to the screen each frame.
 import { collab } from './collab'
 import { WATER } from './config'
-import { CELL, count, idx, N, px, py, valid, X, Y } from './grid'
+import { CELL, count, idx, N, px, py, toGridX, toGridY, valid, X, Y } from './grid'
 import { brushCells, editable, flatView, LEVEL, relief } from './elevation'
 import { game } from './state'
 import { ctx, view } from './view'
@@ -10,21 +10,35 @@ const OX = 2100, OY = 1080 // world origin inside the terrain canvas
 export const PALETTE = ['#9eb65d', '#e5bd80', '#f4d391', '#389fae']
 const sheet = document.createElement('canvas'), g = sheet.getContext('2d')!
 sheet.width = OX * 2; sheet.height = OY * 2
+let terrainRev = 0
+let reliefSheet: HTMLCanvasElement | null = null, reliefCtx: CanvasRenderingContext2D | null = null
+let reliefSig = ''
 
 export function paintTerrain() {
+ terrainRev++
  const land = game.terrain
  g.setTransform(1, 0, 0, 1, OX, OY); g.clearRect(-OX, -OY, sheet.width, sheet.height)
- for (let i = 0; i < count; i++) {
-  const x = px(i), y = py(i)
-  g.fillStyle = PALETTE[land[i]]
-  g.beginPath(); g.moveTo(x - 18, y); g.lineTo(x, y - 9.2); g.lineTo(x + 18, y); g.lineTo(x, y + 9.2); g.fill()
- }
+ // Blit the base terrain grid via an N×N ImageData instead of count individual diamond paths.
+ const baseTex = document.createElement('canvas')
+ baseTex.width = baseTex.height = N
+ const bctx = baseTex.getContext('2d')!
+ const img = bctx.createImageData(N, N), u32 = new Uint32Array(img.data.buffer)
+ const pal = PALETTE.map(hex => (255 << 24) | (parseInt(hex.slice(5, 7), 16) << 16) | (parseInt(hex.slice(3, 5), 16) << 8) | parseInt(hex.slice(1, 3), 16))
+ for (let i = 0; i < count; i++) u32[i] = pal[land[i]]
+ bctx.putImageData(img, 0, 0)
+ g.save()
+ g.transform(CELL, CELL / 2, -CELL, CELL / 2, 0, -N * (CELL / 2))
+ g.imageSmoothingEnabled = false
+ g.drawImage(baseTex, -0.5, -0.5)
+ g.restore()
+ baseTex.width = baseTex.height = 0
  // Blend the edges between terrain types.
  const soft = document.createElement('canvas')
  soft.width = sheet.width; soft.height = sheet.height
  const blur = soft.getContext('2d')!
  blur.filter = 'blur(5px)'; blur.drawImage(sheet, 0, 0)
  g.drawImage(soft, -OX, -OY)
+ soft.width = soft.height = 0
 
  // Surf, speckles and flowers. Seeded, so a map always looks the same.
  let seed = 23
@@ -71,7 +85,7 @@ function tile(x: number, y: number, ctxOverride = ctx) {
  ctxOverride.closePath()
 }
 
-function drawRelief(ctx: CanvasRenderingContext2D) {
+function drawRelief(ctx: CanvasRenderingContext2D, cull = false) {
  const h = game.heights, flat = flatView()
  if (!h) return
  const side = (x: number, y: number, dx: number, drop: number) => {
@@ -80,24 +94,61 @@ function drawRelief(ctx: CanvasRenderingContext2D) {
   ctx.beginPath(); ctx.moveTo(x, y + 8.5); ctx.lineTo(x + dx, y)
   ctx.lineTo(x + dx, y + drop); ctx.lineTo(x, y + 8.5 + drop); ctx.fill()
  }
- const right = view.w / (2 * view.zoom) + 18, bottom = view.h / (2 * view.zoom) + 24
+ const right = view.w / (2 * view.zoom) + 18, bottom = view.h / (2 * view.zoom) + 32
+ let gx0 = 0, gx1 = N - 1, gy0 = 0, gy1 = N - 1
+ if (cull) {
+  const vx0 = view.x - right, vx1 = view.x + right, vy0 = view.y - bottom, vy1 = view.y + bottom
+  gx0 = Math.max(0, Math.floor(toGridX(vx0, vy0)) - 2)
+  gx1 = Math.min(N - 1, Math.ceil(toGridX(vx1, vy1)) + 2)
+  gy0 = Math.max(0, Math.floor(toGridY(vx1, vy0)) - 2)
+  gy1 = Math.min(N - 1, Math.ceil(toGridY(vx0, vy1)) + 2)
+ }
  // A flat cell in front of a depression also has an exposed wall.
- for (let i = 0; i < count; i++) {
-  const z = h[i], east = X(i) + 1 < N ? h[i+1] : 0, south = Y(i) + 1 < N ? h[i+N] : 0
-  if (!z && (flat || (east >= 0 && south >= 0 && !(X(i) && h[i-1] < 0) && !(Y(i) && h[i-N] < 0)))) continue
-  const x = px(i), y = py(i) - (flat ? 0 : LEVEL * z)
-  if (game.editing && (Math.abs(x - view.x) > right || Math.abs(y - view.y) > bottom)) continue
-  side(x, y, 17, (z-east)*LEVEL); side(x, y, -17, (z-south)*LEVEL)
-  tile(x, y, ctx)
-  ctx.fillStyle = PALETTE[game.terrain[i]]; ctx.fill()
-  ctx.fillStyle = z > 0 ? '#fff1a4' : '#173e56'
-  ctx.globalAlpha = Math.min(.65, Math.abs(z) * .09); ctx.fill(); ctx.globalAlpha = 1
-  ctx.strokeStyle = game.editing ? '#16363b99' : '#29432340'; ctx.lineWidth = 1; ctx.stroke()
-  if (flat && view.zoom >= .7) {
-   ctx.fillStyle = z < 0 ? '#fff' : '#18312c'; ctx.textAlign = 'center'; ctx.font = 'bold 10px sans-serif'
-   ctx.fillText(String(z), x, y + 3)
+ for (let gy = gy0; gy <= gy1; gy++) {
+  const row = gy * N
+  for (let gx = gx0; gx <= gx1; gx++) {
+   const i = row + gx
+   const z = h[i], east = gx + 1 < N ? h[i + 1] : 0, south = gy + 1 < N ? h[i + N] : 0
+   if (!z && (flat || (east >= 0 && south >= 0 && !(gx && h[i - 1] < 0) && !(gy && h[i - N] < 0)))) continue
+   const x = (gx - gy) * CELL, y = (gx + gy - N) * (CELL / 2) - (flat ? 0 : LEVEL * z)
+   if (cull && (Math.abs(x - view.x) > right || Math.abs(y - view.y) > bottom)) continue
+   side(x, y, 17, (z - east) * LEVEL); side(x, y, -17, (z - south) * LEVEL)
+   tile(x, y, ctx)
+   ctx.fillStyle = PALETTE[game.terrain[i]]; ctx.fill()
+   ctx.fillStyle = z > 0 ? '#fff1a4' : '#173e56'
+   ctx.globalAlpha = Math.min(.65, Math.abs(z) * .09); ctx.fill(); ctx.globalAlpha = 1
+   ctx.strokeStyle = game.editing ? '#16363b99' : '#29432340'; ctx.lineWidth = 1; ctx.stroke()
+   if (flat && view.zoom >= .7) {
+    ctx.fillStyle = z < 0 ? '#fff' : '#18312c'; ctx.textAlign = 'center'; ctx.font = 'bold 10px sans-serif'
+    ctx.fillText(String(z), x, y + 3)
+   }
   }
  }
+}
+
+function heightsHash(h: number[]) {
+ let hash = 2166136261 >>> 0
+ for (let i = 0; i < count; i++) hash = Math.imul(hash ^ (h[i] + 16), 16777619) >>> 0
+ return hash
+}
+
+function getReliefSheet() {
+ if (!game.heights) return null
+ const flat = flatView(), labels = flat && view.zoom >= 0.7
+ const sig = `${terrainRev}:${N}:${flat ? 1 : 0}:${labels ? 1 : 0}:${heightsHash(game.heights)}`
+ if (!reliefSheet) {
+  reliefSheet = document.createElement('canvas')
+  reliefSheet.width = sheet.width; reliefSheet.height = sheet.height
+  reliefCtx = reliefSheet.getContext('2d')!
+ }
+ if (sig !== reliefSig) {
+  reliefSig = sig
+  const rc = reliefCtx!
+  rc.setTransform(1, 0, 0, 1, OX, OY)
+  rc.clearRect(-OX, -OY, reliefSheet.width, reliefSheet.height)
+  drawRelief(rc, false)
+ }
+ return reliefSheet
 }
 
 export function drawHover() {
@@ -162,5 +213,8 @@ export function drawTerrain() {
  const sx = Math.max(0, OX + view.x - vw / 2), sy = Math.max(0, OY + view.y - vh / 2)
  const sw = Math.min(sheet.width - sx, vw), sh = Math.min(sheet.height - sy, vh)
  ctx.drawImage(sheet, sx, sy, sw, sh, sx - OX, sy - OY, sw, sh)
- if (game.editing) { ctx.save(); drawRelief(ctx); ctx.restore() }
+ if (game.editing) {
+  const rs = getReliefSheet()
+  if (rs) ctx.drawImage(rs, sx, sy, sw, sh, sx - OX, sy - OY, sw, sh)
+ }
 }

@@ -7,7 +7,7 @@ import { emit } from './events'
 import { cell, idx, N, px, py, X, Y } from './grid'
 import { canReach, cellOf, clearLine, forestEdge, goCell, goHerdCell, goObj, homeCell, pathToObj, sendToGather, walkable } from './paths'
 import {
- addFavor, buildings, game, growingTrees, hasTech, herdById, herds, isAlly, isEnemy, isTree, markScouted, nextRand, objs, relicGatherMult, removeHerd, removeObj, SCOUT_N, SCOUT_STEP, stocks, teamRelics, teamScouted, teamSiegeTowerSpec, techFavorMult, techGatherMult, townCenter, townCenters, unitById, unitDamageMult, unitRange, units
+ addFavor, buildings, game, growingTrees, hasTech, herdById, herds, isAlly, isEnemy, isTree, markScouted, nextRand, objs, relicGatherMult, removeHerd, removeObj, SCOUT_N, SCOUT_STEP, stocks, teamRelics, teamScouted, teamSiegeTowerSpec, techFavorMult, techGatherMult, townCenter, unitById, unitDamageMult, unitRange, units
 } from './state'
 import type { Herd, Unit, WorldObj } from './state'
 
@@ -43,16 +43,17 @@ function step(u: Unit, dt: number) {
  let dx = tx - u.x, dy = ty - u.y
  faceToward(u, dx, dy)
  const speedMult = (u.slowLeft && u.slowLeft > 0 ? 0.35 : 1) * (isUnitInZone(u, 'warcry') ? 1.35 : 1)
- const distance = Math.hypot(dx, dy), reach = dt * (UNIT_SPECS[u.kind].speed + (u.id * 7) % 8) * speedMult
+ const distance = Math.sqrt(dx * dx + dy * dy), reach = dt * (UNIT_SPECS[u.kind].speed + (u.id * 7) % 8) * speedMult
  if (distance <= reach) { u.x = tx; u.y = ty; u.i = route.shift()!; return }
  dx /= distance; dy /= distance
  // Lean sideways around anyone close ahead.
  let side = 0
- for (const v of units) {
+ for (let k = 0; k < units.length; k++) {
+  const v = units[k]
   const ax = v.x - u.x, ay = v.y - u.y
   if (ax >= 13 || ax <= -13 || ay >= 13 || ay <= -13 || v === u) continue
-  const d = Math.hypot(ax, ay)
-  if (d < 13 && ax * dx + ay * dy >= 0) side += Math.sign(ax * dy - ay * dx || u.id - v.id) * (13 - d) / 11
+  const d2 = ax * ax + ay * ay
+  if (d2 < 169 && ax * dx + ay * dy >= 0) side += Math.sign(ax * dy - ay * dx || u.id - v.id) * (13 - Math.sqrt(d2)) / 11
  }
  side = Math.max(-0.65, Math.min(0.65, side)) * Math.min(1, distance / 14)
  const nx = u.x + (dx - dy * side) * reach, ny = u.y + (dy + dx * side) * reach
@@ -249,30 +250,47 @@ function stepHerd(h: Herd, dt: number) {
  h.frame = (h.frame + reach / 6.5) % 8
 }
 
+const harvestedHerds = new Set<number>()
+function hasNearbyFinishedTc(team: Team, hc: number, maxDist: number): boolean {
+ if (hc < 0) return false
+ const gx = X(hc), gy = Y(hc), maxD2 = maxDist * maxDist
+ for (const o of buildings.values()) {
+  if (o.type !== T.TOWN_CENTER || o.team !== team || o.site) continue
+  const nx = gx < o.x ? o.x : gx > o.x + o.w - 1 ? o.x + o.w - 1 : gx
+  const ny = gy < o.y ? o.y : gy > o.y + o.h - 1 ? o.y + o.h - 1 : gy
+  const dx = gx - nx, dy = gy - ny
+  if (dx * dx + dy * dy <= maxD2) return true
+ }
+ return false
+}
+
 /** Updates all field livestock: proximity claiming/stealing, gentle grazing, herding movement, and TC fattening. */
 export function tickHerds(dt: number) {
  if (!herds.length) return
- const harvested = new Set<number>()
- for (const u of units) {
+ harvestedHerds.clear()
+ for (let i = 0; i < units.length; i++) {
+  const u = units[i]
   if (u.hp > 0 && u.kind === 'villager' && u.goalHerd >= 0 && !u.cargo) {
    const h = herdById.get(u.goalHerd)
-   if (h && herdDistToCell(h, cellOf(u)) <= 2.2) harvested.add(h.id)
+   if (h && herdDistToCell(h, cellOf(u)) <= 2.2) harvestedHerds.add(h.id)
   }
  }
- for (const h of herds) {
+ for (let hi = 0; hi < herds.length; hi++) {
+  const h = herds[hi]
   const spec = HERD_SPECS[h.kind] ?? HERD_SPECS[0]
   const hc = cell(h.x, h.y)
   const hx = hc >= 0 ? X(hc) : 0, hy = hc >= 0 ? Y(hc) : 0
 
   // 1. Claim neutral livestock or steal unguarded enemy livestock (AoM-style)
   if (h.owner === -1) {
-   let claimer: Unit | null = null, bestD = 4.5
-   for (const u of units) {
+   let claimer: Unit | null = null, bestD2 = 4.5 * 4.5
+   for (let i = 0; i < units.length; i++) {
+    const u = units[i]
     if (u.hp <= 0) continue
     const uc = cellOf(u)
     if (uc < 0) continue
-    const d = Math.hypot(X(uc) - hx, Y(uc) - hy)
-    if (d < bestD) { bestD = d; claimer = u }
+    const dx = X(uc) - hx, dy = Y(uc) - hy, d2 = dx * dx + dy * dy
+    if (d2 < bestD2) { bestD2 = d2; claimer = u }
    }
    if (claimer) {
     h.owner = claimer.team
@@ -282,25 +300,26 @@ export function tickHerds(dt: number) {
     }
    }
   } else {
-   let guarded = false
-   for (const tc of townCenters(h.owner, true)) {
-    if (objDistFromCell(tc, hc) <= 5.5) { guarded = true; break }
-   }
+   let guarded = hasNearbyFinishedTc(h.owner, hc, 5.5)
    if (!guarded) {
-    for (const u of units) {
+    for (let i = 0; i < units.length; i++) {
+     const u = units[i]
      if (u.hp <= 0 || !isAlly(u.team, h.owner)) continue
      const uc = cellOf(u)
-     if (uc >= 0 && Math.hypot(X(uc) - hx, Y(uc) - hy) <= 4.5) { guarded = true; break }
+     if (uc < 0) continue
+     const dx = X(uc) - hx, dy = Y(uc) - hy
+     if (dx * dx + dy * dy <= 4.5 * 4.5) { guarded = true; break }
     }
    }
    if (!guarded) {
-    let stealer: Unit | null = null, bestD = 3.5
-    for (const u of units) {
+    let stealer: Unit | null = null, bestD2 = 3.5 * 3.5
+    for (let i = 0; i < units.length; i++) {
+     const u = units[i]
      if (u.hp <= 0 || !isEnemy(u.team, h.owner)) continue
      const uc = cellOf(u)
      if (uc < 0) continue
-     const d = Math.hypot(X(uc) - hx, Y(uc) - hy)
-     if (d < bestD) { bestD = d; stealer = u }
+     const dx = X(uc) - hx, dy = Y(uc) - hy, d2 = dx * dx + dy * dy
+     if (d2 < bestD2) { bestD2 = d2; stealer = u }
     }
     if (stealer) {
      h.owner = stealer.team
@@ -315,18 +334,13 @@ export function tickHerds(dt: number) {
 
   // 2. Fattening near friendly finished Town Center (when not being harvested)
   h.fattening = false
-  if (h.owner !== -1 && !harvested.has(h.id)) {
-   for (const tc of townCenters(h.owner, true)) {
-    if (objDistFromCell(tc, hc) <= 6.5) {
-     h.fattening = true
-     if (h.food < h.maxFood) h.food = Math.min(h.maxFood, h.food + spec.fattenRate * dt)
-     break
-    }
-   }
+  if (h.owner !== -1 && !harvestedHerds.has(h.id) && hasNearbyFinishedTc(h.owner, hc, 6.5)) {
+   h.fattening = true
+   if (h.food < h.maxFood) h.food = Math.min(h.maxFood, h.food + spec.fattenRate * dt)
   }
 
   // 3. Movement / gentle grazing
-  if (harvested.has(h.id)) {
+  if (harvestedHerds.has(h.id)) {
    h.route = []
   } else if (h.route.length) {
    stepHerd(h, dt)
@@ -461,13 +475,11 @@ function returnLoad(u: Unit) {
 }
 
 function nearestFriendlyTc(u: Unit): WorldObj | null {
- const tcs = townCenters(u.team, true)
- if (!tcs.length) return null
- if (tcs.length === 1) return tcs[0]
- let best = tcs[0], bestD = distToObj(u, best)
- for (let k = 1; k < tcs.length; k++) {
-  const d = distToObj(u, tcs[k])
-  if (d < bestD) { bestD = d; best = tcs[k] }
+ let best: WorldObj | null = null, bestD = Infinity
+ for (const o of buildings.values()) {
+  if (o.type !== T.TOWN_CENTER || o.team !== u.team || o.site) continue
+  const d = distToObj(u, o)
+  if (d < bestD) { bestD = d; best = o }
  }
  return best
 }

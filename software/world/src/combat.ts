@@ -13,59 +13,76 @@ import type { PowerZoneKind, Unit, WorldObj } from './state'
 
 // ---------------------------------------------------------------- Distances (in cells)
 export function distUnits(a: Unit, b: Unit) {
- return Math.hypot(toGridX(a.x, a.y) - toGridX(b.x, b.y), toGridY(a.x, a.y) - toGridY(b.x, b.y))
+ const dx = toGridX(a.x, a.y) - toGridX(b.x, b.y), dy = toGridY(a.x, a.y) - toGridY(b.x, b.y)
+ return Math.sqrt(dx * dx + dy * dy)
 }
 export function distToObj(u: Unit, o: WorldObj) {
  const gx = toGridX(u.x, u.y), gy = toGridY(u.x, u.y)
- const nx = Math.max(o.x, Math.min(o.x + o.w - 1, gx)), ny = Math.max(o.y, Math.min(o.y + o.h - 1, gy))
- return Math.hypot(gx - nx, gy - ny)
+ const nx = gx < o.x ? o.x : gx > o.x + o.w - 1 ? o.x + o.w - 1 : gx
+ const ny = gy < o.y ? o.y : gy > o.y + o.h - 1 ? o.y + o.h - 1 : gy
+ const dx = gx - nx, dy = gy - ny
+ return Math.sqrt(dx * dx + dy * dy)
 }
 export function distObjs(a: WorldObj, b: WorldObj) {
  const dx = Math.max(0, Math.max(a.x - (b.x + b.w - 1), b.x - (a.x + a.w - 1)))
  const dy = Math.max(0, Math.max(a.y - (b.y + b.h - 1), b.y - (a.y + a.h - 1)))
- return Math.hypot(dx, dy)
+ return Math.sqrt(dx * dx + dy * dy)
 }
 
 // Grid distances are at least the offset along either axis, so far targets are skipped without a square root.
 export function nearestEnemyUnit(u: Unit, maxCells: number): Unit | null {
- const gx = toGridX(u.x, u.y), gy = toGridY(u.x, u.y)
- let best: Unit | null = null, bestD = maxCells
- for (const v of units) {
+ const gx = toGridX(u.x, u.y), gy = toGridY(u.x, u.y), hasZones = powerZones.length > 0
+ let best: Unit | null = null, bestD = maxCells, bestD2 = maxCells * maxCells
+ for (let i = 0; i < units.length; i++) {
+  const v = units[i]
+  if (v.hp <= 0 || !isEnemy(u.team, v.team)) continue
   const dx = gx - toGridX(v.x, v.y)
   if (dx >= bestD || dx <= -bestD) continue
   const dy = gy - toGridY(v.x, v.y)
-  if (dy >= bestD || dy <= -bestD || v.hp <= 0 || !isEnemy(u.team, v.team) || isUnitCloaked(v)) continue
-  const d = Math.hypot(dx, dy)
-  if (d < bestD) { bestD = d; best = v }
+  if (dy >= bestD || dy <= -bestD) continue
+  const d2 = dx * dx + dy * dy
+  if (d2 >= bestD2 || (hasZones && isUnitCloaked(v))) continue
+  bestD2 = d2; bestD = Math.sqrt(d2); best = v
  }
  return best
 }
 export function nearestEnemyBuilding(u: Unit, maxCells: number, wanted?: (o: WorldObj) => boolean): WorldObj | null {
- let best: WorldObj | null = null, bestD = maxCells
+ const gx = toGridX(u.x, u.y), gy = toGridY(u.x, u.y)
+ let best: WorldObj | null = null, bestD2 = maxCells * maxCells
  for (const o of buildings.values()) {
   if (!isEnemy(u.team, o.team) || (wanted && !wanted(o))) continue
-  const d = distToObj(u, o)
-  if (d < bestD) { bestD = d; best = o }
+  const nx = gx < o.x ? o.x : gx > o.x + o.w - 1 ? o.x + o.w - 1 : gx
+  const ny = gy < o.y ? o.y : gy > o.y + o.h - 1 ? o.y + o.h - 1 : gy
+  const dx = gx - nx, dy = gy - ny, d2 = dx * dx + dy * dy
+  if (d2 < bestD2) { bestD2 = d2; best = o }
  }
  return best
 }
 export const nearestEnemyWall = (u: Unit) => nearestEnemyBuilding(u, Infinity, o => o.type === T.WALL || o.type === T.GATE)
 
 export function nearestEnemyTo(o: WorldObj, maxCells: number): Unit | null {
- let best: Unit | null = null, bestD = maxCells
- for (const u of units) {
-  if (!isEnemy(o.team, u.team) || isUnitCloaked(u)) continue
-  const d = distToObj(u, o)
-  if (d < bestD) { bestD = d; best = u }
+ const ox0 = o.x, ox1 = o.x + o.w - 1, oy0 = o.y, oy1 = o.y + o.h - 1, hasZones = powerZones.length > 0
+ let best: Unit | null = null, bestD2 = maxCells * maxCells
+ for (let i = 0; i < units.length; i++) {
+  const u = units[i]
+  if (!isEnemy(o.team, u.team)) continue
+  const gx = toGridX(u.x, u.y), gy = toGridY(u.x, u.y)
+  const nx = gx < ox0 ? ox0 : gx > ox1 ? ox1 : gx
+  const ny = gy < oy0 ? oy0 : gy > oy1 ? oy1 : gy
+  const dx = gx - nx, dy = gy - ny, d2 = dx * dx + dy * dy
+  if (d2 >= bestD2 || (hasZones && isUnitCloaked(u))) continue
+  bestD2 = d2; best = u
  }
  return best
 }
 export function nearestEnemyBuildingTo(o: WorldObj, maxCells: number): WorldObj | null {
- let best: WorldObj | null = null, bestD = maxCells
+ let best: WorldObj | null = null, bestD2 = maxCells * maxCells
  for (const b of buildings.values()) {
   if (!isEnemy(o.team, b.team)) continue
-  const d = distObjs(o, b)
-  if (d <= bestD && (best === null || d < bestD)) { bestD = d; best = b }
+  const dx = Math.max(0, Math.max(o.x - (b.x + b.w - 1), b.x - (o.x + o.w - 1)))
+  const dy = Math.max(0, Math.max(o.y - (b.y + b.h - 1), b.y - (o.y + o.h - 1)))
+  const d2 = dx * dx + dy * dy
+  if (d2 <= bestD2 && (best === null || d2 < bestD2)) { bestD2 = d2; best = b }
  }
  return best
 }
@@ -208,17 +225,24 @@ export const powerBuildingRadius = (team: Team, power: GodPower) => {
 
 // Areas of effect are squashed vertically to match the isometric ground.
 export const AREA_SQUASH = 1.45
-export const areaDistance = (x: number, y: number, ax: number, ay: number) => Math.hypot(x - ax, (y - ay) * AREA_SQUASH)
+export const areaDistance = (x: number, y: number, ax: number, ay: number) => {
+ const dx = x - ax, dy = (y - ay) * AREA_SQUASH
+ return Math.sqrt(dx * dx + dy * dy)
+}
 
 export function isUnitInZone(u: Unit, kind: PowerZoneKind): boolean {
- for (const z of powerZones) {
+ if (!powerZones.length) return false
+ for (let i = 0; i < powerZones.length; i++) {
+  const z = powerZones[i]
   if (z.kind === kind && isAlly(z.team, u.team) && areaDistance(u.x, u.y, z.x, z.y) <= z.radius) return true
  }
  return false
 }
-export const isUnitCloaked = (u: Unit) => isUnitInZone(u, 'mist')
+export const isUnitCloaked = (u: Unit) => powerZones.length > 0 && isUnitInZone(u, 'mist')
 export function aegisMult(team: Team, x: number, y: number): number {
- for (const z of powerZones) {
+ if (!powerZones.length) return 1
+ for (let i = 0; i < powerZones.length; i++) {
+  const z = powerZones[i]
   if (z.kind === 'aegis' && isAlly(z.team, team) && areaDistance(x, y, z.x, z.y) <= z.radius) return 0.3
  }
  return 1
@@ -381,30 +405,39 @@ export function tickGodPowers(dt: number) {
   for (const p of GOD_POWER_ORDER) if (cd[p] > 0) cd[p] = Math.max(0, cd[p] - step)
  }
 
- // Unit status timers (stun, slow, mirage illusions).
- for (const u of units.slice()) {
+ // Unit status timers (stun, slow, mirage illusions) without per-tick array allocation.
+ let expiredUnits: Unit[] | null = null
+ for (let i = 0; i < units.length; i++) {
+  const u = units[i]
   if (u.stunLeft && u.stunLeft > 0) u.stunLeft = Math.max(0, u.stunLeft - dt)
   if (u.slowLeft && u.slowLeft > 0) u.slowLeft = Math.max(0, u.slowLeft - dt)
   if (u.illusionLeft !== undefined) {
    u.illusionLeft -= dt
-   if (u.illusionLeft <= 0) {
-    spawnBurst(u.x, u.y, '#d8b4ff', 6)
-    removeUnit(u)
-    for (const other of units) if (other.attackUnit === u.id) other.attackUnit = -1
-    for (const b of buildings.values()) if (b.targetUnit === u.id) delete b.targetUnit
-   }
+   if (u.illusionLeft <= 0) (expiredUnits ??= []).push(u)
+  }
+ }
+ if (expiredUnits) {
+  for (const u of expiredUnits) {
+   spawnBurst(u.x, u.y, '#d8b4ff', 6)
+   removeUnit(u)
+   for (const other of units) if (other.attackUnit === u.id) other.attackUnit = -1
+   for (const b of buildings.values()) if (b.targetUnit === u.id) delete b.targetUnit
   }
  }
 
- // Building status timers (Frost Nova freeze, Stone Ring temporary walls).
- for (const o of [...buildings.values()]) {
+ // Building status timers (Frost Nova freeze, Stone Ring temporary walls) without per-tick array allocation.
+ let expiredBldgs: WorldObj[] | null = null
+ for (const o of buildings.values()) {
   if (o.frozenLeft && o.frozenLeft > 0) o.frozenLeft = Math.max(0, o.frozenLeft - dt)
   if (o.tempLeft !== undefined) {
    o.tempLeft -= dt
-   if (o.tempLeft <= 0) {
-    spawnBurst(o.cx, o.cy, '#b8c4d4', 6)
-    removeObj(o)
-   }
+   if (o.tempLeft <= 0) (expiredBldgs ??= []).push(o)
+  }
+ }
+ if (expiredBldgs) {
+  for (const o of expiredBldgs) {
+   spawnBurst(o.cx, o.cy, '#b8c4d4', 6)
+   removeObj(o)
   }
  }
 
